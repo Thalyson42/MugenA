@@ -2,6 +2,13 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-11-28 · P4b · crash com MP3 no menu: mutex/cond do pthreads-win32 (D-021)
+Estado: **correção feita e checada só por compilação (clang, sintaxe); CI e aparelho ainda não.**
+Causa (logcat do dono: SIGSEGV em `Bgm_StreamRead` via `BgmThread_FillBlock`, só com MP3 configurado): `pthread_mutex_init((pthread_mutex_t *)&g_bgmMutex)` e `pthread_cond_init(&start->cond)` assumem handle de ponteiro (pthreads-win32); na bionic o objeto tem 40/48 bytes e sobrescrevia globals vizinhos (`g_bgmStream`, `g_bgmThread`) e o `calloc(16)` do handshake. Sem MP3 ninguém lia o stream, por isso "iniciou sem problema". Detalhes e solução: D-021.
+Feito: wrappers `Mugen_Pt*` em `platform_posix.[ch]` (macros só Android), `MUGEN_REAL_PTHREAD` em platform_path.c/platform_app.c, guarda `resampler == NULL` em `Bgm_StreamRead`.
+Pendente: dono: `git pull`, instalar o APK do CI, repetir o teste com o MP3 no título e mandar o logcat (`adb logcat -d | grep -i mugen`); esperado: música tocando, sem tombstone. Se ainda cair, o log traz o `BuildId`/pc para simbolizar.
+Arquivos alterados: src/platform/platform_posix.[ch], platform_path.c, platform_app.c, src/bgmstream.c, docs (D-021, este bloco)
+
 ### 2026-11-28 · P4 · P4b — libmpg123 e BGM (MP3) · conversa P3b/P4 #3
 Estado: **P4a CONFIRMADA no aparelho (CI Android e `Build` verdes; o dono ouve os efeitos sonoros no jogo; no logcat `Initializing sound... OK`).** **P4b: código pronto e validado no HOST; CI e aparelho ainda não.** Falta o dono rodar `tools/vendor-p4b.sh`. P4c (SDL_ttf + FreeType + `zoomSurface`) não começada.
 Branch: `android/p3b-sdl`. Decisão: **D-020** (complementa D-019).

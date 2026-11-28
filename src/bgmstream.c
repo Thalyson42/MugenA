@@ -707,7 +707,7 @@ unsigned int Bgm_StreamRead(void *dst, int *status)
     int ended = 0;
     unsigned int in_frame, out_frame;
 
-    if (s->mode == BGM_MODE_PLUGIN || !s->playing) {
+    if (s->mode == BGM_MODE_PLUGIN || !s->playing || s->resampler == NULL) {   /* resampler: P4b guard, see D-021 */
         if (status != NULL) {
             *status = 0;
         }

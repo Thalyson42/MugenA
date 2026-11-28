@@ -23,6 +23,7 @@
 #include <strings.h>
 #include <unistd.h>
 #include <dlfcn.h>
+#include <pthread.h>
 
 
 #ifdef __cplusplus
@@ -146,6 +147,35 @@ void *Mugen_LoadLibraryA(const char *name);
 #define LoadLibraryA(name)             Mugen_LoadLibraryA(name)
 #define GetProcAddress(lib, name)      dlsym((lib), (name))
 #define FreeLibrary(lib)               dlclose(lib)
+
+/* ---- pthreads-win32 handles (P4b, D-021) ------------------------------------------------------------------- */
+/*
+ * The engine keeps its mutexes and condition variables in POINTER-SIZED slots (g_bgmMutex, Game.precache_mutex,
+ * BgmThreadStart.cond/.mutex) and passes `(pthread_mutex_t *)&slot`: in pthreads-win32 a pthread_mutex_t IS a pointer
+ * to a heap object. On bionic pthread_mutex_t is 40 bytes and pthread_cond_t 48, so init/lock on such a slot wrote
+ * past it (over g_bgmThread, g_bgmStream, ... and past the 16-byte BgmThreadStart). These wrappers give the same
+ * spelling the same meaning: the slot holds a pointer to a heap pthread object. A NULL slot (not initialised, or
+ * destroyed) is EINVAL like in pthreads-win32. Files that use real pthread objects (platform_path.c, ...) define
+ * MUGEN_REAL_PTHREAD before including platform.h and keep the plain functions. */
+int Mugen_PtMutexInit(void **slot, const pthread_mutexattr_t *attr);
+int Mugen_PtMutexLock(void **slot);
+int Mugen_PtMutexUnlock(void **slot);
+int Mugen_PtMutexDestroy(void **slot);
+int Mugen_PtCondInit(void **slot, const pthread_condattr_t *attr);
+int Mugen_PtCondWait(void **cond, void **mutex);
+int Mugen_PtCondSignal(void **slot);
+int Mugen_PtCondDestroy(void **slot);
+
+#ifndef MUGEN_REAL_PTHREAD
+#define pthread_mutex_init(m, a)    Mugen_PtMutexInit((void **)(m), (a))
+#define pthread_mutex_lock(m)       Mugen_PtMutexLock((void **)(m))
+#define pthread_mutex_unlock(m)     Mugen_PtMutexUnlock((void **)(m))
+#define pthread_mutex_destroy(m)    Mugen_PtMutexDestroy((void **)(m))
+#define pthread_cond_init(c, a)     Mugen_PtCondInit((void **)(c), (a))
+#define pthread_cond_wait(c, m)     Mugen_PtCondWait((void **)(c), (void **)(m))
+#define pthread_cond_signal(c)      Mugen_PtCondSignal((void **)(c))
+#define pthread_cond_destroy(c)     Mugen_PtCondDestroy((void **)(c))
+#endif
 
 /* ---- MSVC CRT names --------------------------------------------------------------------------------------- */
 int putenv(char *string);   /* POSIX; hidden by strict -std=c11 on some libcs */

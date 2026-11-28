@@ -3,6 +3,7 @@
  * stdout/stderr capture, the fatal error hook and sleep. Plain POSIX plus <android/log.h> on Android; also builds
  * on the host for tests/platform.
  */
+#define MUGEN_REAL_PTHREAD 1   /* real pthread objects here, not pthreads-win32 handles */
 #include "platform.h"
 
 #include <errno.h>
