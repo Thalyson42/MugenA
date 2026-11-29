@@ -13,6 +13,15 @@
 
 set(_tp "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 
+# P5 (D-028): the APK of the CI is `assembleDebug` and the NDK toolchain's Debug flags are -O0, so the engine, SDL2, sdl12-compat,
+# Lua and libpng were all compiled without optimization (device measurement 2026-11-29: ~10 ms per presented frame in the
+# sdl12-compat 16 -> 32 bpp conversion, ~18-36 ms in the software sprite blits). The Debug flags become -O2 (still -g, so the tombstones keep
+# their symbols; no -DNDEBUG, the asserts stay). The correctness flags of D-012 (-ffp-contract=off -fsigned-char -fno-strict-aliasing)
+# are unchanged. Must be set before the first add_subdirectory. Cache option to go back to the old behaviour: -DMUGEN_ANDROID_OPT=-O0.
+set(MUGEN_ANDROID_OPT "-O2" CACHE STRING "Optimization level of every native target of the Android build (D-028)")
+set(CMAKE_C_FLAGS_DEBUG "-g ${MUGEN_ANDROID_OPT}")
+set(CMAKE_CXX_FLAGS_DEBUG "-g ${MUGEN_ANDROID_OPT}")
+
 # Android's page size may be 16 KB on newer devices/Play requirements; NDK r27 does not align for it by default.
 set(MUGEN_ANDROID_LINK_FLAGS "-Wl,-z,max-page-size=16384")
 
