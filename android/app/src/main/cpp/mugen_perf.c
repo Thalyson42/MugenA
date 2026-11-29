@@ -9,8 +9,11 @@
  * recorder, SDL_UpdateRect/Flip, the frame limiter wait and the rest of the present, plus call counts.
  * REMOVER-NO-RELEASE (docs/android-port/05-diagnosticos-a-remover.md) item 8.
  */
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <android/log.h>
 #include "mugen.h"
 #include "platform/perf_hooks.h"
 
@@ -144,12 +147,42 @@ int __wrap_SDL_Flip(SDL_Surface *screen)
     return r;
 }
 
+
+/*
+ * P5 (D-027): the perf lines also go straight to logcat (tag "mugenperf", WARN) and are appended, flushed, to
+ * <data dir>/perf.txt. In two device runs the engine's own Log_Printf lines stopped reaching logcat a few seconds
+ * after boot (and mugen.log is not flushed when the process dies), so the measurement must not depend on that path.
+ */
+static void perf_emit(const char *fmt, ...)
+{
+    char buf[1024];
+    va_list ap;
+    FILE *f;
+
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    Log_Printf("%s", buf);
+    __android_log_write(ANDROID_LOG_WARN, "mugenperf", buf);
+    f = fopen("perf.txt", "a");
+    if (f != NULL) {
+        fputs(buf, f);
+        fclose(f);
+    }
+}
+
 /* Once per presented frame (Gfx_AndroidDebugFrame). */
 void Mugen_PerfFrame(void)
 {
     static int n = 0;
     static long long wall0 = 0, cpu0 = 0;
 
+    static int started = 0;
+
+    if (!started) {
+        started = 1;
+        perf_emit("perf: meter started (first presented frame)\n");
+    }
     if (n == 0) {
         wall0 = now_ns(CLOCK_MONOTONIC);
         cpu0 = now_ns(CLOCK_THREAD_CPUTIME_ID);
@@ -161,11 +194,11 @@ void Mugen_PerfFrame(void)
         long long wall = now_ns(CLOCK_MONOTONIC) - wall0;
         long long cpu = now_ns(CLOCK_THREAD_CPUTIME_ID) - cpu0;
         double tk = g_ticks > 0 ? (double)g_ticks : 1.0;
-        Log_Printf("\nperf: %d frames in %lld ms = %.1f fps | per frame: period %.2f ms, engine-thread cpu %.2f ms, "
+        perf_emit("perf: %d frames in %lld ms = %.1f fps | per frame: period %.2f ms, engine-thread cpu %.2f ms, "
                    "SDL_UpdateRect %.2f ms, SDL_Flip %.2f ms\n",
                    n, wall / 1000000, n * 1e9 / (double)wall, wall / 1e6 / n, cpu / 1e6 / n, g_updNs / 1e6 / n,
                    g_flipNs / 1e6 / n);
-        Log_Printf("perf2: ticks %d presented %d skipped %d timer-resets %d | per tick ms: logic %.2f draw-other %.2f "
+        perf_emit("perf2: ticks %d presented %d skipped %d timer-resets %d | per tick ms: logic %.2f draw-other %.2f "
                    "sprites %.2f rects %.2f bgtile %.2f blit %.2f diag %.2f update %.2f wait %.2f present-other %.2f | "
                    "per tick: sprites %.1f rects %.1f updaterects %.2f\n",
                    g_ticks, n, g_ticks - n, g_resets, g_catNs[MUGEN_PERF_LOGIC] / 1e6 / tk,

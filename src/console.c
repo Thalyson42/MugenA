@@ -1618,12 +1618,12 @@ int Console_Create(void)
     if (!ConsoleInput_Init(&g_console->input)) {
         goto fail;
     }
-    g_console->pending = DynArray_Create(0x10, 4);
+    g_console->pending = DynArray_Create(0x10, sizeof(char *));   /* MUGEN-UNLEASHED (D-027): was 4 (32-bit pointer size) */
     if (g_console->pending == NULL) {
         goto fail;
     }
     g_console->history_max = 0x40;
-    h = DynArray_Create(0x40, 4);
+    h = DynArray_Create(0x40, sizeof(char *));   /* MUGEN-UNLEASHED (D-027): was 4 (32-bit pointer size) */
     g_console->history = h;
     if (h != NULL && (s = Mem_Calloc(1, 1)) != NULL) {
         /* entry 0: the line being edited */
