@@ -2,6 +2,15 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-11-28 (noite) · P10-min · controles de toque mínimos (conversa P10-min #1)
+Estado: **código escrito; CI Android e `Build` Windows ainda não rodaram neste commit; aparelho não testado.** Branch `android/p3b-sdl`. Decisão: **D-024**.
+Como a entrada chega ao engine (lido no código): `SDLActivity.onNativeKeyDown/Up(androidKeyCode)` → `SDL_SendKeyboardKey` (SDL2) → `SDL_KEYDOWN/UP` → sdl12-compat (SDL 1.2) → `Events_Poll` (`SDL_PollEvent`, `src/events.c`) → `Keyboard_HandleKey` (`g_keyState`, fila de códigos para menus, `g_keyHandler` = `Input_OnKey` → `g_inputState`). O engine **não** lê `SDL_GetKeyState` a cada quadro: só em `Keyboard_SyncState` ao ganhar foco (`System_OnFocusGained`). Tudo é por evento, então injetar teclas no lado Kotlin basta.
+Feito: `TouchOverlay.kt` (View por cima da SurfaceView, só Canvas, sem OpenGL; redesenha só quando algo muda): direcional de 8 setores com zona morta, A B C X Y Z, Start (Enter), Esc, e um botão pequeno (anel com ponto, no topo à esquerda, ao lado do ESC) que esconde/mostra tudo (lembrado em SharedPreferences). Multitoque; deslizar entre botões troca de botão; só as **mudanças** viram keydown/keyup (sem repetição). `releaseAll()` em `onPause`, perda de foco, `ACTION_CANCEL`, mudança de tamanho, esconder e desanexar. `MugenActivity` instala o overlay depois do `super.onCreate`. Só P1 (sem troca P1/P2). Nenhum arquivo do engine, de `third_party/` nem do CMake foi tocado; nenhum diagnóstico novo (nada entra em `05-diagnosticos-a-remover.md`).
+Teclas (Android → SDL 1.2): setas DPAD → 273/274/276/275; A `,` 44; B `.` 46; C `/` 47; X `l` 108; Y `;` 59; Z `'` 39; Start Enter 13; Esc 27.
+Pendente: dono instala o APK do CI e testa (ver passos na conversa); mandar `mugen-logcat.txt` (linha `perf:` a cada 120 quadros para o P5).
+**"Tracinhos escuros do menu" (pendente desde P3b): com os controles funcionando, o item pode ser REINVESTIGADO — não foi investigado e só será quando o dono pedir.**
+Arquivos alterados: android/app/src/main/java/io/github/thalyson42/mugen/{TouchOverlay.kt (novo),MugenActivity.kt}, docs (D-024, este bloco)
+
 ### 2026-11-28 (noite) · P4b · BGM (MP3) funcionando no aparelho
 Estado: **dono confirmou que o MP3 do título toca** (SM-A065M) após D-021 (mutex/cond) e D-022 (overlay `BgmOpenResult`). Logs temporários `bgmdiag:` (item 9) removidos (revert de 38f32fa); a guarda `resampler == NULL` e os fixes ficam.
 Pendente do P4b: testar música em outras telas (select/vs/victory) e fundo/foco (BGMBackgroundMode); ogg (vorbisplug.dll não carrega no Android: sem plugin; avaliar libvorbis nativa depois) e MIDI/MOD (sdlmix). Depois: P4c (SDL_ttf/SDL_gfx).

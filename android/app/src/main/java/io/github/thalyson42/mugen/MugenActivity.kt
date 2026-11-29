@@ -3,6 +3,8 @@ package io.github.thalyson42.mugen
 import android.os.Bundle
 import android.system.Os
 import android.util.Log
+import android.view.ViewGroup
+import android.widget.RelativeLayout
 import org.libsdl.app.SDLActivity
 
 /**
@@ -12,6 +14,8 @@ import org.libsdl.app.SDLActivity
  * (SDLActivity takes the LAST name of this list as the main shared object).
  */
 class MugenActivity : SDLActivity() {
+    private var overlay: TouchOverlay? = null
+
     override fun getLibraries(): Array<String> = arrayOf("SDL2", "SDL", "mugen")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,6 +28,29 @@ class MugenActivity : SDLActivity() {
         }
         UiWatchdog.start()      // REMOVER-NO-RELEASE item 4 (docs/android-port/05-...). diagnostic: logs the UI thread stack if it stops answering (tag mugen-ui)
         super.onCreate(savedInstanceState)
+        installTouchOverlay()
+    }
+
+    /** P10-min (D-024): minimal touch controls over the SDL surface; they inject keys through SDLActivity.onNativeKeyDown/Up. */
+    private fun installTouchOverlay() {
+        val root = SDLActivity.getContentView() as? ViewGroup
+        if (root == null) {      // libraries failed to load (SDLActivity shows its own error): nothing to draw on
+            Log.w("mugen-touch", "no content view; touch controls not installed")
+            return
+        }
+        val o = TouchOverlay(this)
+        root.addView(o, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        overlay = o
+    }
+
+    override fun onPause() {
+        overlay?.releaseAll()       // nothing stays pressed in the background
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) overlay?.releaseAll()
+        super.onWindowFocusChanged(hasFocus)
     }
 
     override fun onResume() {
