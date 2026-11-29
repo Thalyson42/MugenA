@@ -430,6 +430,7 @@ int Bgm_StreamStart(BgmStream *s, unsigned int flags)
         start = s->plugin->start;
     }
     err = start(s->instance);
+    BGM_DIAG("Bgm_StreamStart plugin start -> %d\n", err);
     s->playing = err == 0;
     if (err != 0) {
         MatchLog_Printf(3, "%s\n", s->plugin->strerror(s->instance, err));
@@ -539,6 +540,7 @@ int Bgm_StreamOpen(const BgmInfo *info_in)
     Bgm_StreamClose(s);
     plugin = Bgm_FindSubsystem(info->path);
     if (plugin == NULL) {
+        BGM_DIAG("no plugin for '%s'\n", info->path);
         MatchLog_Printf(5, "playback system not found for %s!", info->path);
         return 1;
     }
@@ -555,6 +557,7 @@ int Bgm_StreamOpen(const BgmInfo *info_in)
     }
     file = Stream_OpenFile(info->path, "rb");
     if (file == NULL) {
+        BGM_DIAG("cannot open file '%s'\n", info->path);
         MatchLog_Printf(3, "Couldn't open BGM file %s!\n", info->path);
         return 0;
     }
@@ -575,17 +578,23 @@ int Bgm_StreamOpen(const BgmInfo *info_in)
     io.tell = (BgmIoTellFn)Stream_Tell;
     err = plugin->open(s->instance, &io, &copy, (BgmOpenResult *)&s->mode);
     if (err != 0) {
+        BGM_DIAG("plugin open of '%s' failed: err=%d %s\n", info->path, err, s->plugin->strerror(s->instance, err));
         MatchLog_Printf(3, "Error loading file %s: %s\n", info->path, s->plugin->strerror(s->instance, err));
         Stream_Close(file);
         return 1;
     }
+    BGM_DIAG("plugin open ok: mode=%d fmt rate=%g format=0x%x ch=%d\n", s->mode, s->format.rate, s->format.format,
+             s->format.channels);
     s->info = *info;
     s->file = file;
     s->volume = info->volume;
     if (s->mode == BGM_MODE_PLUGIN) {
         plugin->set_mute(s->instance, s->muted);
     } else {
-        Bgm_StreamSetupResampler(&s->format, s, (int)(intptr_t)file);
+        int ok = Bgm_StreamSetupResampler(&s->format, s, (int)(intptr_t)file);
+
+        BGM_DIAG("resampler setup -> %d (resampler=%p decode_size=%u block_bytes=%u)\n", ok, (void *)s->resampler,
+                 s->decode_size, s->block_bytes);
     }
     return 1;
 }

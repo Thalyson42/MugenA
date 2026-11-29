@@ -169,6 +169,14 @@ MUGEN_ASSERT_SIZE(BgmSubsystem, 0x78);
 /* Oldest plugin version accepted by Bgm_RegisterSubsystem (1.0.0.0). */
 #define BGM_MIN_VERSION 0x01000000u
 
+/* REMOVER-NO-RELEASE (docs/android-port/05-diagnosticos-a-remover.md, item 9): BGM decisions in mugen.log/logcat (the match
+ * log, where the engine reports BGM errors, only exists with -log). */
+#if defined(MUGEN_PLATFORM_ANDROID)
+#define BGM_DIAG(...) Log_Printf("bgmdiag: " __VA_ARGS__)
+#else
+#define BGM_DIAG(...) ((void)0)
+#endif
+
 /* ------------------------------------------------------------------ streams */
 
 /* BgmStream.mode */

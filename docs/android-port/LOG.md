@@ -2,6 +2,11 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-11-28 (noite) · P4b · MP3 não toca (sem crash após D-021): diagnóstico `bgmdiag:`
+Estado: crash resolvido (logcat do dono: `Initializing BGM... OK`, sem tombstone). Música ainda muda no título (`title.bgm = sound/BowowStage.mp3`, confirmado no system.def do dono). O `mugen.log` não traz nada de BGM porque os erros do BGM vão para o *match log* (só com `-log`). `Bgm_ReadInfoKeys` põe o caminho em minúsculas (`sound/bowowstage.mp3`): depende de `fopen` casar nome sem diferenciar caixa na plataforma Android.
+Feito: logs temporários `bgmdiag:` (item 9 em 05-diagnosticos-a-remover.md) em Bgm_Play, BgmThread_Load/Play, Bgm_StreamOpen (sem plugin / arquivo não abre / erro do plugin / formato / resampler), Bgm_StreamStart, hook do mixer, `MixCallback` e `FillBlock`.
+Pendente: dono instala o APK do CI, fica ~10 s no título e manda `grep -i "bgmdiag\|mugen" ` do logcat (ou o mugen.log). Ler as linhas `bgmdiag:` para ver em que etapa para.
+
 ### 2026-11-28 · P4b · crash com MP3 no menu: mutex/cond do pthreads-win32 (D-021)
 Estado: **correção feita e checada só por compilação (clang, sintaxe); CI e aparelho ainda não.**
 Causa (logcat do dono: SIGSEGV em `Bgm_StreamRead` via `BgmThread_FillBlock`, só com MP3 configurado): `pthread_mutex_init((pthread_mutex_t *)&g_bgmMutex)` e `pthread_cond_init(&start->cond)` assumem handle de ponteiro (pthreads-win32); na bionic o objeto tem 40/48 bytes e sobrescrevia globals vizinhos (`g_bgmStream`, `g_bgmThread`) e o `calloc(16)` do handshake. Sem MP3 ninguém lia o stream, por isso "iniciou sem problema". Detalhes e solução: D-021.

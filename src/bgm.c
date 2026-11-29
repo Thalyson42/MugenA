@@ -653,6 +653,8 @@ int Bgm_Load(const BgmInfo *info)
 /* 0x00470C10: plays info's BGM (loaded unless it is already playing). Always 1. */
 int Bgm_Play(const BgmInfo *info)
 {
+    BGM_DIAG("Bgm_Play active=%d path='%s' loop=%d vol=%g\n", g_bgmActive, info != NULL ? info->path : "(null)",
+             info != NULL ? info->loop : 0, info != NULL ? info->volume : 0.0);
     if (g_bgmActive == 0) {
         return 1;
     }
