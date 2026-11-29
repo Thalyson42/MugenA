@@ -1,0 +1,15 @@
+### 2026-11-29 · P4 · P4c — SDL_ttf + FreeType + SDL_rotozoom (texto TrueType) · conversa P3b/P4 #4
+Estado: **P4c: código pronto e validado no HOST; CI Android, `Build` Windows e aparelho ainda não.** Falta o dono rodar `tools/vendor-p4c.sh` (baixa as árvores, aplica `tools/p4c/mugen-integration.patch` no CMake/stubs/CI e mescla estes docs): sem as árvores o build cai nos stubs de antes (nada quebra). P4b: música em outras telas, foco/background, ogg e MIDI/MOD seguem sem teste (não bloqueia).
+Branch: `android/p3b-sdl` (sem branch nova; trabalho em paralelo com P5 e P10-min, sobre cbb07c2). Decisão: **D-023**. **Qual APK instalar:** o do commit que o dono criar com a mensagem `android(p4c): vendor SDL_ttf 2.0.11 + FreeType 2.14.3 + SDL_rotozoom` (traz as árvores, o gate e os patches); antes dele o P4c ainda está nos stubs.
+Feito: `tools/vendor-p4c.sh` + `tools/p4c/*.patch` (vendorizam `third_party/SDL_ttf`, `third_party/freetype`, `third_party/SDL_gfx` em commits fixos); `cmake/MugenAndroid.cmake` (alvos `freetype`, `SDL_ttf`, `SDL_gfx_rotozoom`, gate `MUGEN_TEXT_REAL`); `mugen_d003_stubs.c` (TTF e `zoomSurface` só sem `MUGEN_TEXT_REAL`); diagnóstico `mugen_ttfdiag.c` (item 9 de `05`).
+Achado: o `SDL_RWFromFile` do SDL2 no Android não abre caminho relativo ao diretório de trabalho (assets/armazenamento interno): patch com `fopen` no SDL_ttf (D-023 item 4). Sem ele nenhuma fonte carregaria.
+Verificado aqui (host): ver D-023 item 7. **Não verificado:** NDK, CI, Windows, texto no A065M.
+Pendente / próximos passos:
+1. Dono (Termux, na pasta do repo): `git pull`, `sh tools/vendor-p4c.sh`, `git add .`, `git commit -m "android(p4c): vendor SDL_ttf 2.0.11 + FreeType 2.14.3 + SDL_rotozoom"`, `git push`.
+2. Dono: `gh workflow run Build --ref android/p3b-sdl` e olhar o CI Android; se falhar, colar o log da etapa que falhou. O CI novo confere que a string do stub de SDL_ttf sumiu de `libmugen.so`.
+3. Fonte: ver o `.ttf` que `font/mssansserif-tt36.def` pede (`grep -i file .../files/font/mssansserif-tt36.def`) e conferir que ele está em `files/font/`.
+4. Com CI verde: instalar o APK, abrir o jogo e `adb logcat -d | grep -i mugen > ~/storage/downloads/mugen-logcat.txt`. Esperado: sem a linha `d003 stub: SDL_ttf`; linha `ttfdiag: TTF_OpenFont("font/....ttf", N) ok` e texto TrueType visível (ex.: frase de vitória; o console do engine usa a mesma fonte).
+Problemas conhecidos / armadilhas: (a) fonte que o `.def` pede e não está em `font/` falha (o fallback da pasta de fontes do sistema não existe no Android); (b) SDL_gfx 2.0.28 tem 12 dias (D-023 item 1); (c) `.otf` com CFF e `.ttc` carregam no host, não no aparelho; (d) licença FTL: crédito no P12.
+Arquivos alterados: tools/vendor-p4c.sh, tools/p4c/*, cmake/MugenAndroid.cmake, android/app/src/main/cpp/{mugen_d003_stubs.c,mugen_ttfdiag.c (novo)}, .github/workflows/android.yml, third_party/{SDL_ttf,freetype,SDL_gfx}/** (pelo script), docs/android-port/{README,03-decisoes,05-diagnosticos-a-remover,LOG}.md
+Arquivos que a PRÓXIMA conversa precisa receber: README.md, 03-decisoes.md (D-023), esta entrada, o logcat do teste, `src/font.c`.
+
