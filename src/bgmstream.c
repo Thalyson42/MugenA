@@ -531,6 +531,7 @@ int Bgm_StreamOpen(const BgmInfo *info_in)
     const BgmSubsystem *plugin;
     BgmPluginIo io;
     BgmInfo copy;
+    BgmOpenResult res;
     Stream *file;
     int err;
 
@@ -576,7 +577,15 @@ int Bgm_StreamOpen(const BgmInfo *info_in)
     io.read = (BgmIoReadFn)Stream_Read;
     io.seek = (BgmIoSeekFn)Stream_Seek;
     io.tell = (BgmIoTellFn)Stream_Tell;
-    err = plugin->open(s->instance, &io, &copy, (BgmOpenResult *)&s->mode);
+    /* The original passes &s->mode and the plugin fills mode and format over BgmStream.mode.. (a double at 4-byte
+     * alignment). In LP64 BgmStream.format sits 4 bytes further than BgmOpenResult.format, so the format landed on the
+     * wrong bytes (rate 1.5e-312, 0 channels, no resampler: silent BGM, D-022). Copy field by field. */
+    memset(&res, 0, sizeof(res));
+    err = plugin->open(s->instance, &io, &copy, &res);
+    if (err == 0) {
+        s->mode = res.mode;
+        s->format = res.format;
+    }
     if (err != 0) {
         BGM_DIAG("plugin open of '%s' failed: err=%d %s\n", info->path, err, s->plugin->strerror(s->instance, err));
         MatchLog_Printf(3, "Error loading file %s: %s\n", info->path, s->plugin->strerror(s->instance, err));
