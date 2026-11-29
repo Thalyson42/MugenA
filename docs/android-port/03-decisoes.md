@@ -259,3 +259,9 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Alternativas descartadas:** tornar `g_log` por thread (muda o engine); remover o autoteste (é útil na tela de diagnóstico do app, P3a); copiar o clipboard (esconderia o bug).
 **A revisar:** outros usos de `g_log->mirror` guardados em ponteiros de longa vida; no P12, remover o autoteste junto com os diagnósticos.
 **Não verificado:** compilação no CI e execução.
+
+## D-030 · `Player.targets` com `sizeof(TargetEntry)` (P5) — DECIDIDA (2026-11-29)
+**Problema:** `Player_Create` criava `p->targets` com elemento de 0x1C (tamanho de 32 bits de `TargetEntry`); em LP64 são 32 bytes, então cada entrada invade os 4 últimos bytes da anterior e o ponteiro `player` da entrada anterior fica com a metade baixa trocada por um inteiro. Crash em `Player_Update` (loop de TargetBind) em team arcade 2 vs 2 (A065M).
+**Decisão:** `KeyedArray_Create(8, sizeof(TargetEntry))`. Idêntico no Windows (0x1C).
+**Varredura:** nenhum outro `KeyedArray_Create`/`DynArray_Create` com tamanho literal; ainda não verificados os acessos por deslocamento fixo em buffers de arquivo (SFF/SND/AIR) e os `MUGEN_ASSERT_SIZE` desligados no Android (`D-026`, "a revisar").
+**Não verificado:** compilação no CI e execução.
