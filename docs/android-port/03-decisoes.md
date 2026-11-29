@@ -251,3 +251,10 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Decisão:** `CMAKE_C_FLAGS_DEBUG` e `CMAKE_CXX_FLAGS_DEBUG` = `-g -O2` no início de `cmake/MugenAndroid.cmake` (antes de qualquer `add_subdirectory`), para todos os alvos nativos; cache `MUGEN_ANDROID_OPT` (`-DMUGEN_ANDROID_OPT=-O0` volta ao antigo). Mantidos os de D-012 (`-ffp-contract=off -fsigned-char -fno-strict-aliasing`), `SDL_ASSERT_LEVEL=0` (D-018), sem `-DNDEBUG`, com `-g`. `-O3`, LTO e `-march` ficam para depois de medir.
 **Alternativa descartada:** trocar o CI para `assembleRelease` (mexe em assinatura/ofuscação, é P12) ou configurar por `externalNativeBuild { arguments }` (o AGP ainda impõe o tipo Debug).
 **Risco:** UB herdado do código de 32 bits que -O0 escondia; resultado deve ser idêntico ao original (comparar quadros quando possível). **Não verificado:** compilação e execução.
+
+## D-029 · O autoteste P3a não pode usar o `g_log` do engine (P5) — DECIDIDA (2026-11-29)
+**Problema:** autoteste (thread de `MainActivity`) e engine compartilham `g_log`; o fim do autoteste faz `Log_Close(); g_log = NULL;` e libera o log do engine e seu anel `mirror`, que é o `g_game->clipboard`. Efeitos: engine sem log depois do boot; SIGSEGV por ponteiro pendurado na primeira escrita no clipboard (`Victory_Draw`, arcade).
+**Decisão:** exclusão mútua por estado atômico em `mugen_selftest.c`: o autoteste só roda se o engine ainda não iniciou; o engine (em `SDL_main`) espera um autoteste em andamento antes do primeiro `Log_Init`. Sem mutex pthread e sem tocar em `log.c`/`main.c` (ficam idênticos ao original).
+**Alternativas descartadas:** tornar `g_log` por thread (muda o engine); remover o autoteste (é útil na tela de diagnóstico do app, P3a); copiar o clipboard (esconderia o bug).
+**A revisar:** outros usos de `g_log->mirror` guardados em ponteiros de longa vida; no P12, remover o autoteste junto com os diagnósticos.
+**Não verificado:** compilação no CI e execução.
