@@ -510,9 +510,6 @@ int BgmThread_Load(const BgmInfo *info)
         return 0;
     }
     failed = Bgm_StreamOpen(info) == 0;
-    BGM_DIAG("BgmThread_Load '%s' -> %s (plugin=%p mode=%d playing=%d resampler=%p)\n", info->path,
-             failed ? "FAILED" : "ok", (const void *)g_bgmStream->plugin, g_bgmStream->mode, g_bgmStream->playing,
-             (void *)g_bgmStream->resampler);
     if (failed) {
         MatchLog_Printf(3, "error %d!\n", failed);
         return failed;
@@ -536,7 +533,6 @@ int BgmThread_Play(const BgmInfo *info)
         return 1;
     }
     MatchLog_Printf(7, "attempting load and start...");
-    BGM_DIAG("BgmThread_Play '%s' compare=%d\n", info->path, Bgm_StreamCompare(info));
     switch (Bgm_StreamCompare(info)) {
     case 0:
         MatchLog_Printf(7, "nothing to do!\n");
@@ -565,7 +561,6 @@ int BgmThread_Play(const BgmInfo *info)
         err = 1;
         break;
     }
-    BGM_DIAG("BgmThread_Play failed err=%d\n", err);
     bgm_reset_playback();
     return err;
 }
@@ -726,16 +721,6 @@ int BgmThread_FillBlock(void *dst, unsigned int size)
         return 0;
     }
     got = Bgm_StreamRead(out, &status);
-#if defined(MUGEN_PLATFORM_ANDROID)
-    {   /* REMOVER-NO-RELEASE item 9 */
-        static int fills;
-
-        if (fills < 4 || fills % 200 == 0) {
-            BGM_DIAG("FillBlock #%d bytes=%u got=%u status=%d seq=%d\n", fills, bytes, got, status, g_bgmFillSeq);
-        }
-        fills++;
-    }
-#endif
     if (status == BGM_READ_END || status == BGM_READ_ERROR) {
         BgmThread_PostEnd();
     } else {
@@ -792,7 +777,6 @@ void BgmThread_UpdateHook(void)
     }
     if (s->mode != BGM_MODE_PLUGIN) {
         if (!g_bgmHooked) {
-            BGM_DIAG("hooking mixer callback\n");
             MatchLog_Printf(7, "hooking mixer callback...\n");
             g_bgmHooked = 1;
             Mix_HookMusic(BgmThread_MixCallback, NULL);
@@ -820,17 +804,6 @@ void BgmThread_MixCallback(void *udata, Uint8 *stream, int len)
     unsigned int avail;
     unsigned int n;
 
-#if defined(MUGEN_PLATFORM_ANDROID)
-    {   /* REMOVER-NO-RELEASE item 9: the first calls and then one in 200 */
-        static int calls;
-
-        if (calls < 4 || calls % 200 == 0) {
-            BGM_DIAG("MixCallback #%d len=%d chunk=%u paused=%d stopped=%d filled=%d space=%d block=%d muted=%d\n", calls,
-                     len, g_bgmChunkBytes, r->paused, r->stopped, r->filled, r->space, r->block, g_bgmMuted);
-        }
-        calls++;
-    }
-#endif
     if (was_paused) {
         src = (const unsigned char *)(intptr_t)len;
         avail = 0;

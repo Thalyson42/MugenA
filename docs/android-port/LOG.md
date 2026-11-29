@@ -2,13 +2,12 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-11-28 (noite) · P4b · BGM (MP3) funcionando no aparelho
+Estado: **dono confirmou que o MP3 do título toca** (SM-A065M) após D-021 (mutex/cond) e D-022 (overlay `BgmOpenResult`). Logs temporários `bgmdiag:` (item 9) removidos (revert de 38f32fa); a guarda `resampler == NULL` e os fixes ficam.
+Pendente do P4b: testar música em outras telas (select/vs/victory) e fundo/foco (BGMBackgroundMode); ogg (vorbisplug.dll não carrega no Android: sem plugin; avaliar libvorbis nativa depois) e MIDI/MOD (sdlmix). Depois: P4c (SDL_ttf/SDL_gfx).
+
 ### 2026-11-28 (noite) · P4b · MP3 mudo: causa achada (D-022)
 Logcat `bgmdiag:` do dono: arquivo abre, plugin mpg123 abre (`mode=1`), mas o formato vem como `rate=1.55e-312 format=0x2 ch=0`, `resampler=NULL`, `FillBlock got=0`, mixer `paused=1 stopped=1` para sempre. Causa: overlay `(BgmOpenResult*)&s->mode` com `double` desalinhado em LP64 (D-022). Corrigido com struct local. Pendente: dono testa o APK do CI; esperado `plugin open ok ... rate=44100 format=0x8 ch=2`, `resampler setup -> 1`, `FillBlock got>0` e música audível. Logs `bgmdiag:` seguem ligados até a confirmação.
-
-### 2026-11-28 (noite) · P4b · MP3 não toca (sem crash após D-021): diagnóstico `bgmdiag:`
-Estado: crash resolvido (logcat do dono: `Initializing BGM... OK`, sem tombstone). Música ainda muda no título (`title.bgm = sound/BowowStage.mp3`, confirmado no system.def do dono). O `mugen.log` não traz nada de BGM porque os erros do BGM vão para o *match log* (só com `-log`). `Bgm_ReadInfoKeys` põe o caminho em minúsculas (`sound/bowowstage.mp3`): depende de `fopen` casar nome sem diferenciar caixa na plataforma Android.
-Feito: logs temporários `bgmdiag:` (item 9 em 05-diagnosticos-a-remover.md) em Bgm_Play, BgmThread_Load/Play, Bgm_StreamOpen (sem plugin / arquivo não abre / erro do plugin / formato / resampler), Bgm_StreamStart, hook do mixer, `MixCallback` e `FillBlock`.
-Pendente: dono instala o APK do CI, fica ~10 s no título e manda `grep -i "bgmdiag\|mugen" ` do logcat (ou o mugen.log). Ler as linhas `bgmdiag:` para ver em que etapa para.
 
 ### 2026-11-28 · P4b · crash com MP3 no menu: mutex/cond do pthreads-win32 (D-021)
 Estado: **correção feita e checada só por compilação (clang, sintaxe); CI e aparelho ainda não.**
