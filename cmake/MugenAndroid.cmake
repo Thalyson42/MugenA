@@ -160,7 +160,44 @@ if(EXISTS "${_tp}/mpg123/src/libmpg123/libmpg123.c")
   target_link_libraries(mpg123 PRIVATE m)
   target_link_options(mpg123 PRIVATE ${MUGEN_ANDROID_LINK_FLAGS})
 endif()
-# TODO(P4c, D-003): SDL_ttf (+FreeType), SDL_gfx zoomSurface.
+
+# ---- P4c (D-003, D-019, D-023): SDL_ttf 2.0.11 + FreeType 2.14.3 + SDL_gfx's SDL_rotozoom.c, vendored by tools/vendor-p4c.sh --
+# SDL_ttf is the SDL 1.2 library (it gets SDL 1.2 SDL_RWops/SDL_Surface from the engine), so it is built here against the
+# sdl12-compat headers; FreeType and the rotozoomer are plain C. All three are static inside libmugen.so. Without the three
+# trees the build falls back to the TrueType/zoomSurface stubs of mugen_d003_stubs.c (no TrueType text).
+set(MUGEN_TEXT_REAL OFF)
+if(EXISTS "${_tp}/SDL_ttf/SDL_ttf.c" AND EXISTS "${_tp}/freetype/src/base/ftbase.c" AND EXISTS "${_tp}/SDL_gfx/SDL_rotozoom.c")
+  set(MUGEN_TEXT_REAL ON)
+  set(_ft "${_tp}/freetype")
+  add_library(freetype STATIC
+    "${_ft}/src/base/ftsystem.c" "${_ft}/src/base/ftinit.c" "${_ft}/src/base/ftdebug.c" "${_ft}/src/base/ftbase.c"
+    "${_ft}/src/base/ftbbox.c" "${_ft}/src/base/ftbitmap.c" "${_ft}/src/base/ftglyph.c" "${_ft}/src/base/ftmm.c"
+    "${_ft}/src/base/ftstroke.c" "${_ft}/src/base/ftsynth.c"
+    "${_ft}/src/truetype/truetype.c" "${_ft}/src/sfnt/sfnt.c" "${_ft}/src/psnames/psnames.c"
+    "${_ft}/src/cff/cff.c" "${_ft}/src/psaux/psaux.c" "${_ft}/src/pshinter/pshinter.c"
+    "${_ft}/src/raster/raster.c" "${_ft}/src/smooth/smooth.c")
+  target_include_directories(freetype PUBLIC "${_ft}/include")
+  target_compile_definitions(freetype PRIVATE FT2_BUILD_LIBRARY)
+  target_link_libraries(freetype PRIVATE m)
+  mugen_android_third_party(freetype)
+
+  add_library(SDL_ttf STATIC "${_tp}/SDL_ttf/SDL_ttf.c")
+  target_include_directories(SDL_ttf PUBLIC "${_tp}/SDL_ttf")
+  target_include_directories(SDL_ttf PRIVATE "${_tp}/sdl12-compat/include/SDL")
+  target_compile_definitions(SDL_ttf PRIVATE MUGEN_PLATFORM_ANDROID=1)   # the fopen patch (tools/p4c/sdl_ttf-fopen.patch)
+  target_compile_options(SDL_ttf PRIVATE -fsigned-char -ffp-contract=off -fno-strict-aliasing)
+  target_link_libraries(SDL_ttf PUBLIC freetype)
+  mugen_android_third_party(SDL_ttf)
+
+  add_library(SDL_gfx_rotozoom STATIC "${_tp}/SDL_gfx/SDL_rotozoom.c")
+  target_include_directories(SDL_gfx_rotozoom PRIVATE "${_tp}/SDL_gfx" "${_tp}/sdl12-compat/include/SDL")
+  target_compile_options(SDL_gfx_rotozoom PRIVATE -fsigned-char -ffp-contract=off -fno-strict-aliasing)
+  target_link_libraries(SDL_gfx_rotozoom PRIVATE m)
+  mugen_android_third_party(SDL_gfx_rotozoom)
+else()
+  message(WARNING "P4c: third_party/SDL_ttf, freetype or SDL_gfx missing: run tools/vendor-p4c.sh; "
+                  "building with the temporary TrueType/zoomSurface stubs (no TrueType text).")
+endif()
 
 # Compile flags of every engine source (mugen_core, mugen_p3a, mugen_platform, libmugen.so). R2: no FMA contraction,
 # never -ffast-math. The original is a signed-char, non-strict-aliasing MSVC binary: char is unsigned on arm64 and clang
@@ -181,6 +218,10 @@ set(MUGEN_ANDROID_ENGINE_INCLUDES
   src/platform/stubs/SDL_ext
   "${_tp}/glew-1.5.4/include"
   "${_tp}/sdl12-compat/include/SDL")
+if(MUGEN_TEXT_REAL)
+  # the real SDL_ttf.h shadows the stub copy in SDL_ext (D-023)
+  list(INSERT MUGEN_ANDROID_ENGINE_INCLUDES 0 "${_tp}/SDL_ttf")
+endif()
 if(MUGEN_AUDIO_REAL)
   # the real SDL_mixer.h (with Mix_QuerySpecEx) shadows the stub copy in SDL_ext (D-019)
   list(INSERT MUGEN_ANDROID_ENGINE_INCLUDES 0 "${_tp}/SDL_mixer")
@@ -266,6 +307,13 @@ if(MUGEN_AUDIO_REAL)
   # P4a: the real SDL_mixer and libresample; mugen_d003_stubs.c then leaves their functions out (D-019)
   target_link_libraries(mugen PRIVATE SDL_mixer mugen_resample)
   target_compile_definitions(mugen PRIVATE MUGEN_AUDIO_REAL=1)
+endif()
+if(MUGEN_TEXT_REAL)
+  # P4c: the real SDL_ttf + FreeType and the rotozoomer; mugen_d003_stubs.c then leaves its TTF_* and zoomSurface out (D-023)
+  target_sources(mugen PRIVATE android/app/src/main/cpp/mugen_ttfdiag.c)   # REMOVER-NO-RELEASE item 9
+  target_link_libraries(mugen PRIVATE SDL_ttf SDL_gfx_rotozoom)
+  target_compile_definitions(mugen PRIVATE MUGEN_TEXT_REAL=1)
+  target_link_options(mugen PRIVATE "-Wl,--wrap=TTF_OpenFont")             # REMOVER-NO-RELEASE item 9
 endif()
 add_dependencies(mugen SDL2 SDL12)
 if(MUGEN_MPG123_REAL)

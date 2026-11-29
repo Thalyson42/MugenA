@@ -21,6 +21,7 @@
 #include <SDL_ttf.h>
 #include <libresample.h>
 
+#if !defined(MUGEN_AUDIO_REAL) || !defined(MUGEN_TEXT_REAL)
 static void Once(int *flag, const char *what)
 {
     char line[160];
@@ -31,6 +32,7 @@ static void Once(int *flag, const char *what)
         Mugen_LogWrite(0, line);
     }
 }
+#endif
 
 #ifndef MUGEN_AUDIO_REAL   /* P4a (D-019): the real SDL_mixer replaces these once tools/vendor-p4a.sh has run */
 /* ---- SDL_mixer ---------------------------------------------------------------------------------------------- */
@@ -143,6 +145,7 @@ void Mix_HookMusicFinished(void (*music_finished)(void)) { (void)music_finished;
 
 #endif /* !MUGEN_AUDIO_REAL */
 
+#ifndef MUGEN_TEXT_REAL   /* P4c (D-023): the real SDL_ttf + FreeType and SDL_rotozoom replace these once tools/vendor-p4c.sh has run */
 /* ---- SDL_ttf ------------------------------------------------------------------------------------------------ */
 static int g_flagTtf;
 
@@ -198,6 +201,7 @@ SDL_Surface *zoomSurface(SDL_Surface *src, double zoomx, double zoomy, int smoot
     (void)smooth;
     return NULL;
 }
+#endif /* !MUGEN_TEXT_REAL */
 
 #ifndef MUGEN_AUDIO_REAL   /* P4a (D-019): mugen_resample.c replaces these */
 /* ---- libresample -------------------------------------------------------------------------------------------- */
