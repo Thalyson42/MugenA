@@ -4,10 +4,15 @@
  * both calls (the sdl12-compat converts the 16-bit screen to 32 bits and uploads it inside them), and every 120 presented
  * frames logs: frames per second, the average frame period, the average CPU time of the engine thread per frame (busy
  * vs. sleeping in the frame limiter), and the average time in SDL_UpdateRect and SDL_Flip. Log tag "perf".
+ * P5 (D-025): besides that, a "perf2:" line with the engine thread's wall time split per frame in exclusive categories
+ * (see platform/perf_hooks.h): logic, other drawing, sprites, rects, tiled background, surface blits, the spritediag
+ * recorder, SDL_UpdateRect/Flip, the frame limiter wait and the rest of the present, plus call counts.
  * REMOVER-NO-RELEASE (docs/android-port/05-diagnosticos-a-remover.md) item 8.
  */
+#include <string.h>
 #include <time.h>
 #include "mugen.h"
+#include "platform/perf_hooks.h"
 
 void __real_SDL_UpdateRect(SDL_Surface *screen, Sint32 x, Sint32 y, Uint32 w, Uint32 h);
 int __real_SDL_Flip(SDL_Surface *screen);
@@ -21,17 +26,120 @@ static long long now_ns(clockid_t id)
     return (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
+/* ---- exclusive per-category wall time of the engine thread (P5, D-025). Other threads are ignored. ---- */
+#define STACK_MAX 32
+static __thread int tl_engine;
+static long long g_catNs[MUGEN_PERF_COUNT];
+static int g_stack[STACK_MAX];
+static int g_sp, g_cur = MUGEN_PERF_LOGIC;
+static long long g_last;
+static int g_ticks, g_resets, g_spriteCalls, g_rectCalls, g_updCalls;
+
+static void perf_acct(void)
+{
+    long long t = now_ns(CLOCK_MONOTONIC);
+    if (g_last != 0) {
+        g_catNs[g_cur] += t - g_last;
+    }
+    g_last = t;
+}
+
+void Mugen_PerfPhase(int cat)
+{
+    tl_engine = 1;
+    perf_acct();
+    g_sp = 0;
+    g_cur = cat;
+}
+
+void Mugen_PerfTick(void)
+{
+    g_ticks++;
+    Mugen_PerfPhase(MUGEN_PERF_LOGIC);
+}
+
+void Mugen_PerfEnter(int cat)
+{
+    if (!tl_engine) {
+        return;
+    }
+    perf_acct();
+    if (g_sp < STACK_MAX) {
+        g_stack[g_sp] = g_cur;
+    }
+    g_sp++;
+    g_cur = cat;
+    if (cat == MUGEN_PERF_SPRITE) {
+        g_spriteCalls++;
+    } else if (cat == MUGEN_PERF_RECT) {
+        g_rectCalls++;
+    }
+}
+
+void Mugen_PerfSwitch(int cat)
+{
+    if (!tl_engine) {
+        return;
+    }
+    perf_acct();
+    g_cur = cat;
+    if (cat == MUGEN_PERF_SPRITE) {
+        g_spriteCalls++;
+    } else if (cat == MUGEN_PERF_RECT) {
+        g_rectCalls++;
+    }
+}
+
+void Mugen_PerfLeave(void)
+{
+    if (!tl_engine) {
+        return;
+    }
+    perf_acct();
+    if (g_sp > 0) {
+        g_sp--;
+        if (g_sp < STACK_MAX) {
+            g_cur = g_stack[g_sp];
+        }
+    }
+}
+
+int __real_Timer_WaitFrame(void);
+int __wrap_Timer_WaitFrame(void)
+{
+    int r;
+    Mugen_PerfEnter(MUGEN_PERF_WAIT);
+    r = __real_Timer_WaitFrame();
+    Mugen_PerfLeave();
+    return r;
+}
+
+void __real_Timer_ResetFrame(void);
+void __wrap_Timer_ResetFrame(void)
+{
+    if (tl_engine) {
+        g_resets++;   /* the engine decided it was more than 4 frames late (or regained focus) and restarted the schedule */
+    }
+    __real_Timer_ResetFrame();
+}
+
 void __wrap_SDL_UpdateRect(SDL_Surface *screen, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 {
     long long t = now_ns(CLOCK_MONOTONIC);
+    Mugen_PerfEnter(MUGEN_PERF_UPDATE);
     __real_SDL_UpdateRect(screen, x, y, w, h);
+    Mugen_PerfLeave();
     g_updNs += now_ns(CLOCK_MONOTONIC) - t;
+    g_updCalls++;
 }
 
 int __wrap_SDL_Flip(SDL_Surface *screen)
 {
     long long t = now_ns(CLOCK_MONOTONIC);
-    int r = __real_SDL_Flip(screen);
+    int r;
+    Mugen_PerfEnter(MUGEN_PERF_UPDATE);
+    r = __real_SDL_Flip(screen);
+    Mugen_PerfLeave();
     g_flipNs += now_ns(CLOCK_MONOTONIC) - t;
     return r;
 }
@@ -46,14 +154,26 @@ void Mugen_PerfFrame(void)
         wall0 = now_ns(CLOCK_MONOTONIC);
         cpu0 = now_ns(CLOCK_THREAD_CPUTIME_ID);
         g_updNs = g_flipNs = 0;
+        memset(g_catNs, 0, sizeof g_catNs);
+        g_ticks = g_resets = g_spriteCalls = g_rectCalls = g_updCalls = 0;
     }
     if (++n >= 120) {
         long long wall = now_ns(CLOCK_MONOTONIC) - wall0;
         long long cpu = now_ns(CLOCK_THREAD_CPUTIME_ID) - cpu0;
+        double tk = g_ticks > 0 ? (double)g_ticks : 1.0;
         Log_Printf("\nperf: %d frames in %lld ms = %.1f fps | per frame: period %.2f ms, engine-thread cpu %.2f ms, "
                    "SDL_UpdateRect %.2f ms, SDL_Flip %.2f ms\n",
                    n, wall / 1000000, n * 1e9 / (double)wall, wall / 1e6 / n, cpu / 1e6 / n, g_updNs / 1e6 / n,
                    g_flipNs / 1e6 / n);
+        Log_Printf("perf2: ticks %d presented %d skipped %d timer-resets %d | per tick ms: logic %.2f draw-other %.2f "
+                   "sprites %.2f rects %.2f bgtile %.2f blit %.2f diag %.2f update %.2f wait %.2f present-other %.2f | "
+                   "per tick: sprites %.1f rects %.1f updaterects %.2f\n",
+                   g_ticks, n, g_ticks - n, g_resets, g_catNs[MUGEN_PERF_LOGIC] / 1e6 / tk,
+                   g_catNs[MUGEN_PERF_DRAW] / 1e6 / tk, g_catNs[MUGEN_PERF_SPRITE] / 1e6 / tk,
+                   g_catNs[MUGEN_PERF_RECT] / 1e6 / tk, g_catNs[MUGEN_PERF_BGTILE] / 1e6 / tk,
+                   g_catNs[MUGEN_PERF_BLIT] / 1e6 / tk, g_catNs[MUGEN_PERF_DIAG] / 1e6 / tk,
+                   g_catNs[MUGEN_PERF_UPDATE] / 1e6 / tk, g_catNs[MUGEN_PERF_WAIT] / 1e6 / tk,
+                   g_catNs[MUGEN_PERF_PRESENT] / 1e6 / tk, g_spriteCalls / tk, g_rectCalls / tk, g_updCalls / tk);
         n = 0;
     }
 }

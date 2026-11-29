@@ -11,6 +11,10 @@
  */
 #include <stdlib.h>
 #include "mugen.h"
+#include "platform/perf_hooks.h"   /* P5 (D-025): timing of every wrapped call; REMOVER-NO-RELEASE item 8 */
+
+#define PERF_DIAG(x)       do { Mugen_PerfEnter(MUGEN_PERF_DIAG); x; Mugen_PerfLeave(); } while (0)
+#define PERF_CALL(cat, x)  do { Mugen_PerfEnter(cat); x; Mugen_PerfLeave(); } while (0)
 
 #define EV_MAX 8000
 
@@ -280,8 +284,8 @@ void Mugen_DiagScanFrame(const unsigned char *pixels, int w, int h, int pitch, i
 void __real_Sprite_DrawSoft8(const DrawParams *dp, SpriteSet *set, int sprite);
 void __wrap_Sprite_DrawSoft8(const DrawParams *dp, SpriteSet *set, int sprite)
 {
-    ev_sprite("DrawSoft8", dp, set, sprite);
-    __real_Sprite_DrawSoft8(dp, set, sprite);
+    PERF_DIAG(ev_sprite("DrawSoft8", dp, set, sprite));
+    PERF_CALL(MUGEN_PERF_SPRITE, __real_Sprite_DrawSoft8(dp, set, sprite));
 }
 
 void __real_Sprite_DrawSoft(SpriteSet *set, int sprite, const DrawParams *dp);
@@ -289,22 +293,22 @@ void __wrap_Sprite_DrawSoft(SpriteSet *set, int sprite, const DrawParams *dp)
 {
     /* surface / non-paletted sprites do not reach Sprite_DrawSoft8: record them whole */
     /* not recorded: the 8-bit sprites are recorded by Sprite_DrawSoft8 with their real box (an "all" box here hid them) */
-    __real_Sprite_DrawSoft(set, sprite, dp);
+    PERF_CALL(MUGEN_PERF_SPRITE, __real_Sprite_DrawSoft(set, sprite, dp));
 }
 
 void __real_Gfx_SoftClear(unsigned int color);
 void __wrap_Gfx_SoftClear(unsigned int color)
 {
-    ev_box("SoftClear", 0, 0, 100000, 100000, color);
-    __real_Gfx_SoftClear(color);
+    PERF_DIAG(ev_box("SoftClear", 0, 0, 100000, 100000, color));
+    PERF_CALL(MUGEN_PERF_RECT, __real_Gfx_SoftClear(color));
 }
 
 #define WRAP_RECT(NAME)                                                                                       \
     void __real_##NAME(int x1, int y1, int x2, int y2, unsigned int color);                                  \
     void __wrap_##NAME(int x1, int y1, int x2, int y2, unsigned int color)                                   \
     {                                                                                                         \
-        ev_box(#NAME, x1, y1, x2, y2, color);                                                                 \
-        __real_##NAME(x1, y1, x2, y2, color);                                                                 \
+        PERF_DIAG(ev_box(#NAME, x1, y1, x2, y2, color));                                                                 \
+        PERF_CALL(MUGEN_PERF_RECT, __real_##NAME(x1, y1, x2, y2, color));                                                                 \
     }
 WRAP_RECT(Gfx_SoftDrawRect)
 WRAP_RECT(Gfx_SoftDrawRectAdd)
@@ -317,8 +321,8 @@ WRAP_RECT(Gfx_SoftFillRectSub)
     void __real_##NAME(int x1, int y1, int x2, int y2, unsigned int color, int a, int b);                    \
     void __wrap_##NAME(int x1, int y1, int x2, int y2, unsigned int color, int a, int b)                     \
     {                                                                                                         \
-        ev_box(#NAME, x1, y1, x2, y2, color);                                                                 \
-        __real_##NAME(x1, y1, x2, y2, color, a, b);                                                           \
+        PERF_DIAG(ev_box(#NAME, x1, y1, x2, y2, color));                                                                 \
+        PERF_CALL(MUGEN_PERF_RECT, __real_##NAME(x1, y1, x2, y2, color, a, b));                                                           \
     }
 WRAP_RECT_AB(Gfx_SoftDrawRectBlend)
 WRAP_RECT_AB(Gfx_SoftBlendRect)
@@ -326,16 +330,16 @@ WRAP_RECT_AB(Gfx_SoftBlendRect)
 void __real_Gfx_SoftFillRectHalfAdd(unsigned int color, int x1, int x2, int y1, int y2);
 void __wrap_Gfx_SoftFillRectHalfAdd(unsigned int color, int x1, int x2, int y1, int y2)
 {
-    ev_box("SoftFillRectHalfAdd", x1, y1, x2, y2, color);
-    __real_Gfx_SoftFillRectHalfAdd(color, x1, x2, y1, y2);
+    PERF_DIAG(ev_box("SoftFillRectHalfAdd", x1, y1, x2, y2, color));
+    PERF_CALL(MUGEN_PERF_RECT, __real_Gfx_SoftFillRectHalfAdd(color, x1, x2, y1, y2));
 }
 
 #define WRAP_HLINE_CXY(NAME)                                                                                  \
     void __real_##NAME(unsigned int color, int x1, int x2, int y);                                           \
     void __wrap_##NAME(unsigned int color, int x1, int x2, int y)                                            \
     {                                                                                                         \
-        ev_box(#NAME, x1, y, x2, y, color);                                                                   \
-        __real_##NAME(color, x1, x2, y);                                                                      \
+        PERF_DIAG(ev_box(#NAME, x1, y, x2, y, color));                                                                   \
+        PERF_CALL(MUGEN_PERF_RECT, __real_##NAME(color, x1, x2, y));                                                                      \
     }
 WRAP_HLINE_CXY(Gfx_SoftHLineAdd)
 WRAP_HLINE_CXY(Gfx_SoftHLineHalfAdd)
@@ -345,8 +349,8 @@ WRAP_HLINE_CXY(Gfx_SoftHLineSub)
     void __real_##NAME(unsigned int color, int y1, int y2, int x);                                           \
     void __wrap_##NAME(unsigned int color, int y1, int y2, int x)                                            \
     {                                                                                                         \
-        ev_box(#NAME, x, y1, x, y2, color);                                                                   \
-        __real_##NAME(color, y1, y2, x);                                                                      \
+        PERF_DIAG(ev_box(#NAME, x, y1, x, y2, color));                                                                   \
+        PERF_CALL(MUGEN_PERF_RECT, __real_##NAME(color, y1, y2, x));                                                                      \
     }
 WRAP_VLINE_CXY(Gfx_SoftVLineAdd)
 WRAP_VLINE_CXY(Gfx_SoftVLineHalfAdd)
@@ -355,23 +359,23 @@ WRAP_VLINE_CXY(Gfx_SoftVLineSub)
 void __real_Gfx_SoftHLine(int x1, int x2, int y, unsigned int color);
 void __wrap_Gfx_SoftHLine(int x1, int x2, int y, unsigned int color)
 {
-    ev_box("SoftHLine", x1, y, x2, y, color);
-    __real_Gfx_SoftHLine(x1, x2, y, color);
+    PERF_DIAG(ev_box("SoftHLine", x1, y, x2, y, color));
+    PERF_CALL(MUGEN_PERF_RECT, __real_Gfx_SoftHLine(x1, x2, y, color));
 }
 
 void __real_Gfx_SoftVLine(int y1, int y2, int x, unsigned int color);
 void __wrap_Gfx_SoftVLine(int y1, int y2, int x, unsigned int color)
 {
-    ev_box("SoftVLine", x, y1, x, y2, color);
-    __real_Gfx_SoftVLine(y1, y2, x, color);
+    PERF_DIAG(ev_box("SoftVLine", x, y1, x, y2, color));
+    PERF_CALL(MUGEN_PERF_RECT, __real_Gfx_SoftVLine(y1, y2, x, color));
 }
 
 #define WRAP_PIXEL(NAME)                                                                                      \
     void __real_##NAME(int x, int y, unsigned int color);                                                    \
     void __wrap_##NAME(int x, int y, unsigned int color)                                                     \
     {                                                                                                         \
-        ev_box(#NAME, x, y, x, y, color);                                                                     \
-        __real_##NAME(x, y, color);                                                                           \
+        PERF_DIAG(ev_box(#NAME, x, y, x, y, color));                                                                     \
+        PERF_CALL(MUGEN_PERF_RECT, __real_##NAME(x, y, color));                                                                           \
     }
 WRAP_PIXEL(Gfx_SoftPutPixel)
 WRAP_PIXEL(Gfx_SoftAddPixel)
@@ -379,16 +383,16 @@ WRAP_PIXEL(Gfx_SoftAddPixel)
 void __real_Gfx_SoftInvertPixel(int x, int y);
 void __wrap_Gfx_SoftInvertPixel(int x, int y)
 {
-    ev_box("SoftInvertPixel", x, y, x, y, 0);
-    __real_Gfx_SoftInvertPixel(x, y);
+    PERF_DIAG(ev_box("SoftInvertPixel", x, y, x, y, 0));
+    PERF_CALL(MUGEN_PERF_RECT, __real_Gfx_SoftInvertPixel(x, y));
 }
 
 #define WRAP_LINE(NAME)                                                                                       \
     void __real_##NAME(float x1, float y1, float x2, float y2, unsigned int color);                          \
     void __wrap_##NAME(float x1, float y1, float x2, float y2, unsigned int color)                           \
     {                                                                                                         \
-        ev_box(#NAME, (int)x1, (int)y1, (int)x2, (int)y2, color);                                             \
-        __real_##NAME(x1, y1, x2, y2, color);                                                                 \
+        PERF_DIAG(ev_box(#NAME, (int)x1, (int)y1, (int)x2, (int)y2, color));                                             \
+        PERF_CALL(MUGEN_PERF_RECT, __real_##NAME(x1, y1, x2, y2, color));                                                                 \
     }
 WRAP_LINE(Gfx_SoftDrawLine)
 WRAP_LINE(Gfx_SoftDrawLineAdd)
@@ -397,8 +401,8 @@ WRAP_LINE(Gfx_SoftDrawLineAdd)
     void __real_##NAME(Bg *bg, BgElem *e, float sx, float sy);                                               \
     void __wrap_##NAME(Bg *bg, BgElem *e, float sx, float sy)                                                \
     {                                                                                                         \
-        ev_all(#NAME);                                                                                        \
-        __real_##NAME(bg, e, sx, sy);                                                                         \
+        PERF_DIAG(ev_all(#NAME));                                                                                        \
+        PERF_CALL(MUGEN_PERF_BGTILE, __real_##NAME(bg, e, sx, sy));                                                                         \
     }
 WRAP_BG(BgElem_DrawParallaxSoft)
 WRAP_BG(BgElem_DrawParallaxSoftMasked)
@@ -409,10 +413,14 @@ int __wrap_SDL_UpperBlit(SDL_Surface *src, SDL_Rect *srcrect, SDL_Surface *dst, 
     if (src != NULL && dst != NULL && dst->w >= 1000 && dst->format != NULL && dst->format->BitsPerPixel == 16) {
         int dx = dstrect != NULL ? dstrect->x : 0, dy = dstrect != NULL ? dstrect->y : 0;
         if (!(dx == 0 && dy == 0 && src->w >= dst->w && src->h >= dst->h)) {   /* skip the final present blit */
-            ev_box("SDL_UpperBlit", dx, dy, dx + src->w, dy + src->h, 0);
+            PERF_DIAG(ev_box("SDL_UpperBlit", dx, dy, dx + src->w, dy + src->h, 0));
         }
     }
-    return __real_SDL_UpperBlit(src, srcrect, dst, dstrect);
+    {
+        int r;
+        PERF_CALL(MUGEN_PERF_BLIT, r = __real_SDL_UpperBlit(src, srcrect, dst, dstrect));
+        return r;
+    }
 }
 
 int __real_SDL_FillRect(SDL_Surface *dst, SDL_Rect *dstrect, Uint32 color);
@@ -420,10 +428,14 @@ int __wrap_SDL_FillRect(SDL_Surface *dst, SDL_Rect *dstrect, Uint32 color)
 {
     if (dst != NULL && dst->w >= 1000 && dst->format != NULL && dst->format->BitsPerPixel == 16) {
         if (dstrect != NULL) {
-            ev_box("SDL_FillRect", dstrect->x, dstrect->y, dstrect->x + dstrect->w, dstrect->y + dstrect->h, color);
+            PERF_DIAG(ev_box("SDL_FillRect", dstrect->x, dstrect->y, dstrect->x + dstrect->w, dstrect->y + dstrect->h, color));
         } else {
-            ev_box("SDL_FillRect(all)", 0, 0, 100000, 100000, color);
+            PERF_DIAG(ev_box("SDL_FillRect(all)", 0, 0, 100000, 100000, color));
         }
     }
-    return __real_SDL_FillRect(dst, dstrect, color);
+    {
+        int r;
+        PERF_CALL(MUGEN_PERF_BLIT, r = __real_SDL_FillRect(dst, dstrect, color));
+        return r;
+    }
 }

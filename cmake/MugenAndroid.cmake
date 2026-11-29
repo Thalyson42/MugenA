@@ -282,3 +282,7 @@ foreach(_w Sprite_DrawSoft8 Sprite_DrawSoft Gfx_SoftClear Gfx_SoftDrawRect Gfx_S
         SDL_FillRect SDL_UpdateRect SDL_Flip)
     target_link_options(mugen PRIVATE "-Wl,--wrap=${_w}")
 endforeach()
+# P5 (D-025, REMOVER-NO-RELEASE item 8): mugen_perf.c times the frame limiter and counts timer restarts.
+foreach(_w Timer_WaitFrame Timer_ResetFrame)
+    target_link_options(mugen PRIVATE "-Wl,--wrap=${_w}")
+endforeach()
