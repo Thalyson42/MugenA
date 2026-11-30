@@ -34,7 +34,7 @@ Depois do port, haverá uma segunda etapa de **alterações/novos recursos** (fa
 | P7 | Backend GLES | não iniciada | — | — | **Marco M2** |
 | P8 | Backend Vulkan | não iniciada | — | — | **Marco M3** |
 | P9 | Modelos 3D / shaders de ambiente | não iniciada | — | — | |
-| P10 | Entrada e controles de toque | não iniciada | — | — | |
+| P10 | Entrada e controles de toque | implementada (D-040); aguardando teste no aparelho | `android/p3b-sdl` | — | toque, gamepad, teclado, tela de controles |
 | P11 | App shell, dados do jogo, ciclo de vida | não iniciada | — | — | |
 | P12 | QA, desempenho e release | não iniciada | — | — | **Marco M4** |
 | P13 | Alterações pós-port | reservada | — | — | escopo a definir pelo dono |

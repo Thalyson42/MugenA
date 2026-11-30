@@ -1,8 +1,12 @@
 package io.github.thalyson42.mugen
 
+import android.hardware.input.InputManager
 import android.os.Bundle
 import android.system.Os
 import android.util.Log
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.RelativeLayout
 import org.libsdl.app.SDLActivity
@@ -15,6 +19,19 @@ import org.libsdl.app.SDLActivity
  */
 class MugenActivity : SDLActivity() {
     private var overlay: TouchOverlay? = null
+    private var inputManager: InputManager? = null
+    private val deviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) {
+            Log.i("mugen-input", "input device added: " + GamepadInput.describe())
+        }
+
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            GamepadInput.onDeviceRemoved(deviceId)      // frees the slot and releases its keys
+            Log.i("mugen-input", "input device removed id=$deviceId")
+        }
+
+        override fun onInputDeviceChanged(deviceId: Int) {}
+    }
 
     override fun getLibraries(): Array<String> = arrayOf("SDL2", "SDL", "mugen")
 
@@ -27,8 +44,38 @@ class MugenActivity : SDLActivity() {
             Log.w("mugen", "setenv SDL_ACCELEROMETER_AS_JOYSTICK failed: $e")
         }
         UiWatchdog.start()      // REMOVER-NO-RELEASE item 4 (docs/android-port/05-...). diagnostic: logs the UI thread stack if it stops answering (tag mugen-ui)
+        InputPrefs.load(this)
+        KeyMap.refresh(getExternalFilesDir(null) ?: filesDir, true)
         super.onCreate(savedInstanceState)
         installTouchOverlay()
+        inputManager = (getSystemService(INPUT_SERVICE) as? InputManager)?.also { it.registerInputDeviceListener(deviceListener, null) }
+        enterImmersive()
+    }
+
+    /** P10 (D-040): immersive screen (no bars); swipes from the edges only show them for a moment. */
+    private fun enterImmersive() {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    }
+
+    /** Gamepads are translated here into keyboard keys (D-040) and never reach SDL, whose joystick path has no hot-plug. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (GamepadInput.onKey(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (GamepadInput.onMotion(event)) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun onDestroy() {
+        inputManager?.unregisterInputDeviceListener(deviceListener)
+        overlay?.releaseAll()
+        GamepadInput.releaseAll()
+        super.onDestroy()
     }
 
     /** P10-min (D-024): minimal touch controls over the SDL surface; they inject keys through SDLActivity.onNativeKeyDown/Up. */
@@ -45,16 +92,25 @@ class MugenActivity : SDLActivity() {
 
     override fun onPause() {
         overlay?.releaseAll()       // nothing stays pressed in the background
+        GamepadInput.releaseAll()
         super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
-        if (!hasFocus) overlay?.releaseAll()
+        if (!hasFocus) {
+            overlay?.releaseAll()
+            GamepadInput.releaseAll()
+        } else {
+            enterImmersive()
+        }
         super.onWindowFocusChanged(hasFocus)
     }
 
     override fun onResume() {
         super.onResume()
         Native.activity = this      // the engine's error dialog (Native.showError) has to appear over this activity
+        InputPrefs.load(this)       // the controls screen may have changed them
+        KeyMap.refresh(getExternalFilesDir(null) ?: filesDir)
+        overlay?.reloadPrefs()
     }
 }

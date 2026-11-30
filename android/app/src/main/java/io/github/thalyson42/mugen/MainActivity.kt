@@ -90,6 +90,10 @@ class MainActivity : Activity() {
                 startActivity(Intent(this@MainActivity, MugenActivity::class.java))
             }
         }
+        val controlsButton = Button(this).apply {
+            text = "Controles (P10)"
+            setOnClickListener { startActivity(Intent(this@MainActivity, ControlsActivity::class.java)) }
+        }
         val engineButton = Button(this).apply {
             text = "Start engine (P3b M2)"
             setOnClickListener {
@@ -140,6 +144,7 @@ class MainActivity : Activity() {
         root.addView(errorButton)
         root.addView(sdlButton)
         root.addView(engineButton)
+        root.addView(controlsButton)
         root.addView(gl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 4))
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)

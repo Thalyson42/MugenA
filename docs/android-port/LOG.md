@@ -2,6 +2,13 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+
+### 2026-11-30 · P10 · Entrada completa: overlay editável, gamepad, teclado, tela de controles (D-040) (conversa P4d/P10)
+Estado: **escrito e compilado no host (Kotlin); CI e aparelho pendentes.** O commit com o trabalho é o mais recente com prefixo `android(p10)` (instale o APK do CI desse commit, só depois de verde).
+**Feito:** `KeyMap`, `KeyInjector`, `InputPrefs`, `GamepadInput`, `TouchOverlay` reescrito, `ControlsActivity` (botão "Controles (P10)" no launcher), `MugenActivity` (pads, hot-plug, imersivo, soltar teclas). Detalhes em D-040. Nenhum arquivo do motor/render alterado; `cmdinput.c` intacto.
+**Pronto quando (pendente de teste):** partida completa só por toque e só por gamepad.
+Teste (Termux): `git pull`; instalar o APK do CI verde; (1) partida completa por toque (andar+atacar juntos, deslizar entre botões, segurar o botão redondo p/ mover, tocar p/ salvar); (2) "Controles (P10)": tamanho/opacidade/flutuante/P2; (3) gamepad Bluetooth/USB: conectar com o jogo aberto, jogar, desconectar no meio; dois pads = P1/P2; (4) teclado físico: setas + `, . / l ; '` e Enter; (5) Home no meio de golpe e voltar: nada preso. Enviar: `adb logcat -d | grep -i mugen > ~/storage/downloads/mugen-logcat.txt`
+
 ### 2026-11-30 · P5 · `perf4` lido: o custo são os sprites mascarados com escala; laço de escala com linha reaproveitada (D-039) (conversa P5 #1)
 Estado: **escrito e verificado no host (comparação bit a bit com o laço antigo, 300 000 casos); compila para aarch64 com clang; CI/aparelho ainda não rodaram.** Branch `android/p3b-sdl`. Decisão: **D-039**.
 **`perf4:` do dono (A065M, 2 vs 2 pesado, 68 janelas, 44 com ≥100 sprites/tick; mediana por tick):** **masked 7,22 ms** (88,3 chamadas, **5,53 Mpix de destino**, **1,30 ns por pixel**); **add 1,77 ms** (23,1 chamadas, 0,74 Mpix, **2,90 ns/pixel**); opaque, sub e rot ≈ 0 (picos: opaque 2,98 ms no começo da luta, sub 0,62). Soma das classes 9,2 ms = os 9,24 ms de sprites do `perf2`. Ou seja: **~80 % do tempo de sprite é o `Soft_Scale` com `SOFT_OP_MASKED`**, e o jogo desenha ~5,5 Mpix por tick (6× a tela de 0,92 Mpix: stage em várias camadas + personagens ampliados para 1280x720), a 1,3 ns/pixel (≈ 2,6 ciclos). Blend `add`: 2,9 ns/pixel, 20 % do tempo; rotação e `sub` não pesam.
