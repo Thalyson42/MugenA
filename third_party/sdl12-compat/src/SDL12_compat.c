@@ -7275,7 +7275,9 @@ SDL_DisplayFormatAlpha(SDL12_Surface *surface12)
 /* MUGEN-UNLEASHED PATCH (D-032, P5): temporary timing probes of the frame presentation (REMOVER-NO-RELEASE, item 8 of
  * docs/android-port/05-diagnosticos-a-remover.md). Read and reset by mugen_perf.c (perf3: line). Counters in nanoseconds. */
 __attribute__((visibility("default"))) Uint64 Mugen_CompatProbe[5];   /* ns: 0 LockTexture, 1 convert, 2 UnlockTexture (texture upload), 3 RenderClear+RenderCopy, 4 RenderPresent */
-__attribute__((visibility("default"))) Uint32 Mugen_CompatCount[4];   /* 0 fast-path rects, 1 generic rects, 2 PresentScreen calls, 3 UpdateRects calls */
+__attribute__((visibility("default"))) Uint32 Mugen_CompatCount[4];
+__attribute__((visibility("default"))) int Mugen_CompatNeonState = -1;     /* -1 not used yet, 0 NEON failed its self-check, 1 NEON in use (D-034) */
+__attribute__((visibility("default"))) Uint64 Mugen_CompatBench[2];        /* ns for one 1280x720 frame: scalar, NEON (D-034) */   /* 0 fast-path rects, 1 generic rects, 2 PresentScreen calls, 3 UpdateRects calls */
 #include <time.h>   /* clock_gettime for the probes (D-032) */
 static Uint64 MugenProbeNow(void)
 {
@@ -7581,8 +7583,9 @@ static void Mugen565To32Neon(const Uint8 *src, int srcpitch, Uint8 *dst, int dst
         for (x = 0; x + 16 <= w; x += 16) {
             const uint16x8_t a = vld1q_u16(s + x);
             const uint16x8_t b = vld1q_u16(s + x + 8);
-            const uint8x16_t r5 = vcombine_u8(vshrn_n_u16(a, 11), vshrn_n_u16(b, 11));
-            const uint8x16_t g6 = vcombine_u8(vand_u8(vshrn_n_u16(a, 5), m6), vand_u8(vshrn_n_u16(b, 5), m6));
+            /* (vshrn_n_u16 only takes shifts 1..8, so shift in 16 bits first, then narrow) */
+            const uint8x16_t r5 = vcombine_u8(vmovn_u16(vshrq_n_u16(a, 11)), vmovn_u16(vshrq_n_u16(b, 11)));
+            const uint8x16_t g6 = vcombine_u8(vand_u8(vmovn_u16(vshrq_n_u16(a, 5)), m6), vand_u8(vmovn_u16(vshrq_n_u16(b, 5)), m6));
             const uint8x16_t b5 = vcombine_u8(vand_u8(vmovn_u16(a), m5), vand_u8(vmovn_u16(b), m5));
             const uint8x16_t r8 = vqtbl2q_u8(t5, r5);
             const uint8x16_t g8 = vqtbl4q_u8(t6, g6);
@@ -7631,6 +7634,28 @@ static void Mugen565To32(const Uint8 *src, int srcpitch, Uint8 *dst, int dstpitc
         Mugen565To32Scalar((const Uint8 *) Mugen565Table5, 0, (Uint8 *) Mugen565R, 0, 0, 0, swaprb);   /* builds the tables (0 pixels) */
         Mugen565NeonState = Mugen565NeonCheck(swaprb);
         checkedFor = swaprb;
+        Mugen_CompatNeonState = Mugen565NeonState;
+        {   /* D-034 (temporary, REMOVER-NO-RELEASE): one-off timing of both paths on a 1280x720 frame, second pass of each (warm) */
+            const int bw = 1280, bh = 720;
+            Uint8 *bs = (Uint8 *) SDL20_malloc((size_t) bw * bh * 2);
+            Uint8 *bd = (Uint8 *) SDL20_malloc((size_t) bw * bh * 4);
+            if (bs && bd) {
+                int pass;
+                SDL20_memset(bs, 0x5A, (size_t) bw * bh * 2);
+                SDL20_memset(bd, 0, (size_t) bw * bh * 4);
+                for (pass = 0; pass < 2; pass++) {
+                    const Uint64 t0 = MUGEN_PROBE_T();
+                    Mugen565To32Scalar(bs, bw * 2, bd, bw * 4, bw, bh, swaprb);
+                    const Uint64 t1 = MUGEN_PROBE_T();
+                    Mugen565To32Neon(bs, bw * 2, bd, bw * 4, bw, bh, swaprb);
+                    const Uint64 t2 = MUGEN_PROBE_T();
+                    Mugen_CompatBench[0] = t1 - t0;   /* scalar, ns */
+                    Mugen_CompatBench[1] = t2 - t1;   /* neon, ns */
+                }
+            }
+            SDL20_free(bs);
+            SDL20_free(bd);
+        }
     }
     if (Mugen565NeonState == 1) {
         Mugen565To32Neon(src, srcpitch, dst, dstpitch, w, h, swaprb);

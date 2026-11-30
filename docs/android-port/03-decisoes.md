@@ -283,3 +283,8 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Decisão:** conversão em NEON (16 px por iteração, tabelas por canal iguais às do D-031, via `vqtbl2q_u8`/`vqtbl4q_u8`), só em aarch64, com comparação com o escalar nos 65 536 valores de pixel na primeira chamada de cada ordem de bytes (diferença ⇒ escalar para sempre). Resultado bit a bit igual ao do SDL2 (teste exaustivo no host com intrínsecos emulados).
 **Alternativas descartadas por ora:** desligar o vsync / `SwapInterval(0)` e mudar o formato ou o tamanho da textura (mexem em pacing e ciclo de vida; medir primeiro com o NEON); GL próprio com `GL_UNSIGNED_SHORT_5_6_5` (D-031, descartado).
 **Não verificado:** compilação no CI e ganho no aparelho.
+
+## D-034 · NEON: correção da faixa do deslocamento e sondas de estado/bench (P5) — DECIDIDA (2026-11-30)
+**Problema:** o D-033 não compilava no NDK (`vshrn_n_u16` aceita deslocamento 1–8; usei 11 e 5): CI Android vermelho, nenhum APK novo.
+**Decisão:** `vshrq_n_u16` + `vmovn_u16`; validar intrínsecos agora também com compilação aarch64 real (clang do zig) além do teste do host com emulador que afirma a faixa; sondas `Mugen_CompatNeonState` e `Mugen_CompatBench` (linha `perf3b:`) para confirmar no aparelho que o NEON está em uso e quanto ele ganha. Lição: nada de NEON/GL/Android sem pelo menos compilar para o alvo antes de entregar; "validei no host" só vale para a lógica, não para a API.
+**Não verificado:** build com o NDK r27 do CI e execução no aparelho.

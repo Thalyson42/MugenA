@@ -23,6 +23,8 @@ int __real_SDL_Flip(SDL_Surface *screen);
 /* P5 (D-032): probes inside libSDL.so (sdl12-compat), see SDL12_compat.c. */
 extern unsigned long long Mugen_CompatProbe[5];
 extern unsigned int Mugen_CompatCount[4];
+extern int Mugen_CompatNeonState;
+extern unsigned long long Mugen_CompatBench[2];
 
 static long long g_updNs, g_flipNs;
 
@@ -223,6 +225,8 @@ void Mugen_PerfFrame(void)
                       Mugen_CompatCount[1] / pf, Mugen_CompatCount[2] / pf);
             memset(Mugen_CompatProbe, 0, sizeof Mugen_CompatProbe);
             memset(Mugen_CompatCount, 0, sizeof Mugen_CompatCount);
+            perf_emit("perf3b: neon-state %d (-1 unused, 0 failed self-check, 1 in use) | one-off 1280x720 frame: scalar %.2f ms, neon %.2f ms\n",
+                      Mugen_CompatNeonState, Mugen_CompatBench[0] / 1e6, Mugen_CompatBench[1] / 1e6);
         }
         n = 0;
     }
