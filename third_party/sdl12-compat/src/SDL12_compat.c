@@ -7479,6 +7479,62 @@ SDL_GL_Unlock(void)
 }
 
 
+/* MUGEN-UNLEASHED PATCH (D-031, P5): fast RGB565 -> 32 bpp conversion for the video surface.
+ * The engine runs at 16 bpp (D-013) and the SDL2 GLES2 renderer has no RGB565 texture format, so every UpdateRect converted
+ * 1280x720 pixels with the generic SDL_UpperBlit (~5 ms per presented frame on the A065M, measured). This converts straight into the
+ * locked texture with 32-bit stores and three small tables. The values are exactly the ones of SDL2's own RGB565 -> ARGB8888 / ABGR8888
+ * tables (SDL_blit_N.c), per channel, so the picture is bit identical to the generic path (checked against the SDL tables for all 65536
+ * pixel values on the host). Only ARGB8888/XRGB8888 and ABGR8888/XBGR8888 targets; anything else keeps the generic blit. */
+static const Uint8 Mugen565Table5[32] = {
+    0, 8, 16, 24, 32, 41, 49, 57, 65, 74, 82, 90, 98, 106, 115, 123,
+    131, 139, 148, 156, 164, 172, 180, 189, 197, 205, 213, 222, 230, 238, 246, 255
+};
+static const Uint8 Mugen565Table6[64] = {
+    0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60,
+    64, 68, 72, 76, 80, 84, 88, 92, 97, 101, 105, 109, 113, 117, 121, 125,
+    129, 133, 137, 141, 145, 149, 153, 157, 161, 165, 169, 173, 177, 181, 185, 189,
+    194, 198, 202, 206, 210, 214, 218, 222, 226, 230, 234, 238, 242, 246, 250, 254
+};
+static Uint32 Mugen565R[32], Mugen565G[64], Mugen565B[32];
+static int Mugen565Swap = -1;   /* which byte order the three tables above were built for (-1: none yet) */
+
+static SDL_bool Mugen565TargetOK(Uint32 fmt20, int *swaprb)
+{
+    if (fmt20 == SDL_PIXELFORMAT_ARGB8888 || fmt20 == SDL_PIXELFORMAT_RGB888) {
+        *swaprb = 0;
+        return SDL_TRUE;
+    }
+    if (fmt20 == SDL_PIXELFORMAT_ABGR8888 || fmt20 == SDL_PIXELFORMAT_BGR888) {
+        *swaprb = 1;
+        return SDL_TRUE;
+    }
+    return SDL_FALSE;
+}
+
+static void Mugen565To32(const Uint8 *src, int srcpitch, Uint8 *dst, int dstpitch, int w, int h, int swaprb)
+{
+    int x, y;
+
+    if (Mugen565Swap != swaprb) {
+        for (x = 0; x < 32; x++) {
+            Mugen565R[x] = swaprb ? (Uint32) Mugen565Table5[x] : ((Uint32) Mugen565Table5[x] << 16);
+            Mugen565B[x] = swaprb ? ((Uint32) Mugen565Table5[x] << 16) : (Uint32) Mugen565Table5[x];
+        }
+        for (x = 0; x < 64; x++) {
+            Mugen565G[x] = (Uint32) Mugen565Table6[x] << 8;
+        }
+        Mugen565Swap = swaprb;
+    }
+    for (y = 0; y < h; y++) {
+        const Uint16 *s = (const Uint16 *) (src + y * srcpitch);
+        Uint32 *d = (Uint32 *) (dst + y * dstpitch);
+        for (x = 0; x < w; x++) {
+            const Uint32 p = s[x];
+            d[x] = 0xFF000000u | Mugen565R[p >> 11] | Mugen565G[(p >> 5) & 63] | Mugen565B[p & 31];
+        }
+    }
+}
+
 DECLSPEC12 void SDLCALL
 SDL_UpdateRects(SDL12_Surface *surface12, int numrects, SDL12_Rect *rects12)
 {
@@ -7513,6 +7569,10 @@ SDL_UpdateRects(SDL12_Surface *surface12, int numrects, SDL12_Rect *rects12)
         SDL_Rect rect20;
         int pitch = 0;
         int i, j;
+        int mugen_swaprb = 0;
+        /* MUGEN-UNLEASHED PATCH (D-031): RGB565 video surface into a 32-bit texture: our own converter instead of SDL_UpperBlit. */
+        const SDL_bool mugen_fast565 = (VideoConvertSurface20 && (pixsize == 2) && (surface12->surface20->format->format == SDL_PIXELFORMAT_RGB565) &&
+                                        Mugen565TargetOK(VideoConvertSurface20->format->format, &mugen_swaprb)) ? SDL_TRUE : SDL_FALSE;
 
         if (!upload_later) {
             renderer = LockVideoRenderer();  /* must own the renderer before locking the texture! */
@@ -7531,7 +7591,10 @@ SDL_UpdateRects(SDL12_Surface *surface12, int numrects, SDL12_Rect *rects12)
                 continue;  /* oh well */
             }
 
-            if (VideoConvertSurface20) {
+            if (mugen_fast565) {
+                Mugen565To32(((const Uint8 *) surface12->pixels) + (rect20.y * srcpitch) + (rect20.x * 2), srcpitch,
+                             (Uint8 *) pixels, pitch, rect20.w, rect20.h, mugen_swaprb);
+            } else if (VideoConvertSurface20) {
                 SDL_Rect dstrect20;  /* pretend that the subregion is just the top left of the convert surface. */
                 dstrect20.x = dstrect20.y = 0;
                 dstrect20.w = rect20.w;

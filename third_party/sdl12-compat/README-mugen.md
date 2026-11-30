@@ -14,6 +14,10 @@ Kept: `src/` (without the macOS/Windows/OS2/MSVC files), `include/` (the SDL 1.2
    longer held while SDL2 pumps. Upstream took it first and SDL2's `SDL_PushEvent` (event-watcher lock, then our filter,
    which takes `EventQueueMutex`) took the opposite order, so a touch on Android deadlocked the UI thread against the
    engine thread (D-015, item 9).
+3. `src/SDL12_compat.c`, `SDL_UpdateRects` (D-031, P5): when the video surface is RGB565 and the SDL2 texture is ARGB8888/XRGB8888 or
+   ABGR8888/XBGR8888 (the Android GLES2 renderer has no RGB565 texture format), `Mugen565To32` converts into the locked texture
+   with three per-channel tables taken from SDL2's own RGB565 blit tables (bit identical for all 65536 values, checked on the host)
+   instead of the generic `SDL_UpperBlit`. Other formats keep the upstream path. Lock order, rectangles and `PresentScreen` are unchanged.
 
 ## Note for the engine (M1c)
 Its `SDL_main.h` renames `main` to `SDL_main` only on Windows and macOS: on Android the engine's entry point must be

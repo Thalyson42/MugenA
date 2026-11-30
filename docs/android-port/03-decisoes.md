@@ -265,3 +265,10 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Decisão:** `KeyedArray_Create(8, sizeof(TargetEntry))`. Idêntico no Windows (0x1C).
 **Varredura:** nenhum outro `KeyedArray_Create`/`DynArray_Create` com tamanho literal; ainda não verificados os acessos por deslocamento fixo em buffers de arquivo (SFF/SND/AIR) e os `MUGEN_ASSERT_SIZE` desligados no Android (`D-026`, "a revisar").
 **Não verificado:** compilação no CI e execução.
+
+
+## D-031 · Apresentação do quadro: conversão RGB565 → 32 bpp própria no sdl12-compat (P5) — DECIDIDA (2026-11-29)
+**Contexto:** o SDL2 GLES2 só tem texturas 32 bpp; o sdl12-compat converte o RGB565 do engine (D-013) com `SDL_UpperBlit` a cada `UpdateRect`: ~5 ms por quadro apresentado em 1280x720 (medido, -O2). No 2 vs 2 (sprites ~10 ms) isso é o que impede os 60 fps.
+**Decisão:** patch `MUGEN-UNLEASHED` em `SDL_UpdateRects` (`SDL12_compat.c`): conversor próprio `Mugen565To32` direto na textura bloqueada, com as mesmas tabelas por canal do SDL2 (bit idêntico; teste exaustivo no host); só para RGB565 → ARGB8888/XRGB8888/ABGR8888/XBGR8888, o resto segue o caminho original. Ordem de locks (D-015 item 9), retângulos, `SDL_Flip`, escala da janela e `SDL_ASSERT_LEVEL=0` (D-018) inalterados.
+**Alternativa descartada (por ora):** textura GLES `GL_RGB`/`GL_UNSIGNED_SHORT_5_6_5` por contexto GL próprio, contornando o `SDL_Renderer` (maior risco com foco/ciclo de vida/locks e com o overlay do P10; metade do tráfego de upload). Reavaliar se a conversão própria não bastar.
+**Não verificado:** compilação no CI e ganho no aparelho.
