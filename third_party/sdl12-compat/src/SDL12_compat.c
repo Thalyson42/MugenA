@@ -7533,7 +7533,7 @@ static SDL_bool Mugen565TargetOK(Uint32 fmt20, int *swaprb)
     return SDL_FALSE;
 }
 
-static void Mugen565To32(const Uint8 *src, int srcpitch, Uint8 *dst, int dstpitch, int w, int h, int swaprb)
+static void Mugen565To32Scalar(const Uint8 *src, int srcpitch, Uint8 *dst, int dstpitch, int w, int h, int swaprb)
 {
     int x, y;
 
@@ -7555,6 +7555,89 @@ static void Mugen565To32(const Uint8 *src, int srcpitch, Uint8 *dst, int dstpitc
             d[x] = 0xFF000000u | Mugen565R[p >> 11] | Mugen565G[(p >> 5) & 63] | Mugen565B[p & 31];
         }
     }
+}
+
+/* MUGEN-UNLEASHED PATCH (D-033, P5): the same conversion 16 pixels at a time with NEON table lookups (vqtbl2q/vqtbl4q on the very same
+ * 32 and 64 byte tables, so the values cannot differ). Measured before (perf3, A065M, 1280x720): the scalar loop takes ~2.4 ms per frame.
+ * The first call checks the NEON path against the scalar one for all 65536 pixel values and, if anything differs, the scalar path is
+ * used from then on. Only aarch64; other targets (and the host build) use the scalar path. */
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+static int Mugen565NeonState = -1;   /* -1 not checked, 0 off (mismatch), 1 verified */
+
+static void Mugen565To32Neon(const Uint8 *src, int srcpitch, Uint8 *dst, int dstpitch, int w, int h, int swaprb)
+{
+    const uint8x16x2_t t5 = { { vld1q_u8(Mugen565Table5), vld1q_u8(Mugen565Table5 + 16) } };
+    const uint8x16x4_t t6 = { { vld1q_u8(Mugen565Table6), vld1q_u8(Mugen565Table6 + 16),
+                                vld1q_u8(Mugen565Table6 + 32), vld1q_u8(Mugen565Table6 + 48) } };
+    const uint8x8_t m6 = vdup_n_u8(63);
+    const uint8x8_t m5 = vdup_n_u8(31);
+    const uint8x16_t opaque = vdupq_n_u8(0xFF);
+    int x, y;
+
+    for (y = 0; y < h; y++) {
+        const Uint16 *s = (const Uint16 *) (src + y * srcpitch);
+        Uint8 *d = dst + y * dstpitch;
+        for (x = 0; x + 16 <= w; x += 16) {
+            const uint16x8_t a = vld1q_u16(s + x);
+            const uint16x8_t b = vld1q_u16(s + x + 8);
+            const uint8x16_t r5 = vcombine_u8(vshrn_n_u16(a, 11), vshrn_n_u16(b, 11));
+            const uint8x16_t g6 = vcombine_u8(vand_u8(vshrn_n_u16(a, 5), m6), vand_u8(vshrn_n_u16(b, 5), m6));
+            const uint8x16_t b5 = vcombine_u8(vand_u8(vmovn_u16(a), m5), vand_u8(vmovn_u16(b), m5));
+            const uint8x16_t r8 = vqtbl2q_u8(t5, r5);
+            const uint8x16_t g8 = vqtbl4q_u8(t6, g6);
+            const uint8x16_t b8 = vqtbl2q_u8(t5, b5);
+            uint8x16x4_t out;
+            out.val[0] = swaprb ? r8 : b8;   /* memory order of ARGB8888 is B G R A; of ABGR8888 it is R G B A */
+            out.val[1] = g8;
+            out.val[2] = swaprb ? b8 : r8;
+            out.val[3] = opaque;
+            vst4q_u8(d + x * 4, out);
+        }
+        if (x < w) {   /* the last (up to 15) pixels */
+            Mugen565To32Scalar((const Uint8 *) (s + x), srcpitch, d + x * 4, dstpitch, w - x, 1, swaprb);
+        }
+    }
+}
+
+static int Mugen565NeonCheck(int swaprb)
+{
+    Uint16 in[4096];
+    Uint32 a[4096];
+    Uint32 b[4096];
+    int blk, i;
+
+    for (blk = 0; blk < 16; blk++) {
+        for (i = 0; i < 4096; i++) {
+            in[i] = (Uint16) (blk * 4096 + i);
+        }
+        Mugen565To32Neon((const Uint8 *) in, 4096 * 2, (Uint8 *) a, 4096 * 4, 4096, 1, swaprb);
+        Mugen565To32Scalar((const Uint8 *) in, 4096 * 2, (Uint8 *) b, 4096 * 4, 4096, 1, swaprb);
+        for (i = 0; i < 4096; i++) {
+            if (a[i] != b[i]) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+#endif
+
+static void Mugen565To32(const Uint8 *src, int srcpitch, Uint8 *dst, int dstpitch, int w, int h, int swaprb)
+{
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    static int checkedFor = -1;
+    if (checkedFor != swaprb) {   /* first use for this byte order: verify the NEON path once */
+        Mugen565To32Scalar((const Uint8 *) Mugen565Table5, 0, (Uint8 *) Mugen565R, 0, 0, 0, swaprb);   /* builds the tables (0 pixels) */
+        Mugen565NeonState = Mugen565NeonCheck(swaprb);
+        checkedFor = swaprb;
+    }
+    if (Mugen565NeonState == 1) {
+        Mugen565To32Neon(src, srcpitch, dst, dstpitch, w, h, swaprb);
+        return;
+    }
+#endif
+    Mugen565To32Scalar(src, srcpitch, dst, dstpitch, w, h, swaprb);
 }
 
 DECLSPEC12 void SDLCALL

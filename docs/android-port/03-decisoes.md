@@ -277,3 +277,9 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Contexto:** o D-031 (conversão RGB565→32 bpp própria, resultado idêntico, sem diferença de cor) **não reduziu** `SDL_UpdateRect` (mediana 5,5 ms por tick no 2 vs 2, antes 4,6–5,0), e a thread do engine está com CPU ≈ período. Falta saber qual parte de `SDL_UpdateRect` custa: `LockTexture`, conversão, `UnlockTexture` (upload GL), `RenderClear`+`RenderCopy`, ou `RenderPresent` (o renderer é criado com `SDL_RENDERER_PRESENTVSYNC`).
 **Decisão:** medir antes de mudar mais: contadores em ns exportados por `libSDL.so` (`Mugen_CompatProbe`, `Mugen_CompatCount`) e a linha `perf3:` no `mugen_perf.c`; `REMOVER-NO-RELEASE` (item 8). Sem mudança de comportamento.
 **Não verificado:** compilação no CI e valores no aparelho.
+
+## D-033 · Conversão RGB565 → 32 bpp em NEON com autoverificação (P5) — DECIDIDA (2026-11-30)
+**Contexto:** `perf3` (2 vs 2, A065M): `SDL_UpdateRect` = conversão 2,4 + `UnlockTexture` (upload) 1,2 + `RenderPresent` (swap, vsync) 1,9 ms por quadro; o caminho rápido escalar do D-031 estava em uso (`fast-rects` 0,99), então ele não era mais rápido que o genérico.
+**Decisão:** conversão em NEON (16 px por iteração, tabelas por canal iguais às do D-031, via `vqtbl2q_u8`/`vqtbl4q_u8`), só em aarch64, com comparação com o escalar nos 65 536 valores de pixel na primeira chamada de cada ordem de bytes (diferença ⇒ escalar para sempre). Resultado bit a bit igual ao do SDL2 (teste exaustivo no host com intrínsecos emulados).
+**Alternativas descartadas por ora:** desligar o vsync / `SwapInterval(0)` e mudar o formato ou o tamanho da textura (mexem em pacing e ciclo de vida; medir primeiro com o NEON); GL próprio com `GL_UNSIGNED_SHORT_5_6_5` (D-031, descartado).
+**Não verificado:** compilação no CI e ganho no aparelho.
