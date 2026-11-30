@@ -13,6 +13,8 @@
 #include "mugen.h"
 #include "platform/perf_hooks.h"   /* P5 (D-025): timing of every wrapped call; REMOVER-NO-RELEASE item 8 */
 
+long long Mugen_PerfNowNs(void);
+void Mugen_PerfSpriteDone(const DrawParams *dp, SpriteSet *set, int sprite, long long ns);
 #define PERF_DIAG(x)       do { Mugen_PerfEnter(MUGEN_PERF_DIAG); x; Mugen_PerfLeave(); } while (0)
 #define PERF_CALL(cat, x)  do { Mugen_PerfEnter(cat); x; Mugen_PerfLeave(); } while (0)
 
@@ -285,7 +287,11 @@ void __real_Sprite_DrawSoft8(const DrawParams *dp, SpriteSet *set, int sprite);
 void __wrap_Sprite_DrawSoft8(const DrawParams *dp, SpriteSet *set, int sprite)
 {
     PERF_DIAG(ev_sprite("DrawSoft8", dp, set, sprite));
-    PERF_CALL(MUGEN_PERF_SPRITE, __real_Sprite_DrawSoft8(dp, set, sprite));
+    {   /* P5 (D-038): per class time and destination area, perf4: line */
+        const long long t0 = Mugen_PerfNowNs();
+        PERF_CALL(MUGEN_PERF_SPRITE, __real_Sprite_DrawSoft8(dp, set, sprite));
+        Mugen_PerfSpriteDone(dp, set, sprite, Mugen_PerfNowNs() - t0);
+    }
 }
 
 void __real_Sprite_DrawSoft(SpriteSet *set, int sprite, const DrawParams *dp);

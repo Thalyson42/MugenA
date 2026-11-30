@@ -113,6 +113,43 @@ void Mugen_PerfLeave(void)
     }
 }
 
+/* P5 (D-038): Sprite_DrawSoft8 per class: time, calls and destination pixels (sprite w*h times the combined scales). */
+enum { SPR_OPAQUE, SPR_MASKED, SPR_ADD, SPR_SUB, SPR_ROT, SPR_CLASSES };
+static long long g_sprNs[SPR_CLASSES];
+static int g_sprCalls[SPR_CLASSES];
+static double g_sprPix[SPR_CLASSES];
+
+long long Mugen_PerfNowNs(void)
+{
+    return now_ns(CLOCK_MONOTONIC);
+}
+
+void Mugen_PerfSpriteDone(const DrawParams *dp, SpriteSet *set, int sprite, long long ns)
+{
+    int cls;
+    const Sprite *spr;
+    double sx, sy;
+
+    if (!tl_engine) {
+        return;
+    }
+    if (dp->angle != 0.0f) {
+        cls = SPR_ROT;
+    } else if (dp->blend == BLEND_ADD) {
+        cls = SPR_ADD;
+    } else if (dp->blend == BLEND_SUB) {
+        cls = SPR_SUB;
+    } else {
+        cls = dp->masked != 0 ? SPR_MASKED : SPR_OPAQUE;
+    }
+    spr = (const Sprite *)(set->sprites->data + set->sprites->elem_size * sprite);
+    sx = (double)dp->scale_x * dp->scale2_x;
+    sy = (double)dp->scale_y * dp->scale2_y;
+    g_sprNs[cls] += ns;
+    g_sprCalls[cls]++;
+    g_sprPix[cls] += (double)spr->w * spr->h * (sx < 0 ? -sx : sx) * (sy < 0 ? -sy : sy);
+}
+
 int __real_Timer_WaitFrame(void);
 int __wrap_Timer_WaitFrame(void)
 {
@@ -197,6 +234,9 @@ void Mugen_PerfFrame(void)
         g_ticks = g_resets = g_spriteCalls = g_rectCalls = g_updCalls = 0;
         memset(Mugen_CompatProbe, 0, sizeof Mugen_CompatProbe);
         memset(Mugen_CompatCount, 0, sizeof Mugen_CompatCount);
+        memset(g_sprNs, 0, sizeof g_sprNs);
+        memset(g_sprCalls, 0, sizeof g_sprCalls);
+        memset(g_sprPix, 0, sizeof g_sprPix);
     }
     if (++n >= 120) {
         long long wall = now_ns(CLOCK_MONOTONIC) - wall0;
@@ -227,6 +267,20 @@ void Mugen_PerfFrame(void)
             memset(Mugen_CompatCount, 0, sizeof Mugen_CompatCount);
             perf_emit("perf3b: neon-state %d (-1 unused, 0 failed self-check, 1 in use) | one-off 1280x720 frame: scalar %.2f ms, neon %.2f ms\n",
                       Mugen_CompatNeonState, Mugen_CompatBench[0] / 1e6, Mugen_CompatBench[1] / 1e6);
+            {
+                static const char *const nm[SPR_CLASSES] = { "opaque", "masked", "add", "sub", "rot" };
+                char line[512];
+                int c, len = snprintf(line, sizeof line, "perf4: per tick sprites (ms / calls / Mpix dest | ns per dest pixel):");
+                for (c = 0; c < SPR_CLASSES && len < (int)sizeof line - 100; c++) {
+                    len += snprintf(line + len, sizeof line - len, " %s %.2f/%.1f/%.3f|%.1f;", nm[c], g_sprNs[c] / 1e6 / tk,
+                                    g_sprCalls[c] / tk, g_sprPix[c] / 1e6 / tk, g_sprPix[c] > 0 ? g_sprNs[c] / g_sprPix[c] : 0.0);
+                }
+                snprintf(line + len, sizeof line - len, "\n");
+                perf_emit("%s", line);
+                memset(g_sprNs, 0, sizeof g_sprNs);
+                memset(g_sprCalls, 0, sizeof g_sprCalls);
+                memset(g_sprPix, 0, sizeof g_sprPix);
+            }
         }
         n = 0;
     }
