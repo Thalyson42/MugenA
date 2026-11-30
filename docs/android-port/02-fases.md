@@ -76,7 +76,7 @@ Regra para trabalho paralelo: cada conta em sua branch `android/p<n>-<tema>`; s�
 "mpg123" usa `LoadLibrary` → linkar estaticamente ou substituir (D-006); latência de buffer; pausa/retomada de áudio.
 **Levar:** `src/sound.c`, `src/sound.h`, `src/wav.c`, `src/bgm.c`, `src/bgm.h`, `src/bgmthread.c`, `src/bgmplugins.c`, `src/bgmstream.c`, `third_party/sdk/include/libresample.h`, `third_party/sdk/def/SDL_mixer.def`.
 **Pronto quando:** SFX e BGM tocam na tela de título e em luta, sem crash ao pausar/retomar.
-**Estado:** código concluído no P4d (2026-11-30): SFX, BGM MP3, Ogg Vorbis embutido (D-036), pausa/retomada analisadas (D-037); MIDI/MOD não suportados no Android. Fecha de vez quando o teste do P4d no aparelho passar.
+**Estado:** **CONCLUÍDO** (2026-11-30). P4d confirmado no A065M: SFX, BGM MP3 (loop, demo, stage), Ogg Vorbis embutido (D-036), segundo plano/bloqueio (D-037). MIDI/MOD não suportados no Android; foco de áudio de ligação não tratado (opcional).
 
 ## P5 — Primeiro boot com renderer software  **(Marco M1)**
 **Objetivo:** tela de título e uma luta rodando no Android usando `RENDER_SYSTEM` (software, RGB565).
