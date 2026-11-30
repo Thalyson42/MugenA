@@ -301,3 +301,9 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Contexto:** com o NEON (D-033/D-034: conversão 2,44 → 0,88 ms, `SDL_UpdateRect` 5,55 → 4,04 ms) o 2 vs 2 pesado ainda fica em 35–62 fps (mediana 52): sprites ≈ 11,2 ms por tick, 49 de 77 janelas pesadas com quadros pulados.
 **Decisão:** medir por classe (opaque / masked / add / sub / rot): tempo, chamadas e pixels de destino de `Sprite_DrawSoft8` (linha `perf4:`), `REMOVER-NO-RELEASE` item 8, sem mudar o desenho; só depois escolher o laço a otimizar (`Soft_Scale`, `softblend.c` ou rotação) mantendo o resultado idêntico ao original.
 **Não verificado:** compilação no NDK do CI e valores no aparelho.
+
+## D-039 · `Soft_Scale` com linha expandida e seleção sem desvio para sprites opaque/masked (P5) — DECIDIDA (2026-11-30)
+**Contexto:** `perf4` (2 vs 2 pesado, A065M): `masked` = 7,2 ms por tick, 88 chamadas, 5,5 Mpix de destino, 1,30 ns/pixel; `add` 1,8 ms a 2,9 ns/pixel; o resto ≈ 0.
+**Decisão:** no Android, `Soft_Scale` para `OPAQUE`/`MASKED` (largura de destino ≤ 2048): tabela de colunas de origem por chamada, reaproveitamento da linha expandida (cores + máscara) quando a linha de origem se repete, seleção `(d & ~mask) | (line & mask)` vetorizável; `SUB` e larguras maiores ficam no laço original. Resultado idêntico ao original (comparação bit a bit com o laço antigo, 300 000 casos aleatórios no host; teste de mutação detecta erro). Windows inalterado.
+**Alternativas descartadas por ora:** NEON manual com `vqtbl` para a paleta (a linha expandida já reaproveita o custo do gather); cache de sprites já ampliados (memória); reduzir a resolução interna (muda o jogo).
+**Não verificado:** compilação no NDK do CI e ganho no aparelho.
