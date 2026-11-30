@@ -272,3 +272,8 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Decisão:** patch `MUGEN-UNLEASHED` em `SDL_UpdateRects` (`SDL12_compat.c`): conversor próprio `Mugen565To32` direto na textura bloqueada, com as mesmas tabelas por canal do SDL2 (bit idêntico; teste exaustivo no host); só para RGB565 → ARGB8888/XRGB8888/ABGR8888/XBGR8888, o resto segue o caminho original. Ordem de locks (D-015 item 9), retângulos, `SDL_Flip`, escala da janela e `SDL_ASSERT_LEVEL=0` (D-018) inalterados.
 **Alternativa descartada (por ora):** textura GLES `GL_RGB`/`GL_UNSIGNED_SHORT_5_6_5` por contexto GL próprio, contornando o `SDL_Renderer` (maior risco com foco/ciclo de vida/locks e com o overlay do P10; metade do tráfego de upload). Reavaliar se a conversão própria não bastar.
 **Não verificado:** compilação no CI e ganho no aparelho.
+
+## D-032 · Sondas de tempo da apresentação dentro do sdl12-compat (P5) — DECIDIDA (2026-11-30)
+**Contexto:** o D-031 (conversão RGB565→32 bpp própria, resultado idêntico, sem diferença de cor) **não reduziu** `SDL_UpdateRect` (mediana 5,5 ms por tick no 2 vs 2, antes 4,6–5,0), e a thread do engine está com CPU ≈ período. Falta saber qual parte de `SDL_UpdateRect` custa: `LockTexture`, conversão, `UnlockTexture` (upload GL), `RenderClear`+`RenderCopy`, ou `RenderPresent` (o renderer é criado com `SDL_RENDERER_PRESENTVSYNC`).
+**Decisão:** medir antes de mudar mais: contadores em ns exportados por `libSDL.so` (`Mugen_CompatProbe`, `Mugen_CompatCount`) e a linha `perf3:` no `mugen_perf.c`; `REMOVER-NO-RELEASE` (item 8). Sem mudança de comportamento.
+**Não verificado:** compilação no CI e valores no aparelho.

@@ -20,6 +20,10 @@
 void __real_SDL_UpdateRect(SDL_Surface *screen, Sint32 x, Sint32 y, Uint32 w, Uint32 h);
 int __real_SDL_Flip(SDL_Surface *screen);
 
+/* P5 (D-032): probes inside libSDL.so (sdl12-compat), see SDL12_compat.c. */
+extern unsigned long long Mugen_CompatProbe[5];
+extern unsigned int Mugen_CompatCount[4];
+
 static long long g_updNs, g_flipNs;
 
 static long long now_ns(clockid_t id)
@@ -189,6 +193,8 @@ void Mugen_PerfFrame(void)
         g_updNs = g_flipNs = 0;
         memset(g_catNs, 0, sizeof g_catNs);
         g_ticks = g_resets = g_spriteCalls = g_rectCalls = g_updCalls = 0;
+        memset(Mugen_CompatProbe, 0, sizeof Mugen_CompatProbe);
+        memset(Mugen_CompatCount, 0, sizeof Mugen_CompatCount);
     }
     if (++n >= 120) {
         long long wall = now_ns(CLOCK_MONOTONIC) - wall0;
@@ -207,6 +213,17 @@ void Mugen_PerfFrame(void)
                    g_catNs[MUGEN_PERF_BLIT] / 1e6 / tk, g_catNs[MUGEN_PERF_DIAG] / 1e6 / tk,
                    g_catNs[MUGEN_PERF_UPDATE] / 1e6 / tk, g_catNs[MUGEN_PERF_WAIT] / 1e6 / tk,
                    g_catNs[MUGEN_PERF_PRESENT] / 1e6 / tk, g_spriteCalls / tk, g_rectCalls / tk, g_updCalls / tk);
+        {
+            /* per presented frame, ms: LockTexture, convert, UnlockTexture (upload), clear+copy, RenderPresent (swap) */
+            const double pf = n > 0 ? (double)n : 1.0;
+            perf_emit("perf3: per presented frame ms: lock %.2f convert %.2f unlock %.2f copy %.2f swap %.2f | per frame: "
+                      "fast-rects %.2f generic-rects %.2f presents %.2f\n",
+                      Mugen_CompatProbe[0] / 1e6 / pf, Mugen_CompatProbe[1] / 1e6 / pf, Mugen_CompatProbe[2] / 1e6 / pf,
+                      Mugen_CompatProbe[3] / 1e6 / pf, Mugen_CompatProbe[4] / 1e6 / pf, Mugen_CompatCount[0] / pf,
+                      Mugen_CompatCount[1] / pf, Mugen_CompatCount[2] / pf);
+            memset(Mugen_CompatProbe, 0, sizeof Mugen_CompatProbe);
+            memset(Mugen_CompatCount, 0, sizeof Mugen_CompatCount);
+        }
         n = 0;
     }
 }

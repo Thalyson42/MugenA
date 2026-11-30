@@ -7272,6 +7272,19 @@ SDL_DisplayFormatAlpha(SDL12_Surface *surface12)
     return retval;
 }
 
+/* MUGEN-UNLEASHED PATCH (D-032, P5): temporary timing probes of the frame presentation (REMOVER-NO-RELEASE, item 8 of
+ * docs/android-port/05-diagnosticos-a-remover.md). Read and reset by mugen_perf.c (perf3: line). Counters in nanoseconds. */
+__attribute__((visibility("default"))) Uint64 Mugen_CompatProbe[5];   /* ns: 0 LockTexture, 1 convert, 2 UnlockTexture (texture upload), 3 RenderClear+RenderCopy, 4 RenderPresent */
+__attribute__((visibility("default"))) Uint32 Mugen_CompatCount[4];   /* 0 fast-path rects, 1 generic rects, 2 PresentScreen calls, 3 UpdateRects calls */
+#include <time.h>   /* clock_gettime for the probes (D-032) */
+static Uint64 MugenProbeNow(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (Uint64) ts.tv_sec * 1000000000ULL + (Uint64) ts.tv_nsec;
+}
+#define MUGEN_PROBE_T() MugenProbeNow()
+
 static void
 PresentScreen(void)
 {
@@ -7299,8 +7312,12 @@ PresentScreen(void)
         SDL_PumpEvents();
     }
 
+    {
+    const Uint64 mugen_t0 = MUGEN_PROBE_T();
     SDL20_RenderClear(renderer);
     SDL20_RenderCopy(renderer, VideoTexture20, NULL, NULL);
+    Mugen_CompatProbe[3] += MUGEN_PROBE_T() - mugen_t0;
+    }
 
     /* Render any pending YUV overlay over the surface texture. */
     overlay = QueuedDisplayOverlays.next;
@@ -7319,9 +7336,14 @@ PresentScreen(void)
         QueuedDisplayOverlaysTail = &QueuedDisplayOverlays;
     }
 
+    {
+    const Uint64 mugen_t1 = MUGEN_PROBE_T();
     SDL20_RenderPresent(renderer);
+    Mugen_CompatProbe[4] += MUGEN_PROBE_T() - mugen_t1;
+    }
     VideoSurfaceUpdatedInBackgroundThread = SDL_FALSE;
     VideoSurfaceLastPresentTicks = SDL20_GetTicks();
+    Mugen_CompatCount[2]++;
 
     UnlockVideoRenderer();
 }
@@ -7587,9 +7609,15 @@ SDL_UpdateRects(SDL12_Surface *surface12, int numrects, SDL12_Rect *rects12)
             if (!rect20.w || !rect20.h) {
                 continue;
             }
-            if (SDL20_LockTexture(VideoTexture20, &rect20, &pixels, &pitch) < 0) {
-                continue;  /* oh well */
+            {
+                const Uint64 mugen_tl = MUGEN_PROBE_T();
+                const int mugen_lr = SDL20_LockTexture(VideoTexture20, &rect20, &pixels, &pitch);
+                Mugen_CompatProbe[0] += MUGEN_PROBE_T() - mugen_tl;
+                if (mugen_lr < 0) {
+                    continue;  /* oh well */
+                }
             }
+            Mugen_CompatProbe[1] -= MUGEN_PROBE_T();   /* converted below; the matching add is after the copy/convert */
 
             if (mugen_fast565) {
                 Mugen565To32(((const Uint8 *) surface12->pixels) + (rect20.y * srcpitch) + (rect20.x * 2), srcpitch,
@@ -7616,7 +7644,13 @@ SDL_UpdateRects(SDL12_Surface *surface12, int numrects, SDL12_Rect *rects12)
                 }
             }
 
-            SDL20_UnlockTexture(VideoTexture20);
+            Mugen_CompatProbe[1] += MUGEN_PROBE_T();
+            Mugen_CompatCount[mugen_fast565 ? 0 : 1]++;
+            {
+                const Uint64 mugen_tu = MUGEN_PROBE_T();
+                SDL20_UnlockTexture(VideoTexture20);
+                Mugen_CompatProbe[2] += MUGEN_PROBE_T() - mugen_tu;
+            }
         }
 
         if (VideoConvertSurface20) {  /* reset some state we messed with */
