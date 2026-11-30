@@ -765,7 +765,7 @@ struct Mix_Chunk *Snd_DecodeWavResampled(Stream *s, int *status)
     while (state != RESAMPLER_DONE && written <= capacity) {
         if (state == RESAMPLER_OUTPUT) {
             if (written == capacity) {
-                MatchLog_Printf(3, "Warning: Resampled PCM data exceeds estimated length %ld (engine's fault); "
+                MatchLog_Printf(3, "Warning: Resampled PCM data exceeds estimated length %u (engine's fault); "
                                 "truncating...\n", capacity);
             } else {
                 last = session->vtbl->read(session, out_buf + out_frame * written, capacity - written);
