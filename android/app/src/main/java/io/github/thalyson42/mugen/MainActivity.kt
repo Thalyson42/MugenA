@@ -52,7 +52,7 @@ class MainActivity : Activity() {
 
         // D-005: the game's files live in the app's own folder. getExternalFilesDir is /sdcard/Android/data/<package>/files
         // (needs no permission); the internal folder is only a fallback when there is no external storage.
-        dataDir = (getExternalFilesDir(null) ?: filesDir).absolutePath
+        dataDir = GameFolder.current(this).absolutePath
         val platformReady = try {
             Native.initPlatform(dataDir)
         } catch (e: Throwable) {          // libmugen.so did not load (UnsatisfiedLinkError, ExceptionInInitializerError)

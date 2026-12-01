@@ -2,52 +2,33 @@ package io.github.thalyson42.mugen
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
-import android.view.View
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
 
 /**
- * P11 (D-043): the real entry point of the app. Clean install -> "Escolher pasta do jogo" (system folder picker, the
- * files are copied into the app's own folder, D-005 (A)) -> "Jogar". The old diagnostic screen is still there under
- * "Diagnóstico" (REMOVER-NO-RELEASE items stay valid).
+ * P11 (D-044): the entry point. The game runs in the folder the user picked (GameFolder). First run: asks for it. Next runs:
+ * if the folder is still complete the engine starts straight away; if something is missing this screen comes back and says
+ * what. "Diagnóstico" keeps the old diagnostic screen (REMOVER-NO-RELEASE items stay valid).
  */
 class LauncherActivity : Activity() {
     private companion object {
         const val REQ_TREE = 1
+        const val REQ_ALL_FILES = 3
     }
 
-    private lateinit var dataDir: File
+    private lateinit var dir: File
     private lateinit var status: TextView
     private lateinit var play: Button
-    private lateinit var pick: Button
-    private lateinit var cancel: Button
-    private lateinit var bar: ProgressBar
-    private lateinit var progress: TextView
-    private val handler = Handler(Looper.getMainLooper())
-    private val poll = object : Runnable {
-        override fun run() {
-            refresh()
-            if (GameImporter.state.running) handler.postDelayed(this, 500)
-        }
-    }
+    private lateinit var perm: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        dataDir = getExternalFilesDir(null) ?: filesDir
-        try {
-            Native.initPlatform(dataDir.absolutePath)      // chdir to the data folder, mugen.log goes there (D-005)
-        } catch (t: Throwable) {
-            // libmugen.so failed to load: the status line says so
-        }
         InputPrefs.load(this)
 
         val col = LinearLayout(this).apply {
@@ -58,34 +39,19 @@ class LauncherActivity : Activity() {
         col.addView(TextView(this).apply { text = "MUGEN"; textSize = 32f; gravity = Gravity.CENTER })
         status = TextView(this).apply { textSize = 16f; setPadding(0, 32, 0, 16) }
         col.addView(status)
-        play = Button(this).apply {
-            text = "Jogar"
-            setOnClickListener {
-                Native.setStartMode(0)      // MUGEN_START_ENGINE
-                startActivity(Intent(this@LauncherActivity, MugenActivity::class.java))
-            }
-        }
+        play = Button(this).apply { text = "Jogar"; setOnClickListener { startGame() } }
         col.addView(play)
-        pick = Button(this).apply {
-            text = "Escolher pasta do jogo (copiar)"
-            setOnClickListener {
-                val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                @Suppress("DEPRECATION")
-                startActivityForResult(i, REQ_TREE)
-            }
-        }
-        col.addView(pick)
-        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; visibility = View.GONE }
-        col.addView(bar)
-        progress = TextView(this).apply { textSize = 13f; visibility = View.GONE }
-        col.addView(progress)
-        cancel = Button(this).apply {
-            text = "Cancelar cópia"; visibility = View.GONE
-            setOnClickListener { GameImporter.cancel() }
-        }
-        col.addView(cancel)
+        perm = Button(this).apply { text = "Permitir acesso aos arquivos"; setOnClickListener { askPermission() } }
+        col.addView(perm)
         col.addView(Button(this).apply {
-            text = "Controles"
+            text = "Escolher pasta do M.U.G.E.N"
+            setOnClickListener {
+                @Suppress("DEPRECATION")
+                startActivityForResult(GameFolder.pickIntent(), REQ_TREE)
+            }
+        })
+        col.addView(Button(this).apply {
+            text = "Configurações"
             setOnClickListener { startActivity(Intent(this@LauncherActivity, ControlsActivity::class.java)) }
         })
         col.addView(Button(this).apply {
@@ -93,45 +59,70 @@ class LauncherActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@LauncherActivity, MainActivity::class.java)) }
         })
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(col) })
+
+        // a cold start with a complete folder goes straight into the game
+        if (savedInstanceState == null && refresh()) startGame()
     }
 
     override fun onResume() {
         super.onResume()
         refresh()
-        if (GameImporter.state.running) handler.post(poll)
     }
 
-    override fun onPause() {
-        handler.removeCallbacks(poll)
-        super.onPause()
+    /** Updates the screen; true when the game can start. */
+    private fun refresh(): Boolean {
+        dir = GameFolder.current(this)
+        val needPerm = GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)
+        val report = if (needPerm) null else GameData.validate(dir)
+        val ready = report != null && report.ok
+        play.isEnabled = ready
+        perm.visibility = if (needPerm) android.view.View.VISIBLE else android.view.View.GONE
+        status.text = when {
+            needPerm -> "O app precisa de permissão para ler a pasta do jogo:\n${dir.absolutePath}\n\nToque em \"Permitir acesso aos arquivos\"."
+            ready -> "Jogo pronto: ${report!!.message}\n\nPasta: ${dir.absolutePath}"
+            else -> "Não consigo iniciar o jogo.\n${report!!.message}\n\nPasta: ${dir.absolutePath}\n\nToque em \"Escolher pasta do M.U.G.E.N\" e selecione a pasta que tem data, chars, stages, sound e font."
+        }
+        return ready
+    }
+
+    private fun startGame() {
+        if (!refresh()) return
+        try {
+            Native.initPlatform(dir.absolutePath)      // chdir to the game folder: data/mugen.cfg, chars/..., mugen.log (D-044)
+        } catch (t: Throwable) {
+            status.text = "libmugen.so não carregou: $t"
+            return
+        }
+        Native.setStartMode(0)      // MUGEN_START_ENGINE
+        startActivity(Intent(this, MugenActivity::class.java))
+    }
+
+    private fun askPermission() {
+        val i = GameFolder.permissionIntent(this)
+        if (i != null) {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_ALL_FILES)
+        } else {
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), GameFolder.REQ_PERMISSION)
+        }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_TREE || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        if (GameImporter.start(this, uri, dataDir)) handler.post(poll)
-        refresh()
+        if (requestCode == REQ_TREE && resultCode == RESULT_OK) {
+            val uri = data?.data
+            val err = if (uri != null) GameFolder.onPicked(this, uri) else null
+            refresh()
+            if (err != null) status.text = err + "\n\n" + status.text
+            else if (GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)) askPermission()
+        } else {
+            refresh()
+        }
     }
 
-    private fun refresh() {
-        val s = GameImporter.state
-        val report = GameData.validate(dataDir)
-        if (s.running) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        play.isEnabled = report.ok && !s.running
-        pick.isEnabled = !s.running
-        bar.visibility = if (s.running) View.VISIBLE else View.GONE
-        progress.visibility = if (s.running || s.error != null) View.VISIBLE else View.GONE
-        cancel.visibility = if (s.running) View.VISIBLE else View.GONE
-        if (s.running) {
-            bar.progress = if (s.bytesTotal > 0) (s.bytesDone * 1000 / s.bytesTotal).toInt() else 0
-            val mb = { b: Long -> b / (1024 * 1024) }
-            progress.text = s.phase + (if (s.filesTotal > 0) "\n${s.filesDone}/${s.filesTotal} arquivos, ${mb(s.bytesDone)}/${mb(s.bytesTotal)} MB" else "")
-        } else {
-            progress.text = s.error ?: ""
-        }
-        status.text = if (report.ok) "Jogo pronto: ${report.message}\n\nPasta: ${dataDir.absolutePath}"
-        else "Jogo não encontrado.\n${report.message}\n\nToque em \"Escolher pasta do jogo\" e selecione a pasta do M.U.G.E.N (a que tem data, chars, stages, sound e font). Os arquivos são copiados para o app.\n\nPasta do app: ${dataDir.absolutePath}"
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refresh()
     }
 }

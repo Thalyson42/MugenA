@@ -4,12 +4,12 @@ Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no 
 
 
 
-### 2026-12-01 · P11 · Launcher, cópia do jogo por pasta (SAF), imersão/notch/tela ligada (D-043) (conversa P4d/P10/P11)
-Estado: **escrito e compilado no host (Kotlin); CI e aparelho pendentes.** O commit é o mais recente com prefixo `android(p11)` (instale o APK do CI desse commit, só depois de verde).
-**Atenção ao P5:** a tela inicial do app mudou. Agora é "MUGEN" com **Jogar**; o antigo "Start engine (P3b M2)" está em **Diagnóstico**. Nenhum arquivo do motor ou de renderização foi tocado.
-**Feito:** `LauncherActivity`, `GameImporter`, `GameData`, ajustes em `MugenActivity` e no manifesto. Detalhes em D-043.
+### 2026-12-01 · P11 · Launcher; o app roda na pasta do M.U.G.E.N escolhida (D-043, D-044) (conversa P4d/P10/P11)
+Estado: **escrito e compilado no host (Kotlin); CI e aparelho pendentes.** O commit é o mais recente com prefixo `android(p11)` (instale o APK do CI desse commit, só depois de verde). A 1ª versão (cópia por SAF, `8a3fa73`) foi substituída a pedido do dono.
+**Atenção ao P5:** (1) a tela inicial do app mudou: "MUGEN" com **Jogar**; o antigo "Start engine" está em **Diagnóstico**; (2) o motor agora roda na **pasta do M.U.G.E.N escolhida** (não mais em `Android/data/...`): `mugen.log`, `perf.txt` etc. saem nela. Nenhum arquivo do motor ou de renderização foi tocado.
+**Feito:** `LauncherActivity`, `GameFolder`, `GameData`, "Trocar pasta" em Configurações (`ControlsActivity`), permissões no manifesto, `MugenActivity` (tela ligada, notch, `onTrimMemory`, refaz a configuração após o processo ser morto). Detalhes em D-043/D-044.
 **Pendente do P11:** opções de escala/resolução (esperam o P5 e o item 7 de melhorias).
-Teste (Termux): `git pull`; instalar o APK do CI verde. (1) abrir: com o jogo já na pasta do app deve mostrar "Jogo pronto" e **Jogar** habilitado; (2) apagar a pasta `data` de `Android/data/io.github.thalyson42.mugen/files` e abrir: deve mostrar que falta o jogo e **Jogar** desabilitado; (3) **Escolher pasta do jogo**, escolher a pasta do M.U.G.E.N no armazenamento do celular, ver progresso, cancelar no meio, escolher de novo (deve continuar), esperar terminar e **Jogar**; (4) confirmar que o `mugen.cfg` com suas teclas não foi sobrescrito; (5) o jogo mantém a tela ligada. Enviar: `adb logcat -d | grep -i mugen > ~/storage/downloads/mugen-logcat.txt`
+Teste (Termux): `git pull`; instalar o APK do CI verde. (1) 1ª abertura: pede a pasta (o jogo que já está em `Android/data/...` continua valendo como padrão); (2) **Escolher pasta do M.U.G.E.N** e apontar a pasta no armazenamento (ex.: `MUGEN`); o app leva à tela de **permissão de todos os arquivos**: permitir e voltar; (3) deve aparecer "Jogo pronto" e **Jogar**; (4) fechar o app e abrir de novo: deve entrar direto no jogo; (5) renomear uma pasta (ex.: `stages`) e abrir: a 1ª tela deve dizer o que falta; desfazer; (6) Configurações → **Trocar pasta do M.U.G.E.N**; (7) anotar se o carregamento de personagens/cenários ficou mais lento que antes. Enviar: `adb logcat -d | grep -i mugen > ~/storage/downloads/mugen-logcat.txt`
 
 ### 2026-12-01 · P5 · D-041 medido: `add` não melhorou (cena com 8,3 Mpix de aditivo); blits sem escala 1:1 com a mesma técnica (D-042) (conversa P5 #1)
 Estado: **D-041 no aparelho medido (resultado inconclusivo/negativo); D-042 escrito e verificado no host, compila para aarch64; CI/aparelho ainda não rodaram no D-042.** Branch `android/p3b-sdl`. Decisão: **D-042**.

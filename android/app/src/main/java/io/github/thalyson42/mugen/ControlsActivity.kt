@@ -29,6 +29,16 @@ class ControlsActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
         setContentView(ScrollView(this).apply { addView(col) })
 
+        val folder = TextView(this).apply { textSize = 14f; text = "Pasta do M.U.G.E.N:\n" + GameFolder.current(this@ControlsActivity).absolutePath }
+        col.addView(folder)
+        col.addView(Button(this).apply {
+            text = "Trocar pasta do M.U.G.E.N"
+            setOnClickListener {
+                @Suppress("DEPRECATION")
+                startActivityForResult(GameFolder.pickIntent(), 1)
+            }
+        })
+
         fun label(t: String) = TextView(this).apply { text = t; textSize = 16f; setPadding(0, 24, 0, 4) }.also { col.addView(it) }
 
         label("Tamanho dos controles")
@@ -75,6 +85,17 @@ class ControlsActivity : Activity() {
         label("Teclado físico: use a tela de teclas do próprio jogo (Configuração).")
         info = label("")
         refreshPadButtons()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 1 && resultCode == RESULT_OK) {
+            val err = data?.data?.let { GameFolder.onPicked(this, it) }
+            recreate()
+            if (err != null) android.widget.Toast.makeText(this, err, android.widget.Toast.LENGTH_LONG).show()
+            else android.widget.Toast.makeText(this, "Pasta salva. Volte à tela inicial para jogar.", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun listener(f: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {

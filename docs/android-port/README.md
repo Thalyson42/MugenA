@@ -35,7 +35,7 @@ Depois do port, haverá uma segunda etapa de **alterações/novos recursos** (fa
 | P8 | Backend Vulkan | não iniciada | — | — | **Marco M3** |
 | P9 | Modelos 3D / shaders de ambiente | não iniciada | — | — | |
 | P10 | Entrada e controles de toque | **CONCLUÍDO** (confirmado no A065M em 2026-11-30: toque, layout, gamepad Bluetooth com hot-plug e toque juntos; D-040) | `android/p3b-sdl` | — | toque, gamepad, teclado, tela de controles |
-| P11 | App shell, dados do jogo, ciclo de vida | EM ANDAMENTO (launcher + cópia por SAF escritos, D-043; falta teste no aparelho e opções de escala/resolução) | `android/p3b-sdl` | — | |
+| P11 | App shell, dados do jogo, ciclo de vida | EM ANDAMENTO (launcher + pasta escolhida pelo usuário escritos, D-043/D-044; falta teste no aparelho e opções de escala/resolução) | `android/p3b-sdl` | — | |
 | P12 | QA, desempenho e release | não iniciada | — | — | **Marco M4** |
 | P13 | Alterações pós-port | reservada | — | — | escopo a definir pelo dono |
 

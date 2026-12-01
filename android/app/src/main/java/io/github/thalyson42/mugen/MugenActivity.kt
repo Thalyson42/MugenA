@@ -50,14 +50,14 @@ class MugenActivity : SDLActivity() {
         if (savedInstanceState != null) {
             // P11 (D-043): Android recreated this activity after killing the process; the launcher did not run, so redo its setup
             try {
-                Native.initPlatform((getExternalFilesDir(null) ?: filesDir).absolutePath)
+                Native.initPlatform(GameFolder.current(this).absolutePath)
                 Native.setStartMode(0)
             } catch (t: Throwable) {
                 Log.w("mugen", "platform setup after process death failed: $t")
             }
         }
         InputPrefs.load(this)
-        KeyMap.refresh(getExternalFilesDir(null) ?: filesDir, true)
+        KeyMap.refresh(GameFolder.current(this), true)
         super.onCreate(savedInstanceState)
         // P11 (D-043): the screen stays on while playing; the picture may extend into the notch/cutout area (landscape)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -135,7 +135,7 @@ class MugenActivity : SDLActivity() {
         super.onResume()
         Native.activity = this      // the engine's error dialog (Native.showError) has to appear over this activity
         InputPrefs.load(this)       // the controls screen may have changed them
-        KeyMap.refresh(getExternalFilesDir(null) ?: filesDir)
+        KeyMap.refresh(GameFolder.current(this))
         overlay?.reloadPrefs()
     }
 }
