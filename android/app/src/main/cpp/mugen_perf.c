@@ -114,7 +114,7 @@ void Mugen_PerfLeave(void)
 }
 
 /* P5 (D-038): Sprite_DrawSoft8 per class: time, calls and destination pixels (sprite w*h times the combined scales). */
-enum { SPR_OPAQUE, SPR_MASKED, SPR_ADD, SPR_SUB, SPR_ROT, SPR_CLASSES };
+enum { SPR_OPAQUE, SPR_MASKED, SPR_ADD, SPR_SUB, SPR_ROT, SPR_MASKED1, SPR_ADD1, SPR_CLASSES };   /* ...1: scale exactly 1 (unscaled blit paths) */
 static long long g_sprNs[SPR_CLASSES];
 static int g_sprCalls[SPR_CLASSES];
 static double g_sprPix[SPR_CLASSES];
@@ -145,6 +145,13 @@ void Mugen_PerfSpriteDone(const DrawParams *dp, SpriteSet *set, int sprite, long
     spr = (const Sprite *)(set->sprites->data + set->sprites->elem_size * sprite);
     sx = (double)dp->scale_x * dp->scale2_x;
     sy = (double)dp->scale_y * dp->scale2_y;
+    if (sx > 0.999 && sx < 1.001 && sy > 0.999 && sy < 1.001) {   /* D-042: the unscaled blit paths */
+        if (cls == SPR_ADD) {
+            cls = SPR_ADD1;
+        } else if (cls == SPR_MASKED) {
+            cls = SPR_MASKED1;
+        }
+    }
     g_sprNs[cls] += ns;
     g_sprCalls[cls]++;
     g_sprPix[cls] += (double)spr->w * spr->h * (sx < 0 ? -sx : sx) * (sy < 0 ? -sy : sy);
@@ -268,8 +275,8 @@ void Mugen_PerfFrame(void)
             perf_emit("perf3b: neon-state %d (-1 unused, 0 failed self-check, 1 in use) | one-off 1280x720 frame: scalar %.2f ms, neon %.2f ms\n",
                       Mugen_CompatNeonState, Mugen_CompatBench[0] / 1e6, Mugen_CompatBench[1] / 1e6);
             {
-                static const char *const nm[SPR_CLASSES] = { "opaque", "masked", "add", "sub", "rot" };
-                char line[512];
+                static const char *const nm[SPR_CLASSES] = { "opaque", "masked", "add", "sub", "rot", "masked1", "add1" };
+                char line[640];
                 int c, len = snprintf(line, sizeof line, "perf4: per tick sprites (ms / calls / Mpix dest | ns per dest pixel):");
                 for (c = 0; c < SPR_CLASSES && len < (int)sizeof line - 100; c++) {
                     len += snprintf(line + len, sizeof line - len, " %s %.2f/%.1f/%.3f|%.1f;", nm[c], g_sprNs[c] / 1e6 / tk,

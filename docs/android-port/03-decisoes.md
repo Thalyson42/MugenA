@@ -319,3 +319,9 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Decisão:** no Android, `Blend_Scale` (largura de destino ≤ 2048): tabela de colunas por chamada, linha expandida reaproveitada enquanto a linha de origem se repete e `Blend_Row` com um laço por operação (`BLEND_OP_ADD`, `COPY`, `HALF`, `SCALE`, `HALF_SAT`, `SCALE_SAT`) usando `Blend_Val`, idêntico a `Blend_Put`. Resultado idêntico ao original (300 000 casos no host, incluindo pares de alpha de borda; mutação detectada). Windows inalterado. Blit sem escala e rotação ficam como estão.
 **Alternativa descartada por ora:** NEON manual (o compilador já vetoriza os laços por operação).
 **Não verificado:** compilação no NDK do CI e ganho no aparelho.
+
+## D-042 · Blits sem escala (`Soft_Blit`, `Blend_Blit`) com linha expandida e laços por operação; `perf4` separa o 1:1 (P5) — DECIDIDA (2026-12-01)
+**Contexto:** o D-041 não reduziu o custo por pixel do `add` (~1,0 ns) numa cena com 8,3 Mpix de aditivo por tick (10,9 ms de sprites, mediana 52,7 fps). `Blend_Scale` e `Soft_Scale` desviam para o blit sem escala quando a escala é exatamente 1, e esses blits continuavam no laço antigo por pixel.
+**Decisão:** no Android, `Soft_Blit` (opaco e mascarado) e `Blend_Blit` (todas as operações) expandem cada linha (cor + máscara) e aplicam seleção sem desvio / `Blend_Row`; `SUB` e larguras > 2048 ficam no laço original. `perf4` ganha `masked1` e `add1` para medir o 1:1 separado. Resultado idêntico ao original (300 000 casos por harness no host, 40 % com escala 1; mutação detectada nos dois). Windows inalterado.
+**Alternativa descartada por ora:** otimizar `Blend_Rotate`/`Soft_Rotate` (a classe `rot` é ~0).
+**Não verificado:** compilação no NDK do CI e ganho no aparelho.

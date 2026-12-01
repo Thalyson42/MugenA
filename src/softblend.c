@@ -304,6 +304,38 @@ static void Blend_Blit(SpriteSet *set, int sprite, int x, int y, int flip, int o
     }
     dst = Sprite_GetPixels(g_renderTarget, g_renderTargetSprite);
     pal = Blend_Colors(set, spr, &op, alpha_src, alpha_dst, buf);
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (ncols <= BLEND_LINE_MAX) {
+        /* MUGEN-UNLEASHED (D-042, P5): unscaled blend blit, same pixels: expanded row + one vectorizable loop per operation */
+        unsigned short line[BLEND_LINE_MAX];
+        unsigned short mask[BLEND_LINE_MAX];
+
+        for (r = 0; r < nrows; r++) {
+            int row = (flip & BLEND_FLIP_V) ? h - sy - 1 - r : sy + r;
+            const unsigned char *s = src + spr->rows[row];
+            unsigned short *__restrict d = (unsigned short *)(dst + tspr->rows[y0 + r] + x0 * 2);
+            int n;
+
+            if (flip & BLEND_FLIP_H) {
+                s += w - 1 - sx;
+                for (n = 0; n < ncols; n++) {
+                    const unsigned int c = s[-n];
+                    line[n] = pal[c];
+                    mask[n] = (unsigned short)(c != 0 ? 0xFFFF : 0);
+                }
+            } else {
+                s += sx;
+                for (n = 0; n < ncols; n++) {
+                    const unsigned int c = s[n];
+                    line[n] = pal[c];
+                    mask[n] = (unsigned short)(c != 0 ? 0xFFFF : 0);
+                }
+            }
+            Blend_Row(d, line, mask, ncols, op, alpha_dst);
+        }
+        return;
+    }
+#endif
     for (r = 0; r < nrows; r++) {
         int row = (flip & BLEND_FLIP_V) ? h - sy - 1 - r : sy + r;
         const unsigned char *s = src + spr->rows[row];
