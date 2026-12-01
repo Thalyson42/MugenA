@@ -90,6 +90,7 @@ static void Soft_Put(unsigned short *d, unsigned int index, const unsigned short
  * Draws sprite `sprite` of set with its axis at (x, y), unscaled, flipped by
  * flip (SOFT_FLIP_*), with pixel operation op.
  */
+extern unsigned long long Mugen_ScaleStat[2][4];   /* P5 (D-045, REMOVER-NO-RELEASE): see softblend.c */
 #define SOFT_LINE_MAX   2048    /* widest destination row of the line-buffer paths of Soft_Blit and Soft_Scale (D-039, D-042); wider rows use the generic loop */
 
 static void Soft_Blit(SpriteSet *set, int sprite, int x, int y, int flip, int op)
@@ -451,6 +452,7 @@ static void Soft_Scale(SpriteSet *set, int sprite, float x, float y, float sw, f
         int xoff[SOFT_LINE_MAX];
         unsigned short line[SOFT_LINE_MAX];
         unsigned short mask[SOFT_LINE_MAX];
+        unsigned int vis = 0, nrows_total = (unsigned int)nrows;
         int cached_row = -1;
         int u = u0, off = 0, n;
 
@@ -473,15 +475,20 @@ static void Soft_Scale(SpriteSet *set, int sprite, float x, float y, float sw, f
             }
             if (row != cached_row) {
                 const unsigned char *s = src + spr->rows[row];
+                unsigned int cnt = 0;
 
                 s += (flip & SOFT_FLIP_H) ? (w - sx_int - 1) : sx_int;
                 for (n = 0; n < ncols; n++) {
                     const unsigned int c = s[xoff[n]];
                     line[n] = pal[c];
                     mask[n] = (unsigned short)(c != 0 ? 0xFFFF : 0);
+                    cnt += (c != 0);
                 }
+                vis = cnt;
                 cached_row = row;
+                Mugen_ScaleStat[0][2]++;
             }
+            Mugen_ScaleStat[0][3] += vis;
             if (op == SOFT_OP_OPAQUE) {
                 for (n = 0; n < ncols; n++) {
                     d[n] = line[n];
@@ -493,6 +500,8 @@ static void Soft_Scale(SpriteSet *set, int sprite, float x, float y, float sw, f
             }
             v0 += dv;
         }
+        Mugen_ScaleStat[0][0] += (unsigned long long)ncols * nrows_total;
+        Mugen_ScaleStat[0][1] += nrows_total;
         return;
     }
 #endif

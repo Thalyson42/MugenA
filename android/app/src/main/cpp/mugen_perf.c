@@ -113,6 +113,8 @@ void Mugen_PerfLeave(void)
     }
 }
 
+unsigned long long Mugen_ScaleStat[2][4];   /* D-045: written by Soft_Scale / Blend_Scale (softrender.c, softblend.c) */
+
 /* P5 (D-038): Sprite_DrawSoft8 per class: time, calls and destination pixels (sprite w*h times the combined scales). */
 enum { SPR_OPAQUE, SPR_MASKED, SPR_ADD, SPR_SUB, SPR_ROT, SPR_MASKED1, SPR_ADD1, SPR_CLASSES };   /* ...1: scale exactly 1 (unscaled blit paths) */
 static long long g_sprNs[SPR_CLASSES];
@@ -242,6 +244,7 @@ void Mugen_PerfFrame(void)
         memset(Mugen_CompatProbe, 0, sizeof Mugen_CompatProbe);
         memset(Mugen_CompatCount, 0, sizeof Mugen_CompatCount);
         memset(g_sprNs, 0, sizeof g_sprNs);
+        memset(Mugen_ScaleStat, 0, sizeof Mugen_ScaleStat);
         memset(g_sprCalls, 0, sizeof g_sprCalls);
         memset(g_sprPix, 0, sizeof g_sprPix);
     }
@@ -287,6 +290,22 @@ void Mugen_PerfFrame(void)
                 memset(g_sprNs, 0, sizeof g_sprNs);
                 memset(g_sprCalls, 0, sizeof g_sprCalls);
                 memset(g_sprPix, 0, sizeof g_sprPix);
+            }
+            {
+                static const char *const sn[2] = { "soft-scale(masked/opaque)", "blend-scale(add/alpha)" };
+                int k;
+                for (k = 0; k < 2; k++) {
+                    const double dp = (double)Mugen_ScaleStat[k][0], rows = (double)Mugen_ScaleStat[k][1];
+                    const double built = (double)Mugen_ScaleStat[k][2];
+                    const double vis = (double)Mugen_ScaleStat[k][3];
+                    if (rows > 0) {
+                        perf_emit("perf5: %s per tick: dest %.3f Mpix, rows %.0f, rows built %.0f (row reuse %.1fx), "
+                                  "avg dest row %.0f px, visible (non-transparent) %.1f%% of dest pixels\n",
+                                  sn[k], dp / 1e6 / tk, rows / tk, built / tk, built > 0 ? rows / built : 0.0, dp / rows,
+                                  dp > 0 ? 100.0 * vis / dp : 0.0);
+                    }
+                }
+                memset(Mugen_ScaleStat, 0, sizeof Mugen_ScaleStat);
             }
         }
         n = 0;

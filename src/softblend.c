@@ -154,6 +154,7 @@ static void Blend_Put(unsigned short *d, unsigned int c, int op, int alpha_dst)
  * MUGEN-UNLEASHED (D-041, P5): the same pixel operations as Blend_Put, as a value function with a constant op in each specialised
  * row loop, so the compiler can vectorize them. Must stay identical to Blend_Put (the host test compares both bit by bit).
  */
+extern unsigned long long Mugen_ScaleStat[2][4];   /* P5 (D-045, REMOVER-NO-RELEASE): [0] Soft_Scale, [1] Blend_Scale: dest pixels, rows, rows built, visible pixels (summed per row) */
 #define BLEND_LINE_MAX 2048   /* widest destination row of the line-buffer path of Blend_Scale; wider rows use the generic loop */
 
 static inline __attribute__((always_inline)) unsigned int Blend_Val(unsigned int dv, unsigned int c, int op, int alpha_dst)
@@ -192,13 +193,23 @@ static inline __attribute__((always_inline)) unsigned int Blend_Val(unsigned int
 static void Blend_Row(unsigned short *__restrict d, const unsigned short *__restrict line, const unsigned short *__restrict mask,
                       int n, int op, int alpha_dst)
 {
-    int i;
+    int i, base;
 
 #define BLEND_ROW(OPV)                                                                  \
-    for (i = 0; i < n; i++) {                                                           \
-        const unsigned int dv = d[i];                                                   \
-        const unsigned int r = Blend_Val(dv, line[i], OPV, alpha_dst);                  \
-        d[i] = (unsigned short)(mask[i] != 0 ? r : dv);                                 \
+    for (base = 0; base < n; base += 32) {                                              \
+        const int end = (n - base) < 32 ? n : base + 32;                                \
+        unsigned int any = 0;                                                           \
+        for (i = base; i < end; i++) {                                                  \
+            any |= mask[i];                                                             \
+        }                                                                               \
+        if (any == 0) {                                                                 \
+            continue;   /* nothing visible in this block: the target is not touched */  \
+        }                                                                               \
+        for (i = base; i < end; i++) {                                                  \
+            const unsigned int dv = d[i];                                               \
+            const unsigned int r = Blend_Val(dv, line[i], OPV, alpha_dst);              \
+            d[i] = (unsigned short)(mask[i] != 0 ? r : dv);                             \
+        }                                                                               \
     }                                                                                   \
     break;
 
@@ -598,6 +609,7 @@ static void Blend_Scale(SpriteSet *set, int sprite, float x, float y, float sw, 
         int xoff[BLEND_LINE_MAX];
         unsigned short line[BLEND_LINE_MAX];
         unsigned short mask[BLEND_LINE_MAX];
+        unsigned int vis = 0, nrows_total = (unsigned int)nrows;
         int cached_row = -1;
         int u = u0, off = 0, n;
 
@@ -617,18 +629,25 @@ static void Blend_Scale(SpriteSet *set, int sprite, float x, float y, float sw, 
             }
             if (row != cached_row) {
                 const unsigned char *s = src + spr->rows[row];
+                unsigned int cnt = 0;
 
                 s += (flip & BLEND_FLIP_H) ? (w - sx_int - 1) : sx_int;
                 for (n = 0; n < ncols; n++) {
                     const unsigned int c = s[xoff[n]];
                     line[n] = pal[c];
                     mask[n] = (unsigned short)(c != 0 ? 0xFFFF : 0);
+                    cnt += (c != 0);
                 }
+                vis = cnt;
                 cached_row = row;
+                Mugen_ScaleStat[1][2]++;
             }
+            Mugen_ScaleStat[1][3] += vis;
             Blend_Row(d, line, mask, ncols, op, alpha_dst);
             v0 += dv;
         }
+        Mugen_ScaleStat[1][0] += (unsigned long long)ncols * nrows_total;
+        Mugen_ScaleStat[1][1] += nrows_total;
         return;
     }
 #endif
