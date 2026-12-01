@@ -27,6 +27,7 @@ object GamepadInput {
     private val held = Array(SLOTS) { BooleanArray(Act.COUNT) }
     private val heldCode = Array(SLOTS) { IntArray(Act.COUNT) { -1 } }
     private val dpad = Array(SLOTS) { BooleanArray(4) }       // d-pad keys / hat
+    private val hat = Array(SLOTS) { BooleanArray(4) }        // hat axes, exactly what the hat says now
     private val stick = Array(SLOTS) { BooleanArray(4) }      // left stick, with hysteresis
 
     /** Human readable list of the connected pads and their player, for the settings screen. */
@@ -64,7 +65,7 @@ object GamepadInput {
 
     /** True when the event belonged to a gamepad and was consumed (it must not reach SDL). */
     fun onKey(e: KeyEvent): Boolean {
-        if (!isPad(e.source) || !isPadKey(e.keyCode)) return false
+        if (!isPadKey(e.keyCode) || !(isPad(e.source) || isPad(e.device?.sources ?: 0))) return false
         if (e.repeatCount > 0) return true
         val s = slotFor(e.deviceId)
         if (s < 0) return true
@@ -91,10 +92,10 @@ object GamepadInput {
         axis(stick[s], Act.UP, Act.DOWN, y)
         val hx = e.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
-        dpad[s][Act.LEFT] = dpad[s][Act.LEFT] && hx == 0f || hx < -0.5f
-        dpad[s][Act.RIGHT] = dpad[s][Act.RIGHT] && hx == 0f || hx > 0.5f
-        dpad[s][Act.UP] = dpad[s][Act.UP] && hy == 0f || hy < -0.5f
-        dpad[s][Act.DOWN] = dpad[s][Act.DOWN] && hy == 0f || hy > 0.5f
+        hat[s][Act.LEFT] = hx < -0.5f
+        hat[s][Act.RIGHT] = hx > 0.5f
+        hat[s][Act.UP] = hy < -0.5f
+        hat[s][Act.DOWN] = hy > 0.5f
         apply(s)
         return true
     }
@@ -106,7 +107,7 @@ object GamepadInput {
     }
 
     private fun apply(s: Int) {
-        for (d in 0 until 4) want[s][d] = dpad[s][d] || stick[s][d]
+        for (d in 0 until 4) want[s][d] = dpad[s][d] || hat[s][d] || stick[s][d]
         // opposite directions never go down together (the engine would see both)
         if (want[s][Act.LEFT] && want[s][Act.RIGHT]) {
             want[s][Act.LEFT] = false
@@ -144,6 +145,7 @@ object GamepadInput {
     private fun clear(s: Int) {
         java.util.Arrays.fill(want[s], false)
         java.util.Arrays.fill(dpad[s], false)
+        java.util.Arrays.fill(hat[s], false)
         java.util.Arrays.fill(stick[s], false)
         apply(s)
     }
