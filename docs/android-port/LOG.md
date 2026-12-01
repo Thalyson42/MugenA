@@ -4,7 +4,7 @@ Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no 
 
 
 ### 2026-11-30 · P10 · Entrada completa: overlay editável, gamepad, teclado, tela de controles (D-040) (conversa P4d/P10)
-Estado: **escrito e compilado no host (Kotlin); CI e aparelho pendentes.** O commit com o trabalho é o mais recente com prefixo `android(p10)` (instale o APK do CI desse commit, só depois de verde).
+Estado: **CONCLUÍDO e confirmado no A065M (toque + gamepad). Correção do direcional travado (hat) no commit 59da0e3.** O commit com o trabalho é o mais recente com prefixo `android(p10)` (instale o APK do CI desse commit, só depois de verde).
 **Feito:** `KeyMap`, `KeyInjector`, `InputPrefs`, `GamepadInput`, `TouchOverlay` reescrito, `ControlsActivity` (botão "Controles (P10)" no launcher), `MugenActivity` (pads, hot-plug, imersivo, soltar teclas). Detalhes em D-040. Nenhum arquivo do motor/render alterado; `cmdinput.c` intacto.
 **Pronto quando (pendente de teste):** partida completa só por toque e só por gamepad.
 Teste (Termux): `git pull`; instalar o APK do CI verde; (1) partida completa por toque (andar+atacar juntos, deslizar entre botões, segurar o botão redondo p/ mover, tocar p/ salvar); (2) "Controles (P10)": tamanho/opacidade/flutuante/P2; (3) gamepad Bluetooth/USB: conectar com o jogo aberto, jogar, desconectar no meio; dois pads = P1/P2; (4) teclado físico: setas + `, . / l ; '` e Enter; (5) Home no meio de golpe e voltar: nada preso. Enviar: `adb logcat -d | grep -i mugen > ~/storage/downloads/mugen-logcat.txt`

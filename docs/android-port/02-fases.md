@@ -112,7 +112,7 @@ cgltf/stb em ARM; limites de GLES (formatos de profundidade, extensões).
 **Levar:** `src/model.c`, `src/bg3d.c`, `src/shaders/*`, `third_party/cgltf-1.14/`, `third_party/stb/`, `docs/android-port/render-api.md`.
 **Pronto quando:** stages 3D de exemplo renderizam igual nos dois backends.
 
-## P10 — Entrada e controles de toque  *(paralelizável)*
+## P10 — Entrada e controles de toque  *(paralelizável)* — **CONCLUÍDO**
 **Tarefas:** overlay de controles virtuais (D-pad/analógico + 6 botões + start), layout editável e salvo; mapear para o sistema de teclas
 existente sem alterar `cmdinput.c`; gamepad (SDL joystick/GameController) e teclado Bluetooth; UI de configuração (`title.c`); latência de entrada.
 **Levar:** `src/events.c`, `src/keyboard.c`, `src/pads.c`, `src/playerinput.c`, `src/keybind.c`, `src/title.c` (trechos de key config), `src/cmdinput.c` (somente leitura), `src/config.c`.
