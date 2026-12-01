@@ -1,12 +1,15 @@
 package io.github.thalyson42.mugen
 
 import android.hardware.input.InputManager
+import android.content.ComponentCallbacks2
+import android.os.Build
 import android.os.Bundle
 import android.system.Os
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.view.ViewGroup
 import android.widget.RelativeLayout
 import org.libsdl.app.SDLActivity
@@ -44,9 +47,25 @@ class MugenActivity : SDLActivity() {
             Log.w("mugen", "setenv SDL_ACCELEROMETER_AS_JOYSTICK failed: $e")
         }
         UiWatchdog.start()      // REMOVER-NO-RELEASE item 4 (docs/android-port/05-...). diagnostic: logs the UI thread stack if it stops answering (tag mugen-ui)
+        if (savedInstanceState != null) {
+            // P11 (D-043): Android recreated this activity after killing the process; the launcher did not run, so redo its setup
+            try {
+                Native.initPlatform((getExternalFilesDir(null) ?: filesDir).absolutePath)
+                Native.setStartMode(0)
+            } catch (t: Throwable) {
+                Log.w("mugen", "platform setup after process death failed: $t")
+            }
+        }
         InputPrefs.load(this)
         KeyMap.refresh(getExternalFilesDir(null) ?: filesDir, true)
         super.onCreate(savedInstanceState)
+        // P11 (D-043): the screen stays on while playing; the picture may extend into the notch/cutout area (landscape)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.also {
+                it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         installTouchOverlay()
         inputManager = (getSystemService(INPUT_SERVICE) as? InputManager)?.also { it.registerInputDeviceListener(deviceListener, null) }
         enterImmersive()
@@ -69,6 +88,12 @@ class MugenActivity : SDLActivity() {
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (GamepadInput.onMotion(event)) return true
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) Log.w("mugen", "onTrimMemory level=$level")
     }
 
     override fun onDestroy() {

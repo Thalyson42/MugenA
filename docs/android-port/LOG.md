@@ -3,6 +3,14 @@
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
 
+
+### 2026-12-01 · P11 · Launcher, cópia do jogo por pasta (SAF), imersão/notch/tela ligada (D-043) (conversa P4d/P10/P11)
+Estado: **escrito e compilado no host (Kotlin); CI e aparelho pendentes.** O commit é o mais recente com prefixo `android(p11)` (instale o APK do CI desse commit, só depois de verde).
+**Atenção ao P5:** a tela inicial do app mudou. Agora é "MUGEN" com **Jogar**; o antigo "Start engine (P3b M2)" está em **Diagnóstico**. Nenhum arquivo do motor ou de renderização foi tocado.
+**Feito:** `LauncherActivity`, `GameImporter`, `GameData`, ajustes em `MugenActivity` e no manifesto. Detalhes em D-043.
+**Pendente do P11:** opções de escala/resolução (esperam o P5 e o item 7 de melhorias).
+Teste (Termux): `git pull`; instalar o APK do CI verde. (1) abrir: com o jogo já na pasta do app deve mostrar "Jogo pronto" e **Jogar** habilitado; (2) apagar a pasta `data` de `Android/data/io.github.thalyson42.mugen/files` e abrir: deve mostrar que falta o jogo e **Jogar** desabilitado; (3) **Escolher pasta do jogo**, escolher a pasta do M.U.G.E.N no armazenamento do celular, ver progresso, cancelar no meio, escolher de novo (deve continuar), esperar terminar e **Jogar**; (4) confirmar que o `mugen.cfg` com suas teclas não foi sobrescrito; (5) o jogo mantém a tela ligada. Enviar: `adb logcat -d | grep -i mugen > ~/storage/downloads/mugen-logcat.txt`
+
 ### 2026-12-01 · P5 · D-041 medido: `add` não melhorou (cena com 8,3 Mpix de aditivo); blits sem escala 1:1 com a mesma técnica (D-042) (conversa P5 #1)
 Estado: **D-041 no aparelho medido (resultado inconclusivo/negativo); D-042 escrito e verificado no host, compila para aarch64; CI/aparelho ainda não rodaram no D-042.** Branch `android/p3b-sdl`. Decisão: **D-042**.
 **D-041 no aparelho (`perf_be298c.txt`, 75 janelas, 41 pesadas; medianas por tick):** `add` **8,25 ms** (30 chamadas, **8,33 Mpix de destino**, **1,00 ns/pixel**); `masked` 1,34 ms (82,6 chamadas, 1,05 Mpix a 1,30 ns/pixel); `opaque` 1,07 ms (0,9 chamadas, 3,2 Mpix); sprites do `perf2` **10,88 ms** (3,44–11,65); `update` 4,10; `wait` 0; **fps 43,5 / mediana 52,7 / 60,8**; 35 das 41 janelas pesadas com mais de 2 quadros pulados (máx 33); 50 das 75 janelas abaixo de 55 fps. **A cena é outra** (8,3 Mpix de blend aditivo por tick: mais de 9 telas inteiras de efeito, contra 4,9 Mpix no teste do D-040 e ~1 Mpix no anterior), então não dá para comparar o ms; o dado comparável é o **custo por pixel do `add`: ~1,0 ns, igual ao de antes (0,9–1,4)**. Ou seja, **o D-041 não mudou o custo por pixel do `add` nesta cena**.

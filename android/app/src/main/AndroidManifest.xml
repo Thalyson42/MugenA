@@ -8,14 +8,18 @@
         android:allowBackup="false"
         android:label="MUGEN (diag)"
         android:theme="@android:style/Theme.DeviceDefault.Light">
+        <!-- P11 (D-043): the launcher is the real start screen; MainActivity is the diagnostic screen (still startable with adb) -->
         <activity
-            android:name=".MainActivity"
+            android:name=".LauncherActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true" />
         <!-- P3b: runs SDL_main of libmugen.so (SDLActivity). The configChanges keep the process and the GL context alive on
              rotation/keyboard/density changes, as SDL expects; foreground/background still arrive as SDL events. -->
         <activity
