@@ -5,7 +5,7 @@ Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no 
 
 
 ### 2026-12-01 · P11 · Launcher; o app roda na pasta do M.U.G.E.N escolhida (D-043, D-044) (conversa P4d/P10/P11)
-Estado: **escrito e compilado no host (Kotlin); CI e aparelho pendentes.** O commit é o mais recente com prefixo `android(p11)` (instale o APK do CI desse commit, só depois de verde). A 1ª versão (cópia por SAF, `8a3fa73`) foi substituída a pedido do dono.
+Estado: **confirmado no A065M pelo dono (2026-12-01): o motor rodou em `/storage/emulated/0/Download/files` (log `data directory ...: ok`, estágio carregado).** O commit é o mais recente com prefixo `android(p11)` (instale o APK do CI desse commit, só depois de verde). A 1ª versão (cópia por SAF, `8a3fa73`) foi substituída a pedido do dono.
 **Atenção ao P5:** (1) a tela inicial do app mudou: "MUGEN" com **Jogar**; o antigo "Start engine" está em **Diagnóstico**; (2) o motor agora roda na **pasta do M.U.G.E.N escolhida** (não mais em `Android/data/...`): `mugen.log`, `perf.txt` etc. saem nela. Nenhum arquivo do motor ou de renderização foi tocado.
 **Feito:** `LauncherActivity`, `GameFolder`, `GameData`, "Trocar pasta" em Configurações (`ControlsActivity`), permissões no manifesto, `MugenActivity` (tela ligada, notch, `onTrimMemory`, refaz a configuração após o processo ser morto). Detalhes em D-043/D-044.
 **Pendente do P11:** opções de escala/resolução (esperam o P5 e o item 7 de melhorias).
