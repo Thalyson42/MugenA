@@ -149,6 +149,77 @@ static void Blend_Put(unsigned short *d, unsigned int c, int op, int alpha_dst)
     *d = (unsigned short)r;
 }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+/*
+ * MUGEN-UNLEASHED (D-041, P5): the same pixel operations as Blend_Put, as a value function with a constant op in each specialised
+ * row loop, so the compiler can vectorize them. Must stay identical to Blend_Put (the host test compares both bit by bit).
+ */
+#define BLEND_LINE_MAX 2048   /* widest destination row of the line-buffer path of Blend_Scale; wider rows use the generic loop */
+
+static inline __attribute__((always_inline)) unsigned int Blend_Val(unsigned int dv, unsigned int c, int op, int alpha_dst)
+{
+    unsigned int r;
+
+    switch (op) {
+    case BLEND_OP_ADD:
+        r = Blend_Sat((dv & 0xF800) + (c & 0xF800), (dv & 0x7E0) + (c & 0x7E0), (dv & 0x1F) + (c & 0x1F));
+        break;
+    case BLEND_OP_COPY:
+        r = c;
+        break;
+    case BLEND_OP_HALF:
+        dv = dv >> 1 & 0x7BEF;
+        r = ((dv & 0x7E0) + (c & 0x7E0)) | ((dv & 0x1F) + (c & 0x1F)) | ((dv & 0xF800) + (c & 0xF800));
+        break;
+    case BLEND_OP_SCALE:
+        r = (Blend_Scale565(dv, 0x7E0, alpha_dst) + (c & 0x7E0)) | (Blend_Scale565(dv, 0x1F, alpha_dst) + (c & 0x1F)) |
+            (Blend_Scale565(dv, 0xF800, alpha_dst) + (c & 0xF800));
+        break;
+    case BLEND_OP_HALF_SAT:
+        dv = dv >> 1 & 0x7BEF;
+        r = Blend_Sat((dv & 0xF800) + (c & 0xF800), (dv & 0x7E0) + (c & 0x7E0), (dv & 0x1F) + (c & 0x1F));
+        break;
+    default:
+        r = Blend_Sat(Blend_Scale565(dv, 0xF800, alpha_dst) + (c & 0xF800),
+                      Blend_Scale565(dv, 0x7E0, alpha_dst) + (c & 0x7E0),
+                      Blend_Scale565(dv, 0x1F, alpha_dst) + (c & 0x1F));
+        break;
+    }
+    return (unsigned int)(unsigned short)r;
+}
+
+/* d[i] = blended colour where mask[i] is set (colour index != 0), unchanged elsewhere. */
+static void Blend_Row(unsigned short *__restrict d, const unsigned short *__restrict line, const unsigned short *__restrict mask,
+                      int n, int op, int alpha_dst)
+{
+    int i;
+
+#define BLEND_ROW(OPV)                                                                  \
+    for (i = 0; i < n; i++) {                                                           \
+        const unsigned int dv = d[i];                                                   \
+        const unsigned int r = Blend_Val(dv, line[i], OPV, alpha_dst);                  \
+        d[i] = (unsigned short)(mask[i] != 0 ? r : dv);                                 \
+    }                                                                                   \
+    break;
+
+    switch (op) {
+    case BLEND_OP_ADD:
+        BLEND_ROW(BLEND_OP_ADD)
+    case BLEND_OP_COPY:
+        BLEND_ROW(BLEND_OP_COPY)
+    case BLEND_OP_HALF:
+        BLEND_ROW(BLEND_OP_HALF)
+    case BLEND_OP_SCALE:
+        BLEND_ROW(BLEND_OP_SCALE)
+    case BLEND_OP_HALF_SAT:
+        BLEND_ROW(BLEND_OP_HALF_SAT)
+    default:
+        BLEND_ROW(BLEND_OP_SCALE_SAT)
+    }
+#undef BLEND_ROW
+}
+#endif
+
 /*
  * The colours a drawer uses and the pixel operation: the converted palette
  * of the sprite, scaled into buf for the alpha operation.
@@ -489,6 +560,46 @@ static void Blend_Scale(SpriteSet *set, int sprite, float x, float y, float sw, 
     }
     dst = Sprite_GetPixels(g_renderTarget, g_renderTargetSprite);
     pal = Blend_Colors(set, spr, &op, alpha_src, alpha_dst, buf);
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (ncols <= BLEND_LINE_MAX) {
+        /* MUGEN-UNLEASHED (D-041): as in Soft_Scale (D-039): column table once, expanded line reused while the source row repeats */
+        int xoff[BLEND_LINE_MAX];
+        unsigned short line[BLEND_LINE_MAX];
+        unsigned short mask[BLEND_LINE_MAX];
+        int cached_row = -1;
+        int u = u0, off = 0, n;
+
+        for (n = 0; n < ncols; n++) {
+            xoff[n] = off;
+            u += du;
+            off += (flip & BLEND_FLIP_H) ? -(u >> 16) : (u >> 16);
+            u &= 0xFFFF;
+        }
+        for (iy = iy0; nrows > 0; nrows--, iy++) {
+            unsigned short *__restrict d = (unsigned short *)(dst + tspr->rows[iy] + ix0 * 2);
+            int row;
+
+            row = (v0 >> 16) + sy_int;
+            if (flip & BLEND_FLIP_V) {
+                row = h - row - 1;
+            }
+            if (row != cached_row) {
+                const unsigned char *s = src + spr->rows[row];
+
+                s += (flip & BLEND_FLIP_H) ? (w - sx_int - 1) : sx_int;
+                for (n = 0; n < ncols; n++) {
+                    const unsigned int c = s[xoff[n]];
+                    line[n] = pal[c];
+                    mask[n] = (unsigned short)(c != 0 ? 0xFFFF : 0);
+                }
+                cached_row = row;
+            }
+            Blend_Row(d, line, mask, ncols, op, alpha_dst);
+            v0 += dv;
+        }
+        return;
+    }
+#endif
     for (iy = iy0; nrows > 0; nrows--, iy++) {
         const unsigned char *s;
         unsigned short *d = (unsigned short *)(dst + tspr->rows[iy] + ix0 * 2);

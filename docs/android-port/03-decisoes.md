@@ -314,3 +314,8 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Alternativas descartadas:** usar o caminho de joystick do motor (sem hot-plug, índices dependentes do aparelho); reescrever `title.c` para toque.
 **Não verificado:** tudo no aparelho (só compilação Kotlin no host com kotlinc 2.0.21 + android.jar 34). Sem diagnósticos novos além de logs curtos `mugen-input`/`mugen-touch` (nada a remover).
 
+## D-041 · `Blend_Scale` com linha expandida e um laço por operação (add/alpha) (P5) — DECIDIDA (2026-11-30)
+**Contexto:** com o D-039 o 2 vs 2 pesado ficou em mediana 60,5 fps; os quadros que ainda pulam coincidem com `add` caro (4,5–9 ms por tick, 0,9–3,3 ns/pixel) no laço escalado de `softblend.c`.
+**Decisão:** no Android, `Blend_Scale` (largura de destino ≤ 2048): tabela de colunas por chamada, linha expandida reaproveitada enquanto a linha de origem se repete e `Blend_Row` com um laço por operação (`BLEND_OP_ADD`, `COPY`, `HALF`, `SCALE`, `HALF_SAT`, `SCALE_SAT`) usando `Blend_Val`, idêntico a `Blend_Put`. Resultado idêntico ao original (300 000 casos no host, incluindo pares de alpha de borda; mutação detectada). Windows inalterado. Blit sem escala e rotação ficam como estão.
+**Alternativa descartada por ora:** NEON manual (o compilador já vetoriza os laços por operação).
+**Não verificado:** compilação no NDK do CI e ganho no aparelho.
