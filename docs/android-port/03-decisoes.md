@@ -354,3 +354,9 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Decisão:** medir (linha `perf6:`: amostras por núcleo, clock médio, clock máximo de cada núcleo; `REMOVER-NO-RELEASE` item 8) antes de decidir qualquer afinidade/prioridade de thread (que seria específica do aparelho e do SoC e precisaria de decisão própria).
 **Alternativas descartadas por ora:** fixar afinidade nos núcleos grandes sem medir (risco de térmica/escalonador e de piorar outros aparelhos); mais NEON para a montagem da linha (ganho estimado ~0,6 ms).
 **Não verificado:** compilação no NDK do CI e valores no aparelho.
+
+## D-048 · Sem afinidade/prioridade de thread; fatia de desempenho do P5 encerrada (P5) — DECIDIDA (2026-12-02)
+**Contexto:** `perf6` (3 000 amostras no Dio): a thread do engine roda 99 % nos núcleos grandes (cpu6/cpu7) a 1 905–1 968 MHz (máximo 2 000 MHz).
+**Decisão:** não mexer em afinidade nem prioridade de thread (não há ganho a obter e seria específico de SoC); considerar encerrada a fatia de desempenho do P5: 60 fps em lutas normais, ~54,5 fps (mediana) na cena de aditivo mais pesada medida (Dio). As otimizações restantes (NEON na montagem de linha, `masked`/`opaque` em NEON, menor resolução interna) ficam como backlog com ganho estimado, sem prioridade; a resolução interna vira opção do P11.
+**Alternativas descartadas:** mais NEON antes de uma opção de resolução (ganhos de ~0,3–0,8 ms por item); GL próprio para a apresentação (D-031).
+**Não verificado:** os ganhos estimados do backlog.
