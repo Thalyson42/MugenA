@@ -741,8 +741,18 @@ struct Mix_Chunk *Snd_DecodeWavResampled(Stream *s, int *status)
         wav_reader_close(reader);
         return NULL;
     }
-    /* Not checked for NULL in the original either. */
+    /* Not checked for NULL in the original; it is NULL when libresample cannot open a session
+     * (the Android stub, D-003: resample_open returns NULL). The sound is then not loaded and
+     * the caller carries on, as for any WAV that cannot be decoded. */
     session = g_sndResampler->begin(g_sndResampler, &info);
+    if (session == NULL) {
+        wav_reader_close(reader);
+        free(out_buf);
+        if (status != NULL) {
+            *status = WAV_ERR_UNKNOWN;
+        }
+        return NULL;
+    }
     in_buf = calloc(session->vtbl->in_block(session), in_frame);
     if (in_buf == NULL) {
         g_outOfMemory = 1;
@@ -755,7 +765,7 @@ struct Mix_Chunk *Snd_DecodeWavResampled(Stream *s, int *status)
     while (state != RESAMPLER_DONE && written <= capacity) {
         if (state == RESAMPLER_OUTPUT) {
             if (written == capacity) {
-                MatchLog_Printf(3, "Warning: Resampled PCM data exceeds estimated length %ld (engine's fault); "
+                MatchLog_Printf(3, "Warning: Resampled PCM data exceeds estimated length %u (engine's fault); "
                                 "truncating...\n", capacity);
             } else {
                 last = session->vtbl->read(session, out_buf + out_frame * written, capacity - written);

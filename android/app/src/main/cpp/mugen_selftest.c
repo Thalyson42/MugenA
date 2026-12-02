@@ -11,9 +11,9 @@
 
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <time.h>
 
-extern char g_p3aLastError[256];
 
 static char *g_rep;
 static size_t g_cap;
@@ -225,7 +225,7 @@ static void Timing(void)
     Check(wall >= 119 * g_timerFrameTicks, "frame pacing is never early");
 }
 
-int P3a_SelfTest(char *report, size_t cap, const char *altDir)
+static int P3a_SelfTestBody(char *report, size_t cap, const char *altDir)
 {
     char cwd[512];
     volatile unsigned char u = 0xFF;
@@ -275,4 +275,40 @@ int P3a_SelfTest(char *report, size_t cap, const char *altDir)
         g_log = NULL;
     }
     return g_failed == 0;
+}
+
+/*
+ * P5 (D-029): the self-test and the engine both use the global g_log (Log_Init / Log_Close). MainActivity starts the self-test in
+ * a thread at once and the user can start the game before it ends (it takes ~2.4 s): the self-test then freed the ENGINE's log and
+ * its text ring (Log_Close + g_log = NULL), so the engine stopped logging after boot, mugen.log had only the self-test, and
+ * g_game->clipboard (= the freed ring) was a dangling pointer: SIGSEGV in TextRing_Printf from Victory_Draw (arcade).
+ * state: 0 idle, 1 self-test running, 2 engine started. The self-test does not run once the engine has started, and the
+ * engine waits (at most the self-test's ~2.5 s) for a running self-test before it touches the log.
+ */
+static volatile int g_p3aState;
+
+int P3a_SelfTest(char *report, size_t cap, const char *altDir)
+{
+    int expected = 0;
+    int ok;
+
+    if (!__atomic_compare_exchange_n(&g_p3aState, &expected, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+        snprintf(report, cap, "P3a self-test not run: the engine has already started.\n");
+        return 1;
+    }
+    ok = P3a_SelfTestBody(report, cap, altDir);
+    __atomic_store_n(&g_p3aState, 0, __ATOMIC_SEQ_CST);
+    return ok;
+}
+
+/* Called by SDL_main before the engine's Log_Init. */
+void Mugen_SelfTestEngineStarting(void)
+{
+    for (;;) {
+        int expected = 0;
+        if (__atomic_compare_exchange_n(&g_p3aState, &expected, 2, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) || expected == 2) {
+            return;
+        }
+        usleep(20000);   /* the self-test is running */
+    }
 }

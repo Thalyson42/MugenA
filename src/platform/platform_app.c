@@ -3,6 +3,7 @@
  * stdout/stderr capture, the fatal error hook and sleep. Plain POSIX plus <android/log.h> on Android; also builds
  * on the host for tests/platform.
  */
+#define MUGEN_REAL_PTHREAD 1   /* real pthread objects here, not pthreads-win32 handles */
 #include "platform.h"
 
 #include <errno.h>
@@ -49,6 +50,18 @@ int Mugen_SetDataDir(const char *dir)
     strcpy(g_dataDir, dir);
     Mugen_PathCacheClear();
     return 1;
+}
+
+static volatile int g_startMode = MUGEN_START_ENGINE;
+
+void Mugen_SetStartMode(int mode)
+{
+    g_startMode = mode;
+}
+
+int Mugen_GetStartMode(void)
+{
+    return g_startMode;
 }
 
 const char *Mugen_GetDataDir(void)

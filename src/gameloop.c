@@ -19,6 +19,15 @@
 #define SCREEN_LOCK(m)      pthread_mutex_lock((pthread_mutex_t *)(m))
 #define SCREEN_UNLOCK(m)    pthread_mutex_unlock((pthread_mutex_t *)(m))
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "platform/perf_hooks.h"   /* P5 temporary timing marks (D-025); REMOVER-NO-RELEASE item 8 */
+#define PERF_MARK(c) Mugen_PerfPhase(c)
+#define PERF_TICK() Mugen_PerfTick()
+#else
+#define PERF_MARK(c) ((void)0)
+#define PERF_TICK() ((void)0)
+#endif
+
 /* The global PalFX back to neutral, with a new serial (inlined by the original). */
 static void Gl_ResetPalFx(void)
 {
@@ -933,6 +942,7 @@ int Screen_Run(ScreenLoop *screen)
             g = g_game;
             g->round_reset_pending = 0;
         }
+        PERF_TICK();
         Gl_ClearQueue(g->sprite_layer1);
         Screen_ReadInput(screen);
         if (screen->inner == 0) {
@@ -948,6 +958,7 @@ int Screen_Run(ScreenLoop *screen)
         if (screen->tick != NULL && !screen->tick(screen, screen->state)) {
             g = g_game;
         } else {
+            PERF_MARK(MUGEN_PERF_DRAW);
             g = g_game;
             if (g->defocus_paused == 0) {
                 SysDrawList *list = g->sysexplods;
@@ -986,6 +997,7 @@ int Screen_Run(ScreenLoop *screen)
             if (g_game->skip_draw != 0) {
                 screen->skipped_frames++;
             }
+            PERF_MARK(MUGEN_PERF_PRESENT);
             Screen_EndFrame();
             g = g_game;
             g->no_sounds = 0;

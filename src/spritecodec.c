@@ -911,8 +911,24 @@ static DecompBlock *DecompBlock_Next(const DecompBlock *blk)
 /* Bytes a block needs for size payload bytes (the original's rounding). */
 static unsigned int DecompBlock_Need(unsigned int size)
 {
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /*
+     * MUGEN-UNLEASHED (D-026): LP64. DecompBlock is 24 bytes here (8-byte key), not 16, but the payload starts at
+     * blk + 1, so a block sized for a 16-byte header overran into the next block's header: the chain broke and
+     * DecompBuffer_Get crashed (SIGSEGV, A065M, SFF v2 sprites in a fight). Header + payload rounded to 8 keeps every
+     * block 8-aligned. The eviction results can differ slightly from the 32-bit original; the pixels never do.
+     */
+    return (unsigned int)sizeof(DecompBlock) + ((size + 7) & ~7u);
+#else
     return ((size + 0xF) & ~3u) + 4;
+#endif
 }
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+#define DECOMP_MIN_SPLIT (sizeof(DecompBlock) + 8)   /* 32-bit original: 0x14 = 16-byte header + 4 */
+#else
+#define DECOMP_MIN_SPLIT 0x14
+#endif
 
 /*
  * 0x0048C830: empties buf: one free block covering it, then the end marker
@@ -1094,7 +1110,7 @@ void *DecompBuffer_Alloc(const DecompRequest *req)
     }
     buf->clock = best_sum;
     rest = best_start->size - need;
-    if (rest >= 0x14) {
+    if (rest >= DECOMP_MIN_SPLIT) {
         DecompBlock *split = (DecompBlock *)((unsigned char *)best_start + need);
         best_start->size = need;
         split->size = rest;

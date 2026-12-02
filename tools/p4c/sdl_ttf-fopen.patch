@@ -1,0 +1,35 @@
+--- a/third_party/SDL_ttf/SDL_ttf.c	2026-11-29 01:10:38.089972538 +0000
++++ b/third_party/SDL_ttf/SDL_ttf.c	2026-11-29 01:10:38.091770461 +0000
+@@ -19,6 +19,7 @@
+   3. This notice may not be removed or altered from any source distribution.
+ */
+ 
++#include <errno.h>
+ #include <math.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -577,7 +578,24 @@
+ 
+ TTF_Font* TTF_OpenFontIndexDPI(const char *file, int ptsize, long index, unsigned int hdpi, unsigned int vdpi)
+ {
++#if defined(MUGEN_PLATFORM_ANDROID)
++	/* MUGEN-UNLEASHED PATCH (D-023): SDL2's Android SDL_RWFromFile treats a relative path as a file of the app's internal
++	 * storage or an APK asset, never as a path relative to the working directory. The engine's font paths are relative to
++	 * the game folder (the working directory) and already case-resolved, so open them with fopen, as Windows does. */
++	SDL_RWops *rw;
++	FILE *fp = fopen(file, "rb");
++
++	if ( fp == NULL ) {
++		TTF_SetError("Couldn't open font file %s: %s", file, strerror(errno));
++		return NULL;
++	}
++	rw = SDL_RWFromFP(fp, 1);
++	if ( rw == NULL ) {
++		fclose(fp);
++	}
++#else
+ 	SDL_RWops *rw = SDL_RWFromFile(file, "rb");
++#endif
+ 	if ( rw == NULL ) {
+ 		TTF_SetError(SDL_GetError());
+ 		return NULL;

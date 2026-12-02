@@ -1,19 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- P11 (D-044): the game runs in a folder the user picked (internal storage or SD card), read with plain file paths -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
+    <!-- REMOVER-NO-RELEASE item 6 (docs/android-port/05-diagnosticos-a-remover.md): label "MUGEN (diag)" -->
     <application
         android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
         android:label="MUGEN (diag)"
         android:theme="@android:style/Theme.DeviceDefault.Light">
+        <!-- P11 (D-043): the launcher is the real start screen; MainActivity is the diagnostic screen (still startable with adb) -->
         <activity
-            android:name=".MainActivity"
+            android:name=".LauncherActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true" />
+        <!-- P3b: runs SDL_main of libmugen.so (SDLActivity). The configChanges keep the process and the GL context alive on
+             rotation/keyboard/density changes, as SDL expects; foreground/background still arrive as SDL events. -->
+        <activity
+            android:name=".MugenActivity"
+            android:exported="false"
+            android:label="MUGEN"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:preferMinimalPostProcessing="true" />
+        <activity
+            android:name=".ControlsActivity"
+            android:exported="false"
+            android:label="Controles" />
     </application>
 </manifest>

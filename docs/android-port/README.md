@@ -26,16 +26,16 @@ Depois do port, haverá uma segunda etapa de **alterações/novos recursos** (fa
 | P0 | Fundação e decisões | EM ANDAMENTO | — | — | docs criados; D-001 e D-010 decididas (arm64 nativo; SM-A065M; software→GLES→Vulkan); D-002..D-006 pendentes |
 | P1 | Build Android (NDK/CMake/Gradle/CI) | CONCLUÍDA | `android/p1-build` @ 6b561ce (PR → `android/main`) | conversa P1 #1 + coordenadora | CI Android e Build Windows verdes no PR; APK rodou no aparelho (relatório em D-010). Pendente menor: o botão "Copy report" não aparece no app (ver LOG) |
 | P2 | Portabilidade do código (64 bits, Win32, `__stdcall`) | CONCLUÍDA | `android/p2-portabilidade` (run #9 do `android.yml` verde; `Build` Windows verde no lote 2) | conversa P2 #1 | `src/*.c` compila para arm64 pelo NDK (`mugen_core`, CI conta os `.o`); D-012 e D-013. Windows só foi verificado por compilação, não por execução |
-| P3a | Plataforma sem SDL (tempo, arquivos, log, erro) | CONCLUÍDA, falta só reconfirmar o auto-teste corrigido no aparelho (CI Android e Windows verdes) | `android/p3-plataforma` | conversa P3 #1 | Resolve D-002 (A, condicional) e D-005 (C); testes de host em `tests/platform`; D-014 |
-| P3b | SDL + ciclo de vida + boot (janela/superfície) | PRÓXIMA | — | — | Depende de P3a; inclui fecho de link de D-003 |
-| P4 | Áudio e BGM | não iniciada | — | — | |
-| P5 | Primeiro boot (renderer software → tela de título) | não iniciada | — | — | **Marco M1** |
+| P3a | Plataforma sem SDL (tempo, arquivos, log, erro) | CONCLUÍDA (auto-teste 19/19 no A065M; mesclada na `android/main`, PR #4) | `android/p3-plataforma` | conversa P3 #1 | Resolve D-002 (A, condicional) e D-005 (C); testes de host em `tests/platform`; D-014 |
+| P3b | SDL + ciclo de vida + boot (janela/superfície) | EM ANDAMENTO (M1–M3 CONCLUÍDOS e verificados no A065M; resta fechar o P3b: PR para `android/main`; pendências abertas: traços escuros no menu, tela preta de alguns segundos ao voltar após muito tempo em segundo plano) | `android/p3b-sdl` | conversa P3b #1 + coordenadora | M1a: SDL2 2.32.10 + sdl12-compat vendorizados, SDLActivity, `SDL_main` de teste (D-015); CI Android e Windows verdes no commit 567cf4a; janela, renderer GLES2 e ciclo de vida confirmados no A065M. M1b (API SDL 1.2 `SDL_SetVideoMode` 16 bpp): sonda pronta, lógica validada no host (D-015 5b: `libmugen.so` liga só `libSDL.so`); D-016: assinatura de debug fixa. Faltam M1c, M2 (D-003 + ligar `mugen_core`), M3 (ciclo de vida no engine), M4 (verificação em execução, orientação) **M3 (ciclo de vida) verificado:** Home→voltar (5 s) retoma de onde parou; ANR do SDL2 corrigido (D-018). Diagnósticos temporários listados em `05-diagnosticos-a-remover.md` (remover no P12). |
+| P4 | Áudio e BGM | **CONCLUÍDO** (confirmado no A065M em 2026-11-30: SFX, BGM MP3 com loop, música de demo/stage, .ogg, Home e bloqueio de tela param e retomam sem problema; logs sem underrun nem erro; MIDI/MOD não suportados, D-037) | `android/p3b-sdl` | conversa P4d #1 | D-019, D-023, D-035, D-036, D-037; `tools/vendor-p4d.sh` já rodado |
+| P5 | Primeiro boot (renderer software → tela de título) | **DESEMPENHO CONCLUÍDO** (fatia de desempenho; lutas jogáveis a 60 fps no A065M na maioria das cenas, 54,5 fps mediana na cena de aditivo mais pesada medida: Dio; D-025 a D-047; ver LOG 2026-12-02; falta o resto do P5 original: escala/letterbox e `mugen.log` diferencial contra o Windows) | `android/p3b-sdl` | — | **Marco M1** |
 | P6 | Abstração de renderer | não iniciada | — | — | |
 | P7 | Backend GLES | não iniciada | — | — | **Marco M2** |
 | P8 | Backend Vulkan | não iniciada | — | — | **Marco M3** |
 | P9 | Modelos 3D / shaders de ambiente | não iniciada | — | — | |
-| P10 | Entrada e controles de toque | não iniciada | — | — | |
-| P11 | App shell, dados do jogo, ciclo de vida | não iniciada | — | — | |
+| P10 | Entrada e controles de toque | **CONCLUÍDO** (confirmado no A065M em 2026-11-30: toque, layout, gamepad Bluetooth com hot-plug e toque juntos; D-040) | `android/p3b-sdl` | — | toque, gamepad, teclado, tela de controles |
+| P11 | App shell, dados do jogo, ciclo de vida | EM ANDAMENTO (launcher + pasta escolhida pelo usuário confirmados no A065M em 2026-12-01, D-043/D-044; faltam as opções de escala/resolução, que esperam o P5) | `android/p3b-sdl` | — | |
 | P12 | QA, desempenho e release | não iniciada | — | — | **Marco M4** |
 | P13 | Alterações pós-port | reservada | — | — | escopo a definir pelo dono |
 
@@ -48,6 +48,8 @@ Estados: `não iniciada` · `EM ANDAMENTO` · `BLOQUEADA (motivo)` · `CONCLUÍD
 | `01-analise-do-repo.md` | o que foi descoberto no código e os riscos do port |
 | `02-fases.md` | cada fase: objetivo, tarefas, **arquivos a levar para a conversa**, critério de pronto |
 | `03-decisoes.md` | registro de decisões (ADR) e perguntas em aberto |
+| `05-diagnosticos-a-remover.md` | **lista dos diagnósticos temporários** (watchdogs, spritediag, passos de CI…) a remover antes do release, com tag `REMOVER-NO-RELEASE` no código |
+| `06-melhorias-futuras.md` | **melhorias opcionais para depois do projeto finalizado** (foco de áudio em ligação, MIDI/MOD…) |
 | `04-modelos-de-conversa.md` | prompt de abertura, bloco de handoff de fechamento, checklist de troca de conta |
 | `LOG.md` | (criar na P1) diário curto: uma entrada por conversa |
 

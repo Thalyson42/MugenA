@@ -90,6 +90,9 @@ static void Soft_Put(unsigned short *d, unsigned int index, const unsigned short
  * Draws sprite `sprite` of set with its axis at (x, y), unscaled, flipped by
  * flip (SOFT_FLIP_*), with pixel operation op.
  */
+extern unsigned long long Mugen_ScaleStat[2][4];   /* P5 (D-045, REMOVER-NO-RELEASE): see softblend.c */
+#define SOFT_LINE_MAX   2048    /* widest destination row of the line-buffer paths of Soft_Blit and Soft_Scale (D-039, D-042); wider rows use the generic loop */
+
 static void Soft_Blit(SpriteSet *set, int sprite, int x, int y, int flip, int op)
 {
     const Sprite *spr = Soft_SpriteAt(set, sprite);
@@ -151,6 +154,46 @@ static void Soft_Blit(SpriteSet *set, int sprite, int x, int y, int flip, int op
     }
     dst = Sprite_GetPixels(g_renderTarget, g_renderTargetSprite);
     pal = SpriteSet_GetPaletteConverted(set, spr->pal_index)->rgb565;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (op != SOFT_OP_SUB && ncols <= SOFT_LINE_MAX) {
+        /* MUGEN-UNLEASHED (D-042, P5): unscaled blit, same pixels: expand each row (palette colour + mask) and select without branches */
+        unsigned short line[SOFT_LINE_MAX];
+        unsigned short mask[SOFT_LINE_MAX];
+
+        for (r = 0; r < nrows; r++) {
+            int row = (flip & SOFT_FLIP_V) ? h - sy - 1 - r : sy + r;
+            const unsigned char *s = src + spr->rows[row];
+            unsigned short *__restrict d = (unsigned short *)(dst + tspr->rows[y0 + r] + x0 * 2);
+            int n;
+
+            if (flip & SOFT_FLIP_H) {
+                s += w - 1 - sx;
+                for (n = 0; n < ncols; n++) {
+                    const unsigned int c = s[-n];
+                    line[n] = pal[c];
+                    mask[n] = (unsigned short)(c != 0 ? 0xFFFF : 0);
+                }
+            } else {
+                s += sx;
+                for (n = 0; n < ncols; n++) {
+                    const unsigned int c = s[n];
+                    line[n] = pal[c];
+                    mask[n] = (unsigned short)(c != 0 ? 0xFFFF : 0);
+                }
+            }
+            if (op == SOFT_OP_OPAQUE) {
+                for (n = 0; n < ncols; n++) {
+                    d[n] = line[n];
+                }
+            } else {
+                for (n = 0; n < ncols; n++) {
+                    d[n] = (unsigned short)((d[n] & ~mask[n]) | (line[n] & mask[n]));
+                }
+            }
+        }
+        return;
+    }
+#endif
     for (r = 0; r < nrows; r++) {
         int row = (flip & SOFT_FLIP_V) ? h - sy - 1 - r : sy + r;
         const unsigned char *s = src + spr->rows[row];
@@ -398,6 +441,70 @@ static void Soft_Scale(SpriteSet *set, int sprite, float x, float y, float sw, f
     }
     dst = Sprite_GetPixels(g_renderTarget, g_renderTargetSprite);
     pal = SpriteSet_GetPaletteConverted(set, spr->pal_index)->rgb565;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (op != SOFT_OP_SUB && ncols <= SOFT_LINE_MAX) {
+        /*
+         * MUGEN-UNLEASHED (D-039, P5): same pixels as the generic loop below, faster. The source column of every destination column is
+         * the same for all rows, so it is computed once per call (xoff); a destination row that maps to the same source row as the
+         * previous one (any upscale) reuses its expanded colour/mask line; and the transparent-colour test becomes a branch-free
+         * select over the line, which the compiler vectorizes. Opaque: plain copy of the line.
+         */
+        int xoff[SOFT_LINE_MAX];
+        unsigned short line[SOFT_LINE_MAX];
+        unsigned short mask[SOFT_LINE_MAX];
+        unsigned int vis = 0, nrows_total = (unsigned int)nrows;
+        int cached_row = -1;
+        int u = u0, off = 0, n;
+
+        for (n = 0; n < ncols; n++) {
+            xoff[n] = off;
+            u += du;
+            off += (flip & SOFT_FLIP_H) ? -(u >> 16) : (u >> 16);
+            u &= 0xFFFF;
+        }
+        for (iy = iy0; nrows > 0; nrows--, iy++) {
+            unsigned short *__restrict d = (unsigned short *)(dst + tspr->rows[iy] + ix0 * 2);
+            int row;
+
+            if (row_clamp && (v0 >> 16) + sy_int >= h) {
+                v0 -= 0x10000;
+            }
+            row = (v0 >> 16) + sy_int;
+            if (flip & SOFT_FLIP_V) {
+                row = h - row - 1;
+            }
+            if (row != cached_row) {
+                const unsigned char *s = src + spr->rows[row];
+                unsigned int cnt = 0;
+
+                s += (flip & SOFT_FLIP_H) ? (w - sx_int - 1) : sx_int;
+                for (n = 0; n < ncols; n++) {
+                    const unsigned int c = s[xoff[n]];
+                    line[n] = pal[c];
+                    mask[n] = (unsigned short)(c != 0 ? 0xFFFF : 0);
+                    cnt += (c != 0);
+                }
+                vis = cnt;
+                cached_row = row;
+                Mugen_ScaleStat[0][2]++;
+            }
+            Mugen_ScaleStat[0][3] += vis;
+            if (op == SOFT_OP_OPAQUE) {
+                for (n = 0; n < ncols; n++) {
+                    d[n] = line[n];
+                }
+            } else {
+                for (n = 0; n < ncols; n++) {
+                    d[n] = (unsigned short)((d[n] & ~mask[n]) | (line[n] & mask[n]));
+                }
+            }
+            v0 += dv;
+        }
+        Mugen_ScaleStat[0][0] += (unsigned long long)ncols * nrows_total;
+        Mugen_ScaleStat[0][1] += nrows_total;
+        return;
+    }
+#endif
     for (iy = iy0; nrows > 0; nrows--, iy++) {
         const unsigned char *s;
         unsigned short *d = (unsigned short *)(dst + tspr->rows[iy] + ix0 * 2);

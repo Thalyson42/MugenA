@@ -2040,7 +2040,7 @@ Player *Player_Create(CharData *c)
         memset(&p->states, 0, 0x420);
         p->states = NULL;
     }
-    p->targets = KeyedArray_Create(8, 0x1C);
+    p->targets = KeyedArray_Create(8, sizeof(TargetEntry));   /* MUGEN-UNLEASHED (D-030): was 0x1C, the 32-bit size; 0x20 in LP64 */
     if (p->targets == NULL) {
         Error_Printf("Can't create target array.\n");
         return NULL;

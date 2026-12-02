@@ -1,7 +1,9 @@
 /* POSIX / Android implementation of platform_posix.h (phase P2). Not part of the Windows build. */
+#define MUGEN_REAL_PTHREAD 1   /* the wrappers below use the real functions */
 #include "platform.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -138,4 +140,109 @@ int Mugen_GetLocaleInfoA(DWORD locale, DWORD type, char *buf, int size)
         }
     }
     return 0;
+}
+
+/* P4b (D-020): see platform_posix.h. The name is compared without its directory and ignoring case. */
+void *Mugen_LoadLibraryA(const char *name)
+{
+    const char *base = name;
+    const char *p;
+
+    for (p = name; *p != '\0'; p++) {
+        if (*p == '/' || *p == '\\') {
+            base = p + 1;
+        }
+    }
+    if (strcasecmp(base, "libmpg123-0.dll") == 0) {
+        name = "libmpg123.so";
+    }
+    return dlopen(name, RTLD_NOW);
+}
+
+/* ---- pthreads-win32 handles (P4b, D-021): see platform_posix.h ---------------------------------------------- */
+int Mugen_PtMutexInit(void **slot, const pthread_mutexattr_t *attr)
+{
+    pthread_mutex_t *m = malloc(sizeof(*m));
+    int err;
+
+    if (m == NULL) {
+        return ENOMEM;
+    }
+    err = pthread_mutex_init(m, attr);
+    if (err != 0) {
+        free(m);
+        return err;
+    }
+    *slot = m;
+    return 0;
+}
+
+int Mugen_PtMutexLock(void **slot)
+{
+    return *slot == NULL ? EINVAL : pthread_mutex_lock((pthread_mutex_t *)*slot);
+}
+
+int Mugen_PtMutexUnlock(void **slot)
+{
+    return *slot == NULL ? EINVAL : pthread_mutex_unlock((pthread_mutex_t *)*slot);
+}
+
+int Mugen_PtMutexDestroy(void **slot)
+{
+    int err;
+
+    if (*slot == NULL) {
+        return EINVAL;
+    }
+    err = pthread_mutex_destroy((pthread_mutex_t *)*slot);
+    if (err == 0) {
+        free(*slot);
+        *slot = NULL;
+    }
+    return err;
+}
+
+int Mugen_PtCondInit(void **slot, const pthread_condattr_t *attr)
+{
+    pthread_cond_t *c = malloc(sizeof(*c));
+    int err;
+
+    if (c == NULL) {
+        return ENOMEM;
+    }
+    err = pthread_cond_init(c, attr);
+    if (err != 0) {
+        free(c);
+        return err;
+    }
+    *slot = c;
+    return 0;
+}
+
+int Mugen_PtCondWait(void **cond, void **mutex)
+{
+    if (*cond == NULL || *mutex == NULL) {
+        return EINVAL;
+    }
+    return pthread_cond_wait((pthread_cond_t *)*cond, (pthread_mutex_t *)*mutex);
+}
+
+int Mugen_PtCondSignal(void **slot)
+{
+    return *slot == NULL ? EINVAL : pthread_cond_signal((pthread_cond_t *)*slot);
+}
+
+int Mugen_PtCondDestroy(void **slot)
+{
+    int err;
+
+    if (*slot == NULL) {
+        return EINVAL;
+    }
+    err = pthread_cond_destroy((pthread_cond_t *)*slot);
+    if (err == 0) {
+        free(*slot);
+        *slot = NULL;
+    }
+    return err;
 }

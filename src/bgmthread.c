@@ -126,7 +126,7 @@ int BgmThread_Init(const AudioFormat *format, int chunk)
     pthread_attr_destroy(&attr);
     pthread_mutex_lock((pthread_mutex_t *)&start->mutex);
     err = pthread_create(&thread, NULL, BgmThread_Main, start);
-    memcpy(&g_bgmThread, &thread, sizeof(g_bgmThread));
+    memcpy(&g_bgmThread, &thread, sizeof(thread)); /* pthread_t is 8 bytes on LP64; BgmThreadId has 16 */
     pthread_cond_wait((pthread_cond_t *)&start->cond, (pthread_mutex_t *)&start->mutex);
     pthread_mutex_unlock((pthread_mutex_t *)&start->mutex);
     pthread_mutex_destroy((pthread_mutex_t *)&start->mutex);
@@ -353,7 +353,7 @@ int Bgm_QueueCommand(int time, const int *data, int cmd, int owns_data)
     BgmCommand *c;
 
     if (g_bgmQueueCount == BGM_QUEUE_SIZE) {
-        MatchLog_Printf(3, "BGM command queue capacity exceeded at time %ld", time);
+        MatchLog_Printf(3, "BGM command queue capacity exceeded at time %d", time);
         return 1;
     }
     c = &g_bgmQueue[g_bgmQueueCount];
@@ -420,7 +420,7 @@ int BgmQueue_Unload(int time)
     BgmCommand *c;
 
     if (g_bgmQueueCount == BGM_QUEUE_SIZE) {
-        MatchLog_Printf(3, "BGM command queue capacity exceeded at time %ld", time);
+        MatchLog_Printf(3, "BGM command queue capacity exceeded at time %d", time);
         return 1;
     }
     c = &g_bgmQueue[g_bgmQueueCount];
@@ -444,7 +444,7 @@ int BgmThread_Shutdown(void)
     BGM_LOCK();
     BgmQueue_Drop(0x7FFFFFFF);
     if (g_bgmQueueCount == BGM_QUEUE_SIZE) {
-        MatchLog_Printf(3, "BGM command queue capacity exceeded at time %ld", -1);
+        MatchLog_Printf(3, "BGM command queue capacity exceeded at time %d", -1);
     } else {
         c = &g_bgmQueue[g_bgmQueueCount];
         c->cmd = BGM_CMD_QUIT;
@@ -819,7 +819,7 @@ void BgmThread_MixCallback(void *udata, Uint8 *stream, int len)
         avail = 0;
     }
     if (avail < (unsigned int)(len + 4) && !was_paused && g_bgmPlayedSeq != 0) {
-        MatchLog_Printf(5, "possible read starvation detected (%ld/%ld)!\n", avail, len + 4);
+        MatchLog_Printf(5, "possible read starvation detected (%u/%d)!\n", avail, len + 4);
     }
     if (avail >= 4) {
         g_bgmPlayedSeq = *(const int *)src;

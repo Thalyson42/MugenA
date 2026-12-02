@@ -76,6 +76,7 @@ Regra para trabalho paralelo: cada conta em sua branch `android/p<n>-<tema>`; s�
 "mpg123" usa `LoadLibrary` → linkar estaticamente ou substituir (D-006); latência de buffer; pausa/retomada de áudio.
 **Levar:** `src/sound.c`, `src/sound.h`, `src/wav.c`, `src/bgm.c`, `src/bgm.h`, `src/bgmthread.c`, `src/bgmplugins.c`, `src/bgmstream.c`, `third_party/sdk/include/libresample.h`, `third_party/sdk/def/SDL_mixer.def`.
 **Pronto quando:** SFX e BGM tocam na tela de título e em luta, sem crash ao pausar/retomar.
+**Estado:** **CONCLUÍDO** (2026-11-30). P4d confirmado no A065M: SFX, BGM MP3 (loop, demo, stage), Ogg Vorbis embutido (D-036), segundo plano/bloqueio (D-037). MIDI/MOD não suportados no Android; foco de áudio de ligação não tratado (opcional).
 
 ## P5 — Primeiro boot com renderer software  **(Marco M1)**
 **Objetivo:** tela de título e uma luta rodando no Android usando `RENDER_SYSTEM` (software, RGB565).
@@ -96,7 +97,7 @@ clip rect, present, captura/readback, fade/barras); adaptar `glrender.c`, `prim.
 pilha de matrizes (uniforms), `glPushAttrib`, textura 1D → 2D Nx1; FBO core; portar os 9 programas (`GL_PROGRAM_COUNT`) para GLSL ES;
 `glBlendEquation`; recriação de recursos após perda de contexto; formato de textura (`GlTex_Upload*`, `Gl_Premultiply`).
 **Levar:** `src/glrender.c`, `src/glrender.h`, `src/gldetect.c`, `src/render/*`, `src/prim.c`, `src/shaders/*`, `cmake/EmbedShader.cmake`, trecho de shaders inline de `src/globals.c`.
-**Pronto quando:** paridade visual com o GL desktop nos cenários de teste (capturas de tela comparadas); sem erros GL em `glGetError` no log.
+**Pronto quando:** paridade visual com o GL desktop nos cenários de teste (capturas de tela comparadas); sem erros GL em `glGetError` no log. Inclui stages com sprites de fundo de 24/32 bits (hoje não desenhados no renderer software, D-049).
 
 ## P8 — Backend Vulkan  **(Marco M3)**
 **Tarefas:** instância/dispositivo/fila, swapchain (recriar em resize/resume), render pass/dynamic rendering, pipelines por variante
@@ -111,7 +112,7 @@ cgltf/stb em ARM; limites de GLES (formatos de profundidade, extensões).
 **Levar:** `src/model.c`, `src/bg3d.c`, `src/shaders/*`, `third_party/cgltf-1.14/`, `third_party/stb/`, `docs/android-port/render-api.md`.
 **Pronto quando:** stages 3D de exemplo renderizam igual nos dois backends.
 
-## P10 — Entrada e controles de toque  *(paralelizável)*
+## P10 — Entrada e controles de toque  *(paralelizável)* — **CONCLUÍDO**
 **Tarefas:** overlay de controles virtuais (D-pad/analógico + 6 botões + start), layout editável e salvo; mapear para o sistema de teclas
 existente sem alterar `cmdinput.c`; gamepad (SDL joystick/GameController) e teclado Bluetooth; UI de configuração (`title.c`); latência de entrada.
 **Levar:** `src/events.c`, `src/keyboard.c`, `src/pads.c`, `src/playerinput.c`, `src/keybind.c`, `src/title.c` (trechos de key config), `src/cmdinput.c` (somente leitura), `src/config.c`.
@@ -126,6 +127,7 @@ existente sem alterar `cmdinput.c`; gamepad (SDL joystick/GameController) e tecl
 ## P12 — QA, desempenho e release  **(Marco M4)**
 **Tarefas:** matriz de dispositivos (GPU Adreno/Mali/PowerVR, Android versões), perfil de CPU/GPU, correção de vazamentos/ANRs,
 assinatura de APK/AAB, CI de release, README de usuário, licenças de terceiros (LGPL, D-006).
+**Obrigatório antes do release:** remover os diagnósticos temporários listados em `05-diagnosticos-a-remover.md` (watchdogs `mugen-wd`/`mugen-ui`, `spritediag`, log de quadro, passos de simbolização, rótulo "(diag)").
 **Levar:** `LOG.md`, resultados de teste, `android/*`, `.github/workflows/*`.
 **Pronto quando:** APK/AAB assinado em release do GitHub com notas e checklist de testes aprovado.
 

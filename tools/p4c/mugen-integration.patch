@@ -1,0 +1,169 @@
+diff --git a/.github/workflows/android.yml b/.github/workflows/android.yml
+index 0bab0aa..572941a 100644
+--- a/.github/workflows/android.yml
++++ b/.github/workflows/android.yml
+@@ -124,6 +124,18 @@ jobs:
+           strings -a "$compat" | grep -x 'libSDL2.so'
+           if strings -a "$compat" | grep -q 'libSDL2-2.0.so.0'; then echo 'unpatched dlopen name in libSDL.so'; exit 1; fi
+ 
++      - name: Check that the real SDL_ttf is in libmugen.so when vendored (P4c, D-023)
++        run: |
++          so=$(find android/app/build -path '*arm64-v8a*' -name libmugen.so | head -1)
++          if [ -f third_party/SDL_ttf/SDL_ttf.c ] && [ -f third_party/freetype/src/base/ftbase.c ] && [ -f third_party/SDL_gfx/SDL_rotozoom.c ]; then
++            if strings -a "$so" | grep -q 'TTF_OpenFont returns NULL'; then echo 'the SDL_ttf stub is still in libmugen.so'; exit 1; fi
++            strings -a "$so" | grep -q 'ttfdiag: TTF_OpenFont'
++            strings -a "$so" | grep -q 'Couldn.t open font file'
++            echo 'P4c: real SDL_ttf + FreeType + rotozoom linked'
++          else
++            echo 'P4c trees not vendored: stubs in use (run tools/vendor-p4c.sh)'
++          fi
++
+       - uses: actions/upload-artifact@v4
+         with:
+           name: mugen-unleashed-android-debug
+diff --git a/android/app/src/main/cpp/mugen_d003_stubs.c b/android/app/src/main/cpp/mugen_d003_stubs.c
+index 95a9260..7ede111 100644
+--- a/android/app/src/main/cpp/mugen_d003_stubs.c
++++ b/android/app/src/main/cpp/mugen_d003_stubs.c
+@@ -21,6 +21,7 @@
+ #include <SDL_ttf.h>
+ #include <libresample.h>
+ 
++#if !defined(MUGEN_AUDIO_REAL) || !defined(MUGEN_TEXT_REAL)
+ static void Once(int *flag, const char *what)
+ {
+     char line[160];
+@@ -31,6 +32,7 @@ static void Once(int *flag, const char *what)
+         Mugen_LogWrite(0, line);
+     }
+ }
++#endif
+ 
+ #ifndef MUGEN_AUDIO_REAL   /* P4a (D-019): the real SDL_mixer replaces these once tools/vendor-p4a.sh has run */
+ /* ---- SDL_mixer ---------------------------------------------------------------------------------------------- */
+@@ -143,6 +145,7 @@ void Mix_HookMusicFinished(void (*music_finished)(void)) { (void)music_finished;
+ 
+ #endif /* !MUGEN_AUDIO_REAL */
+ 
++#ifndef MUGEN_TEXT_REAL   /* P4c (D-023): the real SDL_ttf + FreeType and SDL_rotozoom replace these once tools/vendor-p4c.sh has run */
+ /* ---- SDL_ttf ------------------------------------------------------------------------------------------------ */
+ static int g_flagTtf;
+ 
+@@ -198,6 +201,7 @@ SDL_Surface *zoomSurface(SDL_Surface *src, double zoomx, double zoomy, int smoot
+     (void)smooth;
+     return NULL;
+ }
++#endif /* !MUGEN_TEXT_REAL */
+ 
+ #ifndef MUGEN_AUDIO_REAL   /* P4a (D-019): mugen_resample.c replaces these */
+ /* ---- libresample -------------------------------------------------------------------------------------------- */
+diff --git a/android/app/src/main/cpp/mugen_ttfdiag.c b/android/app/src/main/cpp/mugen_ttfdiag.c
+new file mode 100644
+index 0000000..2e1587c
+--- /dev/null
++++ b/android/app/src/main/cpp/mugen_ttfdiag.c
+@@ -0,0 +1,29 @@
++/*
++ * REMOVER-NO-RELEASE (docs/android-port/05-diagnosticos-a-remover.md, item 9).
++ * P4c diagnostic: logs every TTF_OpenFont call (path, size, result, and SDL_ttf's own error text on failure) to logcat,
++ * so that a TrueType font that does not load can be explained from the device log. Linked with -Wl,--wrap=TTF_OpenFont;
++ * the behaviour of the call is unchanged. Only built when the real SDL_ttf is (MUGEN_TEXT_REAL).
++ */
++#include "platform/platform.h"
++
++#include <stdio.h>
++#include <SDL.h>
++#include <SDL_ttf.h>
++
++TTF_Font *__real_TTF_OpenFont(const char *file, int ptsize);
++
++TTF_Font *__wrap_TTF_OpenFont(const char *file, int ptsize)
++{
++    TTF_Font *font = __real_TTF_OpenFont(file, ptsize);
++    char line[512];
++
++    if (font != NULL) {
++        snprintf(line, sizeof line, "ttfdiag: TTF_OpenFont(\"%s\", %d) ok", file != NULL ? file : "(null)", ptsize);
++        Mugen_LogWrite(0, line);
++    } else {
++        snprintf(line, sizeof line, "ttfdiag: TTF_OpenFont(\"%s\", %d) FAILED: %s", file != NULL ? file : "(null)", ptsize,
++                 TTF_GetError());
++        Mugen_LogWrite(1, line);
++    }
++    return font;
++}
+diff --git a/cmake/MugenAndroid.cmake b/cmake/MugenAndroid.cmake
+index ad1be54..9e91a96 100644
+--- a/cmake/MugenAndroid.cmake
++++ b/cmake/MugenAndroid.cmake
+@@ -160,7 +160,44 @@ if(EXISTS "${_tp}/mpg123/src/libmpg123/libmpg123.c")
+   target_link_libraries(mpg123 PRIVATE m)
+   target_link_options(mpg123 PRIVATE ${MUGEN_ANDROID_LINK_FLAGS})
+ endif()
+-# TODO(P4c, D-003): SDL_ttf (+FreeType), SDL_gfx zoomSurface.
++
++# ---- P4c (D-003, D-019, D-023): SDL_ttf 2.0.11 + FreeType 2.14.3 + SDL_gfx's SDL_rotozoom.c, vendored by tools/vendor-p4c.sh --
++# SDL_ttf is the SDL 1.2 library (it gets SDL 1.2 SDL_RWops/SDL_Surface from the engine), so it is built here against the
++# sdl12-compat headers; FreeType and the rotozoomer are plain C. All three are static inside libmugen.so. Without the three
++# trees the build falls back to the TrueType/zoomSurface stubs of mugen_d003_stubs.c (no TrueType text).
++set(MUGEN_TEXT_REAL OFF)
++if(EXISTS "${_tp}/SDL_ttf/SDL_ttf.c" AND EXISTS "${_tp}/freetype/src/base/ftbase.c" AND EXISTS "${_tp}/SDL_gfx/SDL_rotozoom.c")
++  set(MUGEN_TEXT_REAL ON)
++  set(_ft "${_tp}/freetype")
++  add_library(freetype STATIC
++    "${_ft}/src/base/ftsystem.c" "${_ft}/src/base/ftinit.c" "${_ft}/src/base/ftdebug.c" "${_ft}/src/base/ftbase.c"
++    "${_ft}/src/base/ftbbox.c" "${_ft}/src/base/ftbitmap.c" "${_ft}/src/base/ftglyph.c" "${_ft}/src/base/ftmm.c"
++    "${_ft}/src/base/ftstroke.c" "${_ft}/src/base/ftsynth.c"
++    "${_ft}/src/truetype/truetype.c" "${_ft}/src/sfnt/sfnt.c" "${_ft}/src/psnames/psnames.c"
++    "${_ft}/src/cff/cff.c" "${_ft}/src/psaux/psaux.c" "${_ft}/src/pshinter/pshinter.c"
++    "${_ft}/src/raster/raster.c" "${_ft}/src/smooth/smooth.c")
++  target_include_directories(freetype PUBLIC "${_ft}/include")
++  target_compile_definitions(freetype PRIVATE FT2_BUILD_LIBRARY)
++  target_link_libraries(freetype PRIVATE m)
++  mugen_android_third_party(freetype)
++
++  add_library(SDL_ttf STATIC "${_tp}/SDL_ttf/SDL_ttf.c")
++  target_include_directories(SDL_ttf PUBLIC "${_tp}/SDL_ttf")
++  target_include_directories(SDL_ttf PRIVATE "${_tp}/sdl12-compat/include/SDL")
++  target_compile_definitions(SDL_ttf PRIVATE MUGEN_PLATFORM_ANDROID=1)   # the fopen patch (tools/p4c/sdl_ttf-fopen.patch)
++  target_compile_options(SDL_ttf PRIVATE -fsigned-char -ffp-contract=off -fno-strict-aliasing)
++  target_link_libraries(SDL_ttf PUBLIC freetype)
++  mugen_android_third_party(SDL_ttf)
++
++  add_library(SDL_gfx_rotozoom STATIC "${_tp}/SDL_gfx/SDL_rotozoom.c")
++  target_include_directories(SDL_gfx_rotozoom PRIVATE "${_tp}/SDL_gfx" "${_tp}/sdl12-compat/include/SDL")
++  target_compile_options(SDL_gfx_rotozoom PRIVATE -fsigned-char -ffp-contract=off -fno-strict-aliasing)
++  target_link_libraries(SDL_gfx_rotozoom PRIVATE m)
++  mugen_android_third_party(SDL_gfx_rotozoom)
++else()
++  message(WARNING "P4c: third_party/SDL_ttf, freetype or SDL_gfx missing: run tools/vendor-p4c.sh; "
++                  "building with the temporary TrueType/zoomSurface stubs (no TrueType text).")
++endif()
+ 
+ # Compile flags of every engine source (mugen_core, mugen_p3a, mugen_platform, libmugen.so). R2: no FMA contraction,
+ # never -ffast-math. The original is a signed-char, non-strict-aliasing MSVC binary: char is unsigned on arm64 and clang
+@@ -181,6 +218,10 @@ set(MUGEN_ANDROID_ENGINE_INCLUDES
+   src/platform/stubs/SDL_ext
+   "${_tp}/glew-1.5.4/include"
+   "${_tp}/sdl12-compat/include/SDL")
++if(MUGEN_TEXT_REAL)
++  # the real SDL_ttf.h shadows the stub copy in SDL_ext (D-023)
++  list(INSERT MUGEN_ANDROID_ENGINE_INCLUDES 0 "${_tp}/SDL_ttf")
++endif()
+ if(MUGEN_AUDIO_REAL)
+   # the real SDL_mixer.h (with Mix_QuerySpecEx) shadows the stub copy in SDL_ext (D-019)
+   list(INSERT MUGEN_ANDROID_ENGINE_INCLUDES 0 "${_tp}/SDL_mixer")
+@@ -267,6 +308,13 @@ if(MUGEN_AUDIO_REAL)
+   target_link_libraries(mugen PRIVATE SDL_mixer mugen_resample)
+   target_compile_definitions(mugen PRIVATE MUGEN_AUDIO_REAL=1)
+ endif()
++if(MUGEN_TEXT_REAL)
++  # P4c: the real SDL_ttf + FreeType and the rotozoomer; mugen_d003_stubs.c then leaves its TTF_* and zoomSurface out (D-023)
++  target_sources(mugen PRIVATE android/app/src/main/cpp/mugen_ttfdiag.c)   # REMOVER-NO-RELEASE item 9
++  target_link_libraries(mugen PRIVATE SDL_ttf SDL_gfx_rotozoom)
++  target_compile_definitions(mugen PRIVATE MUGEN_TEXT_REAL=1)
++  target_link_options(mugen PRIVATE "-Wl,--wrap=TTF_OpenFont")             # REMOVER-NO-RELEASE item 9
++endif()
+ add_dependencies(mugen SDL2 SDL12)
+ if(MUGEN_MPG123_REAL)
+   add_dependencies(mugen mpg123)   # libmpg123.so has to be in the APK next to libmugen.so (loaded by dlopen at BGM init)

@@ -1,0 +1,128 @@
+package io.github.thalyson42.mugen
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+
+/**
+ * P10 (D-040): own Kotlin settings screen (the engine's title/keybind screens are drawn by the engine, are touch-hostile
+ * and know nothing about pads). Size, opacity, haptics, floating d-pad, layout reset, gamepad remapping (press the
+ * wanted pad button) and the list of connected devices. Keyboards are configured in the engine's own key screen
+ * (mugen.cfg), which [KeyMap] follows.
+ */
+class ControlsActivity : Activity() {
+    private var waiting = -1                      // Act.* being remapped, or -1
+    private val padButtons = arrayOfNulls<Button>(Act.COUNT)
+    private lateinit var info: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        InputPrefs.load(this)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
+        setContentView(ScrollView(this).apply { addView(col) })
+
+        val folder = TextView(this).apply { textSize = 14f; text = "Pasta do M.U.G.E.N:\n" + GameFolder.current(this@ControlsActivity).absolutePath }
+        col.addView(folder)
+        col.addView(Button(this).apply {
+            text = "Trocar pasta do M.U.G.E.N"
+            setOnClickListener {
+                @Suppress("DEPRECATION")
+                startActivityForResult(GameFolder.pickIntent(), 1)
+            }
+        })
+
+        fun label(t: String) = TextView(this).apply { text = t; textSize = 16f; setPadding(0, 24, 0, 4) }.also { col.addView(it) }
+
+        label("Tamanho dos controles")
+        col.addView(SeekBar(this).apply {
+            max = 100
+            progress = ((InputPrefs.scale - 0.6f) / 1.0f * 100).toInt()
+            setOnSeekBarChangeListener(listener { InputPrefs.scale = 0.6f + it / 100f; InputPrefs.save() })
+        })
+        label("Opacidade")
+        col.addView(SeekBar(this).apply {
+            max = 100
+            progress = ((InputPrefs.opacity - 0.3f) / 2.2f * 100).toInt()
+            setOnSeekBarChangeListener(listener { InputPrefs.opacity = 0.3f + it / 100f * 2.2f; InputPrefs.save() })
+        })
+        col.addView(CheckBox(this).apply {
+            text = "Vibração ao tocar nos botões"; isChecked = InputPrefs.haptics
+            setOnCheckedChangeListener { _, v -> InputPrefs.haptics = v; InputPrefs.save() }
+        })
+        col.addView(CheckBox(this).apply {
+            text = "Direcional flutuante (aparece onde o polegar toca)"; isChecked = InputPrefs.floatingPad
+            setOnCheckedChangeListener { _, v -> InputPrefs.floatingPad = v; InputPrefs.save() }
+        })
+        col.addView(CheckBox(this).apply {
+            text = "Controles de toque comandam o jogador 2"; isChecked = InputPrefs.overlayPlayer == 1
+            setOnCheckedChangeListener { _, v -> InputPrefs.overlayPlayer = if (v) 1 else 0; InputPrefs.save() }
+        })
+        col.addView(Button(this).apply {
+            text = "Restaurar posição dos controles"
+            setOnClickListener { InputPrefs.resetLayout(); InputPrefs.save(); text = "Posição restaurada" }
+        })
+        label("Dica: na partida, segure o botão redondo (canto superior esquerdo) para mover os controles.")
+
+        label("Gamepad: toque numa ação e aperte o botão desejado")
+        for (a in 0 until Act.COUNT) {
+            if (a <= Act.RIGHT) continue          // d-pad and left stick are fixed
+            val b = Button(this).apply { setOnClickListener { waiting = a; refreshPadButtons() } }
+            padButtons[a] = b
+            col.addView(b)
+        }
+        col.addView(Button(this).apply {
+            text = "Restaurar mapeamento do gamepad"
+            setOnClickListener { InputPrefs.resetPadMap(); InputPrefs.save(); waiting = -1; refreshPadButtons() }
+        })
+        label("Teclado físico: use a tela de teclas do próprio jogo (Configuração).")
+        info = label("")
+        refreshPadButtons()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 1 && resultCode == RESULT_OK) {
+            val err = data?.data?.let { GameFolder.onPicked(this, it) }
+            recreate()
+            if (err != null) android.widget.Toast.makeText(this, err, android.widget.Toast.LENGTH_LONG).show()
+            else android.widget.Toast.makeText(this, "Pasta salva. Volte à tela inicial para jogar.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun listener(f: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { if (user) f(p) }
+        override fun onStartTrackingTouch(s: SeekBar) {}
+        override fun onStopTrackingTouch(s: SeekBar) {}
+    }
+
+    private fun refreshPadButtons() {
+        for (a in 0 until Act.COUNT) {
+            val b = padButtons[a] ?: continue
+            b.text = Act.NAMES[a] + ": " + if (waiting == a) "aperte um botão..." else KeyEvent.keyCodeToString(InputPrefs.padMap[a]).removePrefix("KEYCODE_")
+        }
+        info.text = "Dispositivos: " + GamepadInput.describe() + "\nTeclas lidas do mugen.cfg: " + KeyMap.description
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (waiting >= 0 && e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && GamepadInput.isPad(e.source) &&
+            e.keyCode != KeyEvent.KEYCODE_BACK) {
+            InputPrefs.padMap[waiting] = e.keyCode
+            InputPrefs.save()
+            waiting = -1
+            refreshPadButtons()
+            return true
+        }
+        return super.dispatchKeyEvent(e)
+    }
+
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean = super.onGenericMotionEvent(e)
+}

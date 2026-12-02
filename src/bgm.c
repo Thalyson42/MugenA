@@ -359,6 +359,11 @@ const BgmSubsystem *Bgm_FindSubsystem(const char *path)
     return NULL;
 }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+/* android/app/src/main/cpp/mugen_vorbis.c (P4d, D-035); weak: null when the build has no libvorbis */
+extern const BgmSubsystem *Mugen_VorbisSubsystem(void) __attribute__((weak));
+#endif
+
 /*
  * 0x00470310: registers and initialises the [Music] plugins and starts the
  * BGM thread. Returns 1 when there are no plugins or BGM is already up.
@@ -402,6 +407,13 @@ int Bgm_Init(DynArray *plugins, int resample_method, int resample_quality, doubl
             sub = &g_bgmMpg123Subsystem;
         } else if (_stricmp(e->name, "sdlmix") == 0) {
             sub = &g_bgmSdlmixSubsystem;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        } else if (Mugen_VorbisSubsystem != NULL &&
+                   (strcasestr(e->name, "vorbis") != NULL || strcasestr(e->name, "ogg") != NULL ||
+                    (e->file != NULL && strcasestr(e->file, "vorbis") != NULL))) {
+            /* P4d (D-035): vorbisplug.dll cannot be loaded on Android; the built-in libvorbis plugin answers to it */
+            sub = Mugen_VorbisSubsystem();
+#endif
         } else {
             HMODULE dll;
             BgmGetSubsystemFn get;
@@ -568,7 +580,7 @@ int Bgm_ReadInfoKeys(BgmInfo *info, const char *key, Ini *ini, const char *volum
         info->loop_start = -1;
     }
     v = Ini_GetValue(ini, end_key);
-    if (v == NULL || sscanf(v, "%ld", (long *)&info->loop_end) != 1) {
+    if (v == NULL || sscanf(v, "%d", &info->loop_end) != 1) {
         info->loop_end = -1;
     }
     if (info->loop_end <= info->loop_start) {
