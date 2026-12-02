@@ -97,7 +97,7 @@ clip rect, present, captura/readback, fade/barras); adaptar `glrender.c`, `prim.
 pilha de matrizes (uniforms), `glPushAttrib`, textura 1D → 2D Nx1; FBO core; portar os 9 programas (`GL_PROGRAM_COUNT`) para GLSL ES;
 `glBlendEquation`; recriação de recursos após perda de contexto; formato de textura (`GlTex_Upload*`, `Gl_Premultiply`).
 **Levar:** `src/glrender.c`, `src/glrender.h`, `src/gldetect.c`, `src/render/*`, `src/prim.c`, `src/shaders/*`, `cmake/EmbedShader.cmake`, trecho de shaders inline de `src/globals.c`.
-**Pronto quando:** paridade visual com o GL desktop nos cenários de teste (capturas de tela comparadas); sem erros GL em `glGetError` no log.
+**Pronto quando:** paridade visual com o GL desktop nos cenários de teste (capturas de tela comparadas); sem erros GL em `glGetError` no log. Inclui stages com sprites de fundo de 24/32 bits (hoje não desenhados no renderer software, D-049).
 
 ## P8 — Backend Vulkan  **(Marco M3)**
 **Tarefas:** instância/dispositivo/fila, swapchain (recriar em resize/resume), render pass/dynamic rendering, pipelines por variante
