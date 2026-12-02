@@ -11,8 +11,11 @@
  */
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
+#include <sys/syscall.h>
 #include <android/log.h>
 #include "mugen.h"
 #include "platform/perf_hooks.h"
@@ -223,6 +226,81 @@ static void perf_emit(const char *fmt, ...)
     }
 }
 
+/*
+ * P5 (D-047, REMOVER-NO-RELEASE): which CPU core the engine thread runs on and at what clock. Sampled every 4th presented frame
+ * (getcpu syscall + sysfs scaling_cur_freq), summed per window; printed as the perf6: line together with each core's maximum clock,
+ * to see whether the engine thread sits on a little core (it would explain the slow NEON/blend loops) and whether the clock is low.
+ */
+#define PERF_MAXCPU 16
+static int g_cpuHits[PERF_MAXCPU];
+static long long g_cpuFreqSum[PERF_MAXCPU];
+static int g_cpuFreqN[PERF_MAXCPU];
+
+static long perf_read_long(const char *path)
+{
+    char buf[48];
+    FILE *f = fopen(path, "r");
+    long v = -1;
+
+    if (f != NULL) {
+        if (fgets(buf, sizeof buf, f) != NULL) {
+            v = atol(buf);
+        }
+        fclose(f);
+    }
+    return v;
+}
+
+static void perf_sample_cpu(void)
+{
+    unsigned int cpu = 0;
+    char path[96];
+    long khz;
+
+    if (syscall(SYS_getcpu, &cpu, NULL, NULL) != 0 || cpu >= PERF_MAXCPU) {
+        return;
+    }
+    g_cpuHits[cpu]++;
+    snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%u/cpufreq/scaling_cur_freq", cpu);
+    khz = perf_read_long(path);
+    if (khz > 0) {
+        g_cpuFreqSum[cpu] += khz;
+        g_cpuFreqN[cpu]++;
+    }
+}
+
+static void perf_emit_cpu(int first)
+{
+    char line[512];
+    int len = 0, c;
+
+    len += snprintf(line + len, sizeof line - len, "perf6: engine thread core (samples; avg clock MHz):");
+    for (c = 0; c < PERF_MAXCPU; c++) {
+        if (g_cpuHits[c] > 0) {
+            len += snprintf(line + len, sizeof line - len, " cpu%d n=%d %ldMHz;", c, g_cpuHits[c],
+                            g_cpuFreqN[c] > 0 ? (long)(g_cpuFreqSum[c] / g_cpuFreqN[c] / 1000) : -1L);
+        }
+    }
+    if (first) {   /* once: every core's maximum clock, to tell big from little */
+        len += snprintf(line + len, sizeof line - len, " | max MHz:");
+        for (c = 0; c < 10; c++) {
+            char path[96];
+            long khz;
+
+            snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
+            khz = perf_read_long(path);
+            if (khz > 0) {
+                len += snprintf(line + len, sizeof line - len, " cpu%d=%ld", c, khz / 1000);
+            }
+        }
+    }
+    snprintf(line + len, sizeof line - len, "\n");
+    perf_emit("%s", line);
+    memset(g_cpuHits, 0, sizeof g_cpuHits);
+    memset(g_cpuFreqSum, 0, sizeof g_cpuFreqSum);
+    memset(g_cpuFreqN, 0, sizeof g_cpuFreqN);
+}
+
 /* Once per presented frame (Gfx_AndroidDebugFrame). */
 void Mugen_PerfFrame(void)
 {
@@ -234,6 +312,9 @@ void Mugen_PerfFrame(void)
     if (!started) {
         started = 1;
         perf_emit("perf: meter started (first presented frame)\n");
+    }
+    if ((n & 3) == 0) {
+        perf_sample_cpu();
     }
     if (n == 0) {
         wall0 = now_ns(CLOCK_MONOTONIC);
@@ -307,6 +388,12 @@ void Mugen_PerfFrame(void)
                 }
                 memset(Mugen_ScaleStat, 0, sizeof Mugen_ScaleStat);
             }
+        }
+        {
+            static int firstCpuLine = 1;
+
+            perf_emit_cpu(firstCpuLine);
+            firstCpuLine = 0;
         }
         n = 0;
     }

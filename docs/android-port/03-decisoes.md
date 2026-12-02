@@ -348,3 +348,9 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Decisão:** em aarch64, ADD, HALF_SAT e SCALE_SAT usam NEON com aritmética em 16 bits (8 pixels por vetor): `vqaddq_u16`+`vminq_u16` para a soma saturada por componente, `floor(comp × alpha / 256)` para o destino escalado, `vbslq_u16` para a máscara; a primeira chamada compara com o laço genérico (3 operações × 8 alphas, pixels pseudo-aleatórios) e desativa o NEON se algo diferir. Resultado idêntico ao original (300 000 chamadas no host com NEON emulado, 0 diferenças; mutação detectada pela autoverificação; aarch64 compila com clang). Outros alvos e o Windows seguem o laço genérico.
 **Alternativas descartadas por ora:** NEON para a montagem da linha (palette `vqtbx`; o reaproveitamento 2,1× limita o ganho); reduzir camadas do efeito (muda o jogo).
 **Não verificado:** compilação no NDK do CI e ganho no aparelho.
+
+## D-047 · Sonda do núcleo e do clock da thread do engine antes de mexer em afinidade/prioridade (P5) — DECIDIDA (2026-12-02)
+**Contexto:** com o D-046 o Dio (aditivo pesado) foi de mediana 46,7 para 54,7 fps; faltam ~1–1,5 ms por tick e os ganhos medidos ficam abaixo dos esperados. O A065M tem núcleos grandes (A75) e pequenos (A55); não sabemos onde a thread do engine roda nem a que clock.
+**Decisão:** medir (linha `perf6:`: amostras por núcleo, clock médio, clock máximo de cada núcleo; `REMOVER-NO-RELEASE` item 8) antes de decidir qualquer afinidade/prioridade de thread (que seria específica do aparelho e do SoC e precisaria de decisão própria).
+**Alternativas descartadas por ora:** fixar afinidade nos núcleos grandes sem medir (risco de térmica/escalonador e de piorar outros aparelhos); mais NEON para a montagem da linha (ganho estimado ~0,6 ms).
+**Não verificado:** compilação no NDK do CI e valores no aparelho.
