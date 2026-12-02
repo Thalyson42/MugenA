@@ -342,3 +342,9 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Decisão:** medir (`perf5`: reaproveitamento de linha, largura média e % de pixels visíveis em `Soft_Scale` e `Blend_Scale`) e, de baixo risco, saltar em `Blend_Row` os blocos de 32 pixels sem nenhum pixel visível. Resultado idêntico ao original (harness de host, 300 000 casos, mutação detectada). Windows inalterado.
 **Alternativas descartadas por ora:** NEON manual para a paleta (`vqtbx`) antes de saber se a montagem da linha é o custo; reduzir camadas/qualidade de efeitos (muda o jogo).
 **Não verificado:** compilação no NDK do CI e ganho no aparelho.
+
+## D-046 · `Blend_Row` em NEON 16 bits para os blends saturantes, com autoverificação (P5) — DECIDIDA (2026-12-02)
+**Contexto:** a cena de aditivo pesado (final do cenário do Dio: `add` ~7 Mpix por tick, 85 de 96 janelas a mediana 46,7 fps) tem o `add` a ~1,0 ns/pixel, ~890 px de largura média, ~70 % de pixels visíveis e reaproveitamento de linha ~2,1×; o D-041, D-042 e D-045 não mudaram esse custo.
+**Decisão:** em aarch64, ADD, HALF_SAT e SCALE_SAT usam NEON com aritmética em 16 bits (8 pixels por vetor): `vqaddq_u16`+`vminq_u16` para a soma saturada por componente, `floor(comp × alpha / 256)` para o destino escalado, `vbslq_u16` para a máscara; a primeira chamada compara com o laço genérico (3 operações × 8 alphas, pixels pseudo-aleatórios) e desativa o NEON se algo diferir. Resultado idêntico ao original (300 000 chamadas no host com NEON emulado, 0 diferenças; mutação detectada pela autoverificação; aarch64 compila com clang). Outros alvos e o Windows seguem o laço genérico.
+**Alternativas descartadas por ora:** NEON para a montagem da linha (palette `vqtbx`; o reaproveitamento 2,1× limita o ganho); reduzir camadas do efeito (muda o jogo).
+**Não verificado:** compilação no NDK do CI e ganho no aparelho.

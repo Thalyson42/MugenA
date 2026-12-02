@@ -190,8 +190,8 @@ static inline __attribute__((always_inline)) unsigned int Blend_Val(unsigned int
 }
 
 /* d[i] = blended colour where mask[i] is set (colour index != 0), unchanged elsewhere. */
-static void Blend_Row(unsigned short *__restrict d, const unsigned short *__restrict line, const unsigned short *__restrict mask,
-                      int n, int op, int alpha_dst)
+static void Blend_RowGeneric(unsigned short *__restrict d, const unsigned short *__restrict line, const unsigned short *__restrict mask,
+                             int n, int op, int alpha_dst)
 {
     int i, base;
 
@@ -228,6 +228,117 @@ static void Blend_Row(unsigned short *__restrict d, const unsigned short *__rest
         BLEND_ROW(BLEND_OP_SCALE_SAT)
     }
 #undef BLEND_ROW
+}
+
+/*
+ * MUGEN-UNLEASHED PATCH (D-046, P5): the saturating blends (ADD, HALF_SAT, SCALE_SAT) with NEON arithmetic on 8 RGB565 pixels per vector
+ * in 16-bit lanes (the compiler's vectorization of Blend_Val needs 32-bit lanes, 4 pixels per vector). Same arithmetic as Blend_Put:
+ * a component sum is clamped to the component's field maximum, the scaled target component is floor(component * alpha / 256).
+ * The first call verifies the NEON loops against Blend_RowGeneric on pseudo-random data (all three operations, several alphas) and falls
+ * back to the generic loops if anything differs. aarch64 only; the host build uses the generic loops.
+ */
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+
+static inline uint16x8_t BlendNeonAddSat(uint16x8_t dv, uint16x8_t c)
+{
+    const uint16x8_t mr = vdupq_n_u16(0xF800);
+    const uint16x8_t mg = vdupq_n_u16(0x07E0);
+    const uint16x8_t mb = vdupq_n_u16(0x001F);
+    const uint16x8_t r = vminq_u16(vqaddq_u16(vandq_u16(dv, mr), vandq_u16(c, mr)), mr);   /* the red sum can pass 16 bits: saturating add */
+    const uint16x8_t g = vminq_u16(vaddq_u16(vandq_u16(dv, mg), vandq_u16(c, mg)), mg);
+    const uint16x8_t b = vminq_u16(vaddq_u16(vandq_u16(dv, mb), vandq_u16(c, mb)), mb);
+
+    return vorrq_u16(vorrq_u16(r, g), b);
+}
+
+static void BlendRowNeon(unsigned short *__restrict d, const unsigned short *__restrict line, const unsigned short *__restrict mask,
+                         int n, int op, int alpha_dst)
+{
+    const uint16x8_t av = vdupq_n_u16((unsigned short)alpha_dst);
+    const uint16x8_t m63 = vdupq_n_u16(63);
+    const uint16x8_t m31 = vdupq_n_u16(31);
+    const uint16x8_t mhalf = vdupq_n_u16(0x7BEF);
+    int i;
+
+    for (i = 0; i + 8 <= n; i += 8) {
+        const uint16x8_t mv = vld1q_u16(mask + i);
+        uint16x8_t dv, cv, r;
+
+        if (vmaxvq_u16(mv) == 0) {
+            continue;   /* nothing visible in these 8 pixels */
+        }
+        dv = vld1q_u16(d + i);
+        cv = vld1q_u16(line + i);
+        if (op == BLEND_OP_ADD) {
+            r = BlendNeonAddSat(dv, cv);
+        } else if (op == BLEND_OP_HALF_SAT) {
+            r = BlendNeonAddSat(vandq_u16(vshrq_n_u16(dv, 1), mhalf), cv);
+        } else {   /* BLEND_OP_SCALE_SAT */
+            const uint16x8_t rs = vshlq_n_u16(vshrq_n_u16(vmulq_u16(vshrq_n_u16(dv, 11), av), 8), 11);
+            const uint16x8_t gs = vshlq_n_u16(vshrq_n_u16(vmulq_u16(vandq_u16(vshrq_n_u16(dv, 5), m63), av), 8), 5);
+            const uint16x8_t bs = vshrq_n_u16(vmulq_u16(vandq_u16(dv, m31), av), 8);
+
+            r = BlendNeonAddSat(vorrq_u16(vorrq_u16(rs, gs), bs), cv);
+        }
+        vst1q_u16(d + i, vbslq_u16(mv, r, dv));
+    }
+    if (i < n) {
+        Blend_RowGeneric(d + i, line + i, mask + i, n - i, op, alpha_dst);
+    }
+}
+
+static int BlendNeonCheck(void)
+{
+    static const int ops[3] = { BLEND_OP_ADD, BLEND_OP_HALF_SAT, BLEND_OP_SCALE_SAT };
+    static const int alphas[8] = { 1, 37, 64, 128, 200, 255, 256, 100 };
+    unsigned short dline[4096 + 5], dref[4096 + 5], line[4096 + 5], mask[4096 + 5];
+    unsigned int x = 0x2545F491u;
+    int k, a, i, n;
+
+    for (k = 0; k < 3; k++) {
+        for (a = 0; a < 8; a++) {
+            for (i = 0; i < 4096 + 5; i++) {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                dline[i] = (unsigned short)x;
+                dref[i] = dline[i];
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                line[i] = (unsigned short)x;
+                mask[i] = (unsigned short)((x >> 20) % 10 < 7 ? 0xFFFF : 0);
+            }
+            n = 4096 + (a & 3);   /* also exercises the scalar tail */
+            BlendRowNeon(dline, line, mask, n, ops[k], alphas[a]);
+            Blend_RowGeneric(dref, line, mask, n, ops[k], alphas[a]);
+            for (i = 0; i < n; i++) {
+                if (dline[i] != dref[i]) {
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
+#endif
+
+static void Blend_Row(unsigned short *__restrict d, const unsigned short *__restrict line, const unsigned short *__restrict mask,
+                      int n, int op, int alpha_dst)
+{
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    static int neonState = -1;   /* -1 not checked, 0 off (mismatch), 1 verified */
+
+    if (neonState < 0) {
+        neonState = BlendNeonCheck();
+    }
+    if (neonState == 1 && (op == BLEND_OP_ADD || op == BLEND_OP_HALF_SAT || op == BLEND_OP_SCALE_SAT)) {
+        BlendRowNeon(d, line, mask, n, op, alpha_dst);
+        return;
+    }
+#endif
+    Blend_RowGeneric(d, line, mask, n, op, alpha_dst);
 }
 #endif
 
