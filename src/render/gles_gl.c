@@ -166,10 +166,42 @@ static void SetError(const char *what, const char *detail)
     snprintf(s_error, sizeof(s_error), "%s%s%s", what, detail != NULL ? ": " : "", detail != NULL ? detail : "");
 }
 
+/*
+ * sdl12-compat answers SDL_GL_GetProcAddress("glBindFramebuffer") and ("glReadPixels") with its own shims for its logical
+ * scaling, which call function pointers it never loaded here (a call to address 0: the crash of the first RenderMode = GLES
+ * run). The GL entry points are taken from the system library instead, then from EGL.
+ */
+typedef void *(*EglGetProcFn)(const char *);
+
+static void *s_glLib;
+static EglGetProcFn s_eglGetProc;
+
+static void *GetProc(const char *name)
+{
+    void *p = NULL;
+
+    if (s_glLib != NULL) {
+        p = dlsym(s_glLib, name);
+    }
+    if (p == NULL && s_eglGetProc != NULL) {
+        p = s_eglGetProc(name);
+    }
+    if (p == NULL) {
+        p = SDL_GL_GetProcAddress(name);
+    }
+    return p;
+}
+
 static int LoadFunctions(void)
 {
+    void *egl = dlopen("libEGL.so", RTLD_NOW);
+
+    s_glLib = dlopen("libGLESv3.so", RTLD_NOW);
+    if (egl != NULL) {
+        s_eglGetProc = (EglGetProcFn)dlsym(egl, "eglGetProcAddress");
+    }
 #define GLES_LOAD(type, name) \
-    p_##name = (type)SDL_GL_GetProcAddress(#name); \
+    p_##name = (type)GetProc(#name); \
     if (p_##name == NULL) { \
         SetError("missing GL entry point", #name); \
         return 0; \
