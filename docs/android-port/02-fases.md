@@ -85,7 +85,7 @@ otimizar o caminho de software para o SM-A065M (NEON, resolução interna, escal
 **Levar:** `src/video.c`, `src/gfx.c`, `src/gfx.h`, `src/frame.c`, `src/softrender.c`, `src/softblend.c`, `src/sprite.c`, `src/spritecodec.c`, `src/palette.c`, `src/prim.c`, `src/globals.c` (tabelas de renderer), `src/game.h`.
 **Pronto quando:** título → select → luta VS jogáveis (mesmo sem toque, com teclado/gamepad); `mugen.log` equivalente ao do Windows nos cenários do README.
 
-## P6 — Abstração de renderer
+## P6 — Abstração de renderer — **CONCLUÍDA (2026-12-03, D-050; `render-api.md`)**
 **Objetivo:** interface única (`src/render/renderer.h`) sobre as tabelas de `Gfx_SelectRenderer`, escondendo GL.
 **Tarefas:** definir API mínima (criar/destruir textura e alvo, upload 2D/1D→2D, desenhar sprite com `DrawParams`+PalFX+blend,
 clip rect, present, captura/readback, fade/barras); adaptar `glrender.c`, `prim.c`, `gfx.c`, `palette.c`; manter backend GL desktop funcionando no Windows.
