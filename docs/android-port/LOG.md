@@ -2,6 +2,13 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-03 · P7 · M7.2+M7.3 renderer GLES na GPU, `RenderMode = GLES` (D-053) (conversa P6 #1 no P7)
+Estado: **código escrito; sintaxe conferida no host (clang, config Android, headers Khronos); CI Android, Windows e aparelho NÃO conferidos.** Branch `android/p7-gles`. Sprites (índice 8 bits + paleta, RGBA, fontes), alvos em textura/FBO, retângulos/linhas/pixels e apresentação em letterbox, tudo na GPU.
+**Como ligar:** `RenderMode = GLES` no `mugen.cfg` (o padrão continua `System`; `OpenGL` do cfg padrão segue forçado para System). Se der erro, o log tem `gles: ... failed (motivo)`; voltar para `RenderMode = System`.
+**O que olhar:** (1) abre e mostra o menu/luta? (2) cores/paletas e transparência dos sprites, (3) fonte, barras de vida, fades, (4) sombras/aditivos/PalFX, (5) `perf` (a luta deve ficar bem abaixo de 12 ms de CPU no motor). Mande o logcat e uma foto/print se algo ficar errado.
+Arquivos: src/render/{gles_gl.h,gles_gl.c,renderer_gles2d.c} (novos), renderer.{h,c}, config.c, system.c, CMakeLists.txt, docs
+Commit P7 M7.2+3: o commit de título `feat(p7): GLES GPU renderer, RenderMode = GLES (M7.2+M7.3)`; é o APK a instalar.
+
 ### 2026-12-03 · P7 · M7.1 apresentação em GLES (D-052 emendada) (conversa P6 #1 no P7)
 Estado: **M7.1 concluído e verificado:** CI Android e Windows verdes (informado pelo dono); no A065M o log mostra `GL_VERSION 'OpenGL ES 3.2'`, `Mali-G52 MC2`, GLSL ES 3.20, janela 1600x720 via EGL; sem erro GLES, crash nem watchdog; ~61 fps (48–58 nos picos de efeitos aditivos). Apresentação (update + present-other) 4–5,5 ms contra 5–6,5 ms no P6: ganho pequeno, o upload da textura RGB565 domina (~2,4–3,9 ms). Branch `android/p7-gles`. O software desenha o buffer RGB565; um shader GLES o mostra centralizado com barras pretas (letterbox que o sdl12-compat não faz em GLES). Some a conversão 16→32 bpp do SDL_UpdateRect (D-031).
 **Como ligar:** no `mugen.cfg` da pasta do jogo, `RenderMode = OpenGLScreen` (o padrão continua `System`). Falha de init → o jogo sai com erro; volte para `RenderMode = System`.

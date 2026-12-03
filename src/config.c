@@ -249,6 +249,12 @@ int Config_Load(void)
             g_game->render_mode = RENDER_SYSTEM;
         } else if (_stricmp(value, "opengl") == 0) {
             g_game->render_mode = RENDER_OPENGL;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        } else if (_stricmp(value, "gles") == 0) {
+            /* D-052: the GPU renderer of the Android port: the OpenGL renderer slot with GLES behind it */
+            g_game->render_mode = RENDER_OPENGL;
+            g_glesFull = 1;
+#endif
         } else if (_stricmp(value, "openglscreen") == 0) {
             g_game->render_mode = RENDER_OPENGL_SCREEN;
         } else if (_stricmp(value, "directx") == 0) {
@@ -283,7 +289,8 @@ int Config_Load(void)
     /* D-013: only the software renderer exists on Android for now. Decided here, before the rules below, because
      * they derive the colour depth from it: the System renderer draws sprites to 16-bit targets only (Sprite_DrawSoft),
      * OpenGL asks for 32, and the default mugen.cfg says OpenGL. */
-    if (g->render_mode != RENDER_SYSTEM && g->render_mode != RENDER_OPENGL_SCREEN) {
+    if (g->render_mode != RENDER_SYSTEM && g->render_mode != RENDER_OPENGL_SCREEN &&
+        !(g->render_mode == RENDER_OPENGL && g_glesFull)) {
         Log_Printf("android: RenderMode %i unsupported, using System (D-013)...", g->render_mode);
         g->render_mode = RENDER_SYSTEM;
     }

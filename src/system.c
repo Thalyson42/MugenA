@@ -241,7 +241,7 @@ void System_Init(void)
     /* D-013: no desktop OpenGL on Android (SDL2 offers only GLES), so only the
      * software renderer is used until the GLES path exists. mugen.cfg of the
      * original asks for RenderMode = OpenGL by default. */
-    if (mode != RENDER_SYSTEM && mode != RENDER_OPENGL_SCREEN) {
+    if (mode != RENDER_SYSTEM && mode != RENDER_OPENGL_SCREEN && !(mode == RENDER_OPENGL && g_glesFull)) {
         Log_Printf("android: RenderMode %i unsupported, using System (D-013)...", mode);
         g->render_mode = RENDER_SYSTEM;
         mode = RENDER_SYSTEM;

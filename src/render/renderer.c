@@ -64,7 +64,11 @@ const Renderer *Renderer_ForMode(int mode)
         return &g_rendererGlScreen;
 #endif
     case RENDER_OPENGL:
+#if defined(MUGEN_PLATFORM_ANDROID)
+        return &g_rendererGles;     /* config.c lets only RenderMode = GLES reach this on Android */
+#else
         return &g_rendererGl;
+#endif
     default:
         return &g_rendererNone;
     }
