@@ -221,7 +221,7 @@ void Font_DrawLineTTF(const char *text, const DrawParams *dp, int len, Font *fon
     if (surface == NULL) {
         return;
     }
-    if (g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT) {
+    if (Renderer_Has(RENDERER_CAP_TEXTURES)) {
         SDL_Surface *rgba = Surface_ToRGBA32(surface);
 
         if (rgba != NULL) {
@@ -725,7 +725,7 @@ int Font_SplitGlyphs(Font *font, const FntMap *map)
     int bytes, h;
     int i;
 
-    if (g_renderMode != RENDER_MODE_GL && g_renderMode != RENDER_MODE_GL_ALT) {
+    if (!Renderer_Has(RENDERER_CAP_TEXTURES)) {
         Sprite *target = Font_SpriteAt(g_renderTarget->sprites, g_renderTargetSprite);
         SDL_Surface *surface = target != NULL && target->format == SPRITE_FORMAT_SURFACE ? target->pixels : NULL;
 

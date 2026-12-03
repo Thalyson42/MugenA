@@ -84,6 +84,9 @@ set(MUGEN_SOURCES
   src/playerstate.c
   src/pngio.c
   src/prim.c
+  src/render/renderer.c
+  src/render/renderer_gl.c
+  src/render/renderer_soft.c
   src/result.c
   src/round.c
   src/sctrl.c

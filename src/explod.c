@@ -550,11 +550,7 @@ void SysDraw_Update(SysDrawItem *e)
         Anim_Draw(e->anim, &dp, 1.0f, 1.0f);
         break;
     case SYSDRAW_SPRITE:
-        if (g_renderMode == RENDER_MODE_GL) {
-            Sprite_DrawGL(e->draw_sprites, e->sprite, &dp);
-        } else {
-            Sprite_DrawSoft(e->draw_sprites, e->sprite, &dp);
-        }
+        Sprite_Draw(e->draw_sprites, e->sprite, &dp);
         break;
     case SYSDRAW_TEXT: {
         const char *text = e->text_ptr != NULL ? e->text_ptr : e->text;

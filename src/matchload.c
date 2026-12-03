@@ -667,8 +667,8 @@ int Stage_Activate(Stage *st)
     g_glFar = 10000.0;
     g_glProjection = 1;
     g_glZScale = 1.0;
-    if (g_renderMode == 2) {
-        Gl_SetupView();
+    if (g_renderer->setup_view != NULL) {
+        g_renderer->setup_view();
     }
     g = g_game;
     y = Ftol(g_gameCoord[0] / g->stage.unit * st->zoffset);

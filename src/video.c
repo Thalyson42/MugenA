@@ -100,8 +100,8 @@ int Video_PreInit(void)
  */
 int Video_Deinit(void)
 {
-    if (g_renderMode == RENDER_OPENGL || g_renderMode == RENDER_OPENGL_SCREEN) {
-        Gl_Deinit();
+    if (g_renderer->deinit != NULL) {
+        g_renderer->deinit();
     }
     if (g_unusedSurface1 != NULL) {
         SDL_FreeSurface(g_unusedSurface1);
@@ -147,7 +147,7 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
     SDL_Surface *surface;
     int bytes;
 
-    if (g_renderMode != RENDER_OPENGL) {
+    if (!Renderer_Has(RENDERER_CAP_SCALED_PRESENT)) {
         width = game_width;
         height = game_height;
     }
@@ -162,7 +162,7 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
     g_screenSurface = NULL;
     g_unused504230 = 0;
     g_unused504234 = 0;
-    if (g_renderMode == RENDER_OPENGL || g_renderMode == RENDER_OPENGL_SCREEN) {
+    if (Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
         sdl_flags = SDL_OPENGL;
         SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
@@ -195,7 +195,7 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
     }
     surface = SDL_SetVideoMode(width, height, depth, sdl_flags);
     g_videoSurface = surface;
-    if (surface == NULL && g_renderMode != RENDER_OPENGL && g_renderMode != RENDER_OPENGL_SCREEN) {
+    if (surface == NULL && !Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
         sdl_flags &= ~(SDL_HWSURFACE | VIDEO_SDL_HWACCEL);
         surface = SDL_SetVideoMode(width, height, depth, sdl_flags);
         g_videoSurface = surface;
@@ -221,14 +221,8 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
     g_screenSurface = surface;
     g_unused50424C = 0;
     SDL_ShowCursor((sdl_flags & SDL_FULLSCREEN) ? SDL_DISABLE : SDL_ENABLE);
-    if (g_renderMode == RENDER_OPENGL_SCREEN) {
-        if (!Gl_Init(0)) {
-            return 0;
-        }
-    } else if (g_renderMode == RENDER_OPENGL) {
-        if (!Gl_Init(1)) {
-            return 0;
-        }
+    if (g_renderer->init != NULL && !g_renderer->init()) {
+        return 0;
     }
     Gfx_SetRenderTarget(NULL, 0);
     return 1;
@@ -242,32 +236,42 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
 void Video_OnResize(int width, int height)
 {
     MatchLog_Printf(9, "Video resize event %ix%i\n", width, height);
-    switch (g_renderMode) {
-    case RENDER_SYSTEM: {
-        SDL_Surface *surface = SDL_SetVideoMode(width, height, g_videoDepth, g_videoSdlFlags);
-        g_videoGameWidth = width;
-        g_videoSurface = surface;
-        g_screenSurface = surface;
-        g_videoGameHeight = height;
-        g_videoGamePixels = width * height;
-        break;
+    if (g_renderer->resize != NULL) {
+        g_renderer->resize(width, height);
     }
-    case RENDER_OPENGL_SCREEN:
-        g_videoSurface = SDL_SetVideoMode(width, height, g_videoDepth, g_videoSdlFlags);
-        glViewport(0, 0, width, height);
-        glMatrixMode(GL_PROJECTION);
-        gluOrtho2D(0.0, (double)width, (double)height, 0.0);
-        glClearColor(1.0f, 0.0f, 0.0f, 0.0f);
-        glClearDepth(1.0);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        g_glScreenResized = 1;
-        g_screenSurface = g_videoSurface;
-        break;
-    case RENDER_OPENGL:
-        g_videoWidth = width;
-        g_videoHeight = height;
-        break;
-    }
+}
+
+/* Video_OnResize of the System renderer: the new size is the game size. */
+void Video_ResizeSystem(int width, int height)
+{
+    SDL_Surface *surface = SDL_SetVideoMode(width, height, g_videoDepth, g_videoSdlFlags);
+
+    g_videoGameWidth = width;
+    g_videoSurface = surface;
+    g_screenSurface = surface;
+    g_videoGameHeight = height;
+    g_videoGamePixels = width * height;
+}
+
+/* Video_OnResize of OpenGLScreen: resets the projection and clears the window to red (sic). */
+void Video_ResizeGlScreen(int width, int height)
+{
+    g_videoSurface = SDL_SetVideoMode(width, height, g_videoDepth, g_videoSdlFlags);
+    glViewport(0, 0, width, height);
+    glMatrixMode(GL_PROJECTION);
+    gluOrtho2D(0.0, (double)width, (double)height, 0.0);
+    glClearColor(1.0f, 0.0f, 0.0f, 0.0f);
+    glClearDepth(1.0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    g_glScreenResized = 1;
+    g_screenSurface = g_videoSurface;
+}
+
+/* Video_OnResize of the OpenGL renderer: only the window size is recorded. */
+void Video_ResizeGl(int width, int height)
+{
+    g_videoWidth = width;
+    g_videoHeight = height;
 }
 
 /*
@@ -278,7 +282,6 @@ void Video_OnResize(int width, int height)
 void Video_HandleFullscreenKey(int *key)
 {
     GameVars *g;
-    int mode;
 
     if (!g_keyState[SDLK_LALT] && !g_keyState[SDLK_RALT]) {
         return;
@@ -289,16 +292,15 @@ void Video_HandleFullscreenKey(int *key)
     g = g_game;
     g->fullscreen = g->fullscreen == 0;
     Log_Printf("Fullscreen toggle %i\n", g->fullscreen);
-    if (g_renderMode != RENDER_OPENGL || (g_videoFlags & VIDEO_FULLSCREEN)) {
+    if (!Renderer_Has(RENDERER_CAP_SCALED_PRESENT) || (g_videoFlags & VIDEO_FULLSCREEN)) {
         return;
     }
     if (!Video_SetFullscreen(g_game->fullscreen)) {
         return;
     }
-    mode = g_renderMode;
     g = g_game;
     *key = 0;
-    if (mode == RENDER_OPENGL || mode == RENDER_OPENGL_SCREEN) {
+    if (Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
         g_glScreenResized = 1;
         if (g_bgmInitialized) {
             g_bgmBackgroundMode = (g_videoFlags & VIDEO_FULLSCREEN) ? 0 : g->bgm_background_mode;
@@ -401,7 +403,7 @@ unsigned int Video_MapRGB(int r, int g, int b)
     const Sprite *spr;
     SDL_Surface *surface;
 
-    if (g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT) {
+    if (Renderer_Has(RENDERER_CAP_NATIVE_COLORS)) {
         return ((unsigned int)b << 8 | (unsigned int)g) << 8 | (unsigned int)r;
     }
     spr = Video_SpriteAt(g_renderTarget, g_renderTargetSprite);
@@ -736,7 +738,7 @@ void Video_SetVRetrace(int vretrace)
     if (g_vretrace == vretrace) {
         return;
     }
-    if (g_renderMode == RENDER_OPENGL || g_renderMode == RENDER_OPENGL_SCREEN) {
+    if (Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
         SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, vretrace != 0);
     }
     g_vretrace = vretrace;

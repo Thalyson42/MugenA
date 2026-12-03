@@ -2,6 +2,20 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-03 · P6 · fechamento: Windows verde e desempenho igual ao P5 (conversa P6 #1)
+Estado: **P6 concluído.** Branch `android/p6-renderer`; o código está no commit **d00759c** (este bloco só acrescenta docs). Sem decisão nova (D-050).
+**Verificação:** workflow `Build` (Windows) **verde** (informado pelo dono); APK do commit rodou no A065M: `perf` de ~14 janelas de luta a **60,8–61,5 fps**, CPU do motor ~12 ms/quadro, sprites ~5 ms/tick, apresentação 5–6,5 ms, iguais ao P5; `logcat` sem crash nem underrun (um aviso `mpg123 dequantization failed`, quadro de MP3 corrompido; o `mugen-wd` de 14 s coincide com o app em segundo plano). **Não verificado:** execução do GL no Windows (só compila no CI); a lista do que conferir está no fim de `render-api.md`.
+**Próximo:** PR `android/p6-renderer` → `android/main` (merge commit); depois P7 (GLES), que preenche `g_rendererGles` (ver `render-api.md`).
+Arquivos alterados: docs/android-port/{LOG.md,README.md,02-fases.md}
+
+### 2026-12-03 · P6 · interface do renderer (`src/render/renderer.h`), marco 1: tabelas por backend e remoção dos testes de modo (D-050) (conversa P6 #1)
+Estado: **código escrito e compilado no host (clang, config Android, sem erros); CI Android e Windows ainda NÃO conferidos** (o `gh` deste ambiente não tem token válido: rodar `gh workflow run Build --ref android/p6-renderer` e olhar o `android.yml`). Branch `android/p6-renderer`, criada de `android/main` @ acc728f (já contém o merge do P5/p3b-sdl, PR #5). Decisão: **D-050**.
+**O que mudou:** `Renderer` (operações + capacidades) em `src/render/`; `Gfx_SelectRenderer` lê a tabela; as 16 tabelas `g_gfx*Fns` saíram de `globals.c`/`symbols.h`; `gfx.c`, `sprite.c`, `palette.c`, `video.c`, `gldetect.c`, `anim.c`, `bg.c`, `explod.c`, `select.c`, `gameloop.c`, `font.c`, `matchload.c`, `playerstate.c` deixaram de comparar `g_renderMode`. `glrender.c` só trocou a cauda de `Gl_Present` por `Gfx_PresentEnd()`. Documento: `render-api.md` (operações, capacidades, o que o P7 preenche, **o que conferir no Windows**).
+**Desempenho do P5:** os laços de pixel não foram tocados; `Sprite_Draw` ganhou uma chamada indireta por sprite. Não medido no aparelho ainda.
+**Para você conferir (Windows GL, não testável aqui):** ver a lista no fim de `render-api.md` (Gfx_Present dividido, limpeza da janela, resize/fullscreen, upload de textura, cores nativas).
+Arquivos alterados: src/render/renderer.{h,c}, renderer_soft.c, renderer_gl.c (novos), CMakeLists.txt, src/{mugen.h,gfx.c,glrender.c,sprite.c,palette.c,video.c,gldetect.c,anim.c,bg.c,explod.c,select.c,gameloop.c,font.c,matchload.c,playerstate.c,globals.c,symbols.h}, docs
+Commit P6: o commit de título `refactor(p6): renderer interface (render/renderer.h) and per-backend tables (D-050)`; esse é o APK a instalar quando o CI Android ficar verde.
+
 
 
 ### 2026-12-02 · P5 · itens 9 a 12 em `06-melhorias-futuras.md` e avaliação do merge da `android/p3b-sdl` em `android/main` (conversa P5 #1)

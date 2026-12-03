@@ -36,35 +36,20 @@ extern int g_keyboardKeepRepeat; /* 0x00500178 */
 extern int g_keyboardNoReleases; /* 0x0050017c */
 extern GfxClearFn g_gfxClear; /* 0x00500b8c */
 extern const char * g_fontDefaultDirs[2]; /* 0x00500d94 */
-extern GfxClearFn g_gfxClearFns[GFX_RENDERER_COUNT]; /* 0x00500d9c */
-extern GfxFn g_gfxPutPixelFns[GFX_RENDERER_COUNT]; /* 0x00500dac */
+/* The per-renderer tables g_gfx*Fns[GFX_RENDERER_COUNT] (0x00500d9c..0x00500ed0) are now the Renderer tables of render/renderer_soft.c, renderer_gl.c and renderer.c (P6). */
 extern GfxFn g_gfxPutPixel; /* 0x00500dbc */
-extern GfxFn g_gfxAddPixelFns[GFX_RENDERER_COUNT]; /* 0x00500dc0 */
 extern GfxFn g_gfxAddPixel; /* 0x00500dd0 */
-extern GfxFn g_gfxInvertPixelFns[GFX_RENDERER_COUNT]; /* 0x00500dd4 */
 extern GfxFn g_gfxInvertPixel; /* 0x00500de4 */
-extern GfxFn g_gfxDrawLineFns[GFX_RENDERER_COUNT]; /* 0x00500de8 */
 extern GfxFn g_gfxDrawLine; /* 0x00500df8 */
-extern GfxFn g_gfxDrawLineAddFns[GFX_RENDERER_COUNT]; /* 0x00500dfc */
 extern GfxFn g_gfxDrawLineAdd; /* 0x00500e0c */
-extern GfxFn g_gfxDrawRectFns[GFX_RENDERER_COUNT]; /* 0x00500e10 */
 extern GfxFn g_gfxDrawRect; /* 0x00500e20 */
-extern GfxFn g_gfxDrawRectAddFns[GFX_RENDERER_COUNT]; /* 0x00500e24 */
 extern GfxFn g_gfxDrawRectAdd; /* 0x00500e34 */
-extern GfxFn g_gfxDrawRectBlendFns[GFX_RENDERER_COUNT]; /* 0x00500e38 */
 extern GfxFn g_gfxDrawRectBlend; /* 0x00500e48 */
-extern GfxFn g_gfxDrawRectSubFns[GFX_RENDERER_COUNT]; /* 0x00500e4c */
 extern GfxFn g_gfxDrawRectSub; /* 0x00500e5c */
-extern GfxRectFn g_gfxFillRectFns[GFX_RENDERER_COUNT]; /* 0x00500e60 */
 extern GfxRectFn g_gfxFillRect; /* 0x00500e70 */
-extern GfxFillRectFn g_gfxFillRectColorFns[GFX_RENDERER_COUNT]; /* 0x00500e74 */
 extern GfxFillRectFn g_gfxFillRectColor; /* 0x00500e84 */
-extern GfxBlendRectFn g_gfxBlendRectFns[GFX_RENDERER_COUNT]; /* 0x00500e88 */
 extern GfxBlendRectFn g_gfxBlendRect; /* 0x00500e98 */
-extern GfxFn g_gfxFillRectSubFns[GFX_RENDERER_COUNT]; /* 0x00500e9c */
 extern GfxFn g_gfxFillRectSub; /* 0x00500eac */
-extern GfxCaptureFn g_gfxCaptureFns[GFX_RENDERER_COUNT]; /* 0x00500eb0 */
-extern GfxPresentFn g_gfxPresentFns[GFX_RENDERER_COUNT]; /* 0x00500ec0 */
 extern LONG g_savedWindowStyle; /* 0x00500ed4 */
 extern double g_glNear; /* 0x00500ed8 */
 extern double g_glFar; /* 0x00500ee0 */

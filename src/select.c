@@ -1350,7 +1350,7 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
                 continue;
             }
             v = f->ticks * 255 / f->length;
-            if (g_renderMode == 2 || g_renderMode == 3) {
+            if (Renderer_Has(RENDERER_CAP_NATIVE_COLORS)) {
                 color = ((v << 8 | v) << 8) | v;
             } else {
                 KeyedArray *sprites = g_renderTarget->sprites;
@@ -1466,11 +1466,7 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
                 g_palFxCur = it->palfx;
                 g_palRemapCur = it->remap;
                 if (it->sprites != NULL) {
-                    if (g_renderMode == 2) {
-                        Sprite_DrawGL(it->sprites, it->sprite, &it->dp);
-                    } else {
-                        Sprite_DrawSoft(it->sprites, it->sprite, &it->dp);
-                    }
+                    Sprite_Draw(it->sprites, it->sprite, &it->dp);
                 }
                 g_palFxCur = fx;
                 g_palRemapCur = remap;
