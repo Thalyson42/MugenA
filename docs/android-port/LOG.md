@@ -2,6 +2,13 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-03 · P7 · plano do backend GLES (D-052) (conversa P6 #1 continuando no P7)
+Estado: **só docs; nenhum código GLES ainda.** Branch `android/p7-gles`, criada de `android/main` @ 0bf8aa3 (já contém o P6, PR #6). Decisão: **D-052** (fecha o D-007).
+**Plano:** M7.1 apresentação em GLES (o software desenha, a GPU mostra o buffer de tela), M7.2 texturas e `draw_sprite`, M7.3 primitivas, alvos FBO e `capture`, M7.4 sprites 24/32 bits, parallax, perda de contexto e paridade. O M7.1 já deve tirar ~3 ms por quadro da apresentação (conversão 16→32 bpp do sdl12-compat) e valida contexto, shader e textura antes do resto.
+**Limite deste ambiente:** não há NDK, aparelho nem headers GLES no host; o código GLES só é conferido pelo CI Android e pelos logs do dono.
+Arquivos alterados: docs/android-port/{03-decisoes.md,LOG.md,README.md,02-fases.md}
+Commit P7: o commit de título `docs(p7): GLES plan (D-052)`; só docs.
+
 ### 2026-12-03 · P6 · fechamento: Windows verde e desempenho igual ao P5 (conversa P6 #1)
 Estado: **P6 concluído.** Branch `android/p6-renderer`; o código está no commit **d00759c** (este bloco só acrescenta docs). Sem decisão nova (D-050).
 **Verificação:** workflow `Build` (Windows) **verde** (informado pelo dono); APK do commit rodou no A065M: `perf` de ~14 janelas de luta a **60,8–61,5 fps**, CPU do motor ~12 ms/quadro, sprites ~5 ms/tick, apresentação 5–6,5 ms, iguais ao P5; `logcat` sem crash nem underrun (um aviso `mpg123 dequantization failed`, quadro de MP3 corrompido; o `mugen-wd` de 14 s coincide com o app em segundo plano). **Não verificado:** execução do GL no Windows (só compila no CI); a lista do que conferir está no fim de `render-api.md`.
