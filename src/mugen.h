@@ -53,6 +53,7 @@
 #include "log.h"
 #include "gfx.h"
 #include "glrender.h"
+#include "render/renderer.h"
 #include "video.h"
 #include "events.h"
 #include "sound.h"

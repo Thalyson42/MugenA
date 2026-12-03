@@ -86,8 +86,9 @@ void Fade_DrawBars(const Fade *fade)
 /* ---- screen buffer and render targets ---- */
 
 /*
- * 0x0046B930: a sprite set holding one width x height sprite to render to:
- * an SDL surface in the video surface's format, or an OpenGL vbuf. Quirk:
+ * 0x0046B930: a sprite set holding one width x height sprite to render to
+ * (the renderer's target_create: an SDL surface in the video surface's
+ * format, or an OpenGL vbuf). Quirk:
  * the set leaks when a KeyedArray cannot be created.
  */
 SpriteSet *Screen_Create(int depth, int width, int height)
@@ -110,26 +111,9 @@ SpriteSet *Screen_Create(int depth, int width, int height)
         return NULL;
     }
     for (i = 0; i < 1; i++) {
-        if (g_renderMode == RENDER_OPENGL) {
-            void *vbuf = GlVbuf_Alloc(depth, width, height);
-            if (!Sprite_Init(SPRITE_INIT_OWN, &spr, SPRITE_FORMAT_TEXTURE, vbuf, 0x1C, width, height, depth, 0, 0)) {
-                SpriteSet_Free(set);
-                return NULL;
-            }
-        } else {
-            const SDL_PixelFormat *fmt = g_videoSurface->format;
-            SDL_Surface *surface = SDL_CreateRGBSurface(0, width, height, depth, fmt->Rmask, fmt->Gmask, fmt->Bmask,
-                                                        fmt->Amask);
-            if (surface == NULL) {
-                SpriteSet_Free(set);
-                return NULL;
-            }
-            SDL_SetClipRect(surface, NULL);
-            if (!Sprite_Init(SPRITE_INIT_OWN, &spr, SPRITE_FORMAT_SURFACE, surface, sizeof(SDL_Surface), width, height,
-                             depth, 0, 0)) {
-                SpriteSet_Free(set);
-                return NULL;
-            }
+        if (!g_renderer->target_create(&spr, depth, width, height)) {
+            SpriteSet_Free(set);
+            return NULL;
         }
         if (!SpriteSet_AddSprite(set, &spr, 0, i)) {
             SpriteSet_Free(set);
@@ -158,11 +142,8 @@ int Gfx_SetRenderTarget(SpriteSet *target, int index)
         g_targetPixels = 0;
         g_targetBytesPerPixel = g_videoBytesPerPixel;
         g_clipRowSkip = 0;
-        if (g_renderMode == RENDER_OPENGL && changed) {
-            g_glewBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
-            g_glBoundFramebuffer = 0;
-            glViewport(0, 0, g_videoWidth, g_videoHeight);
-            Gl_SetupView();
+        if (changed && g_renderer->bind_screen != NULL) {
+            g_renderer->bind_screen();
         }
         Gfx_SetClipRect(0, 0, g_targetWidth, g_targetHeight);
         return 1;
@@ -179,7 +160,7 @@ int Gfx_SetRenderTarget(SpriteSet *target, int index)
     g_targetBpp = spr->bpp;
     g_targetBytesPerPixel = (spr->bpp + 7) >> 3;
     g_clipRowSkip = 0;
-    if (spr->format == SPRITE_FORMAT_TEXTURE && (spr->pixels == NULL || !GlVbuf_Bind(spr->pixels))) {
+    if (spr->format == SPRITE_FORMAT_TEXTURE && (spr->pixels == NULL || !g_renderer->target_bind(spr->pixels))) {
         return 0;
     }
     Gfx_SetClipRect(0, 0, g_targetWidth, g_targetHeight);
@@ -204,8 +185,8 @@ SDL_Surface *SpriteSet_GetSurface(const SpriteSet *set, int sprite)
  */
 SDL_Surface *Gfx_GetScreenSurface(void)
 {
-    if (g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT) {
-        void *pixels = g_gfxCapture();
+    if (g_renderer->capture != NULL) {
+        void *pixels = g_renderer->capture();
         SDL_Surface *surface;
         if (pixels == NULL) {
             return NULL;
@@ -227,58 +208,6 @@ SDL_Surface *Gfx_GetScreenSurface(void)
         }
     }
     return NULL;
-}
-
-/* Smallest power of two >= n, computed as the original does (0 for n <= 1). */
-static int Gfx_NextPow2(int n)
-{
-    unsigned int x = (unsigned int)n - 1;
-
-    x |= x >> 1;
-    x |= x >> 2;
-    x |= x >> 4;
-    x |= x >> 8;
-    x |= x >> 16;
-    return x == 0 ? 0 : (int)(x + 1);
-}
-
-/* OpenGLScreen: uploads the RGB565 screen buffer to g_glScreenTex and draws it to the window. */
-static void Gfx_PresentGlScreen(const SDL_Surface *surface)
-{
-    unsigned int *rgba = malloc(surface->h * surface->w * 4);
-    int tex_w = Gfx_NextPow2(surface->w);
-    int tex_h = Gfx_NextPow2(surface->h);
-    const unsigned short *src;
-    unsigned int *dst;
-    int n;
-
-    if (g_glScreenTexReady && g_glScreenTex.w >= tex_w && g_glScreenTex.h >= tex_h && !g_glScreenResized) {
-        /* the texture is big enough */
-    } else {
-        if (g_glScreenTexReady) {
-            if (g_glScreenTexCur != NULL) {
-                g_glScreenTexCur->refs--;
-            }
-            GlTex_Delete(&g_glScreenTex);
-            g_glScreenTexReady = 0;
-            g_glScreenResized = 0;
-        }
-        GlTex_Init(&g_glScreenTex);
-        GlTex_Alloc(&g_glScreenTex, tex_w, tex_h);
-        g_glScreenTex.refs++;
-        g_glScreenTexCur = &g_glScreenTex;
-        g_glScreenTexReady = 1;
-    }
-    src = surface->pixels;
-    dst = rgba;
-    for (n = surface->h * surface->w; n != 0; n--) {
-        unsigned int px = *src++;
-        /* RGB565 -> R, G, B, 0xFF bytes */
-        *dst++ = (((px | 0xFFFFFFE0u) << 14 | (px & 0x7E0)) << 5) | ((px >> 8) & 0xF8);
-    }
-    GlScreen_Upload(surface->h, surface->w, rgba);
-    GlScreen_Draw(g_screenSurface->w, g_screenSurface->h);
-    free(rgba);
 }
 
 #if defined(MUGEN_PLATFORM_ANDROID)
@@ -362,14 +291,12 @@ static void Gfx_AndroidDebugFrame(SDL_Surface *surface, SDL_Surface *screen)
 #endif
 
 /*
- * 0x0046BCF0: g_gfxPresent of the System and OpenGLScreen renderers: shows
- * the screen buffer (sprite `sprite` of set) at (x, y), then flips the video
- * surface when double buffered. w and h are only used by the OpenGL
- * renderer's version.
+ * 0x0046BCF0 (first half): runs the pre-present hook, then returns the SDL surface of the screen buffer (sprite
+ * `sprite` of set) that a software present shows; NULL when that sprite is not an SDL surface (nothing to show).
  */
-void Gfx_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
+SDL_Surface *Gfx_PresentBegin(SpriteSet *set, int sprite)
 {
-    SDL_Surface *surface = NULL;
+    const Sprite *spr;
 
     if (g_gfxPrePresent != NULL) {
         SpriteSet *target = g_renderTarget;
@@ -377,42 +304,49 @@ void Gfx_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
         g_gfxPrePresent(set, sprite);
         Gfx_SetRenderTarget(target, target_sprite);
     }
-    if (g_renderMode != RENDER_MODE_GL && g_renderMode != RENDER_MODE_GL_ALT) {
-        const Sprite *spr = Gfx_SpriteAt(set, sprite);
-        if (spr == NULL || spr->format != SPRITE_FORMAT_SURFACE) {
-            return;
-        }
-        surface = spr->pixels;
+    spr = Gfx_SpriteAt(set, sprite);
+    if (spr == NULL || spr->format != SPRITE_FORMAT_SURFACE) {
+        return NULL;
     }
-    if (g_renderMode == RENDER_OPENGL_SCREEN) {
-        Gfx_PresentGlScreen(surface);
-    } else if (g_renderMode == RENDER_SYSTEM) {
-        SDL_Rect dst;
-        dst.x = (Sint16)(int)x;
-        dst.y = (Sint16)(int)y;
-        dst.w = 0;
-        dst.h = 0;
-        SDL_UpperBlit(surface, NULL, g_screenSurface, &dst);
-        SDL_UpdateRect(g_screenSurface, 0, 0, 0, 0);
-#if defined(MUGEN_PLATFORM_ANDROID)
-        Gfx_AndroidDebugFrame(surface, g_screenSurface);
-#endif
-    }
+    return spr->pixels;
+}
+
+/* 0x0046BCF0 (last half): flips the window when double buffered, then clears it if the renderer asks to. */
+void Gfx_PresentEnd(void)
+{
     if (g_videoFlags & VIDEO_HWBLIT) {
         if (g_videoSdlFlags & SDL_DOUBLEBUF) {
-            if (g_renderMode == RENDER_OPENGL || g_renderMode == RENDER_OPENGL_SCREEN) {
-                SDL_GL_SwapBuffers();
-            } else {
-                SDL_Flip(g_videoSurface);
-            }
+            g_renderer->swap();
         }
-        if (g_renderMode == RENDER_OPENGL) {
-            glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-            glClearDepth(1.0);
-            glDisable(GL_SCISSOR_TEST);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (g_renderer->clear_window != NULL) {
+            g_renderer->clear_window();
         }
     }
+}
+
+/*
+ * 0x0046BCF0: g_gfxPresent of the System renderer: shows the screen buffer
+ * (sprite `sprite` of set) at (x, y), then flips the video surface when
+ * double buffered. w and h are only used by the OpenGL renderer's version.
+ */
+void Gfx_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
+{
+    SDL_Surface *surface = Gfx_PresentBegin(set, sprite);
+    SDL_Rect dst;
+
+    if (surface == NULL) {
+        return;
+    }
+    dst.x = (Sint16)(int)x;
+    dst.y = (Sint16)(int)y;
+    dst.w = 0;
+    dst.h = 0;
+    SDL_UpperBlit(surface, NULL, g_screenSurface, &dst);
+    SDL_UpdateRect(g_screenSurface, 0, 0, 0, 0);
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Gfx_AndroidDebugFrame(surface, g_screenSurface);
+#endif
+    Gfx_PresentEnd();
 }
 
 /*
@@ -477,8 +411,8 @@ void Gfx_SetClipRect(int x1, int y1, int x2, int y2)
         rect.h = (Uint16)(y2 - y1);
         SDL_SetClipRect(spr->pixels, &rect);
     }
-    if (g_renderMode == RENDER_OPENGL) {
-        Gl_ApplyClipRect();
+    if (g_renderer->clip_changed != NULL) {
+        g_renderer->clip_changed();
     }
 }
 
@@ -502,23 +436,8 @@ void Gfx_SetClipRectScaled(float x1, float y1, float x2, float y2, float sx, flo
     Gfx_SetClipRect(ix1, iy1, ix2, iy2);
 }
 
-/* 0x0046C190: points the renderer entry points at those of renderer `mode` (g_renderMode). */
+/* 0x0046C190: makes renderer `mode` (g_renderMode) the active one: the table of operations (render/renderer.c). */
 void Gfx_SelectRenderer(int mode)
 {
-    g_gfxClear = g_gfxClearFns[mode];
-    g_gfxPutPixel = g_gfxPutPixelFns[mode];
-    g_gfxAddPixel = g_gfxAddPixelFns[mode];
-    g_gfxInvertPixel = g_gfxInvertPixelFns[mode];
-    g_gfxDrawLine = g_gfxDrawLineFns[mode];
-    g_gfxDrawLineAdd = g_gfxDrawLineAddFns[mode];
-    g_gfxDrawRect = g_gfxDrawRectFns[mode];
-    g_gfxDrawRectAdd = g_gfxDrawRectAddFns[mode];
-    g_gfxDrawRectBlend = g_gfxDrawRectBlendFns[mode];
-    g_gfxDrawRectSub = g_gfxDrawRectSubFns[mode];
-    g_gfxFillRect = g_gfxFillRectFns[mode];
-    g_gfxFillRectColor = g_gfxFillRectColorFns[mode];
-    g_gfxBlendRect = g_gfxBlendRectFns[mode];
-    g_gfxFillRectSub = g_gfxFillRectSubFns[mode];
-    g_gfxCapture = g_gfxCaptureFns[mode];
-    g_gfxPresent = g_gfxPresentFns[mode];
+    Renderer_Select(mode);
 }

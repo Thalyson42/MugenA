@@ -23,12 +23,6 @@ static Palette *Palette_At(const KeyedArray *palettes, int index)
     return (Palette *)(palettes->data + palettes->elem_size * index);
 }
 
-/* Video memory of an OpenGL texture object (GlTex_*): a byte count at offset 0x18. */
-static unsigned int GlTex_Size(const void *tex)
-{
-    return *(const unsigned int *)((const unsigned char *)tex + 0x18);
-}
-
 /*
  * Downscale factor that makes a side of size pixels fit max_size: the next
  * power of two of size, divided by max_size.
@@ -67,7 +61,7 @@ static int Sprite_TextureStep(int size, int max_size)
 int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t size, int w, int h, int bpp,
                 int x, int y)
 {
-    int gl = g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT;
+    int gl = Renderer_Has(RENDERER_CAP_TEXTURES);
     float scale_x = 1.0f;
     float scale_y = 1.0f;
     int owns = (flags & SPRITE_INIT_OWN) != 0;
@@ -111,7 +105,7 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
         int ok;
 
         texture = 1;
-        max_size = g_renderMode == RENDER_MODE_GL ? g_glMaxTextureSize : SPRITE_MAX_TEXTURE_SIZE;
+        max_size = g_renderer->max_texture_size();
         if (w > max_size || h > max_size) {
             MatchLog_Printf(SPRITE_LOG_WARNING, "Sprite dimensions %ix%i exceed max texture size %ix%i.\n", w, h,
                             max_size, max_size);
@@ -140,7 +134,7 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
             upload = scaled;
         }
         spr->format = SPRITE_FORMAT_TEXTURE;
-        tex = GlTex_Create();
+        tex = g_renderer->tex_create();
         if (tex == NULL) {
             if (owns) {
                 free(data);
@@ -150,7 +144,7 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
             }
             return 0;
         }
-        ok = GlTex_Upload2D(h / step_y, bpp, tex, upload, w / step_x);
+        ok = g_renderer->tex_upload_2d(tex, w / step_x, h / step_y, bpp, upload);
         if (scaled != NULL) {
             free(scaled);
         }
@@ -158,7 +152,7 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
             if (owns) {
                 free(data);
             }
-            GlTex_Free(tex);
+            g_renderer->tex_free(tex);
             return 0;
         }
         spr->pixels = tex;
@@ -213,7 +207,7 @@ void Sprite_Free(Sprite *spr)
         if (spr->format == SPRITE_FORMAT_SURFACE) {
             SDL_FreeSurface(spr->pixels);
         } else if (spr->format == SPRITE_FORMAT_TEXTURE) {
-            GlTex_Free(spr->pixels);
+            g_renderer->tex_free(spr->pixels);
         } else {
             free(spr->pixels);
         }
@@ -463,11 +457,7 @@ void *Sprite_GetPixels(SpriteSet *set, int sprite)
 /* 0x004659D0: draws a sprite with the current renderer. */
 void Sprite_Draw(SpriteSet *set, int sprite, const DrawParams *dp)
 {
-    if (g_renderMode == RENDER_MODE_GL) {
-        Sprite_DrawGL(set, sprite, dp);
-    } else {
-        Sprite_DrawSoft(set, sprite, dp);
-    }
+    g_renderer->draw_sprite(set, sprite, dp);
 }
 
 /*
@@ -679,7 +669,7 @@ void SpriteSet_MemUse(SpriteSet *set, unsigned int *sys_bytes, unsigned int *tex
                     } else if (pal->is_texture == 1) {
                         sys += 0x1C;
                         if (pal->data != NULL) {
-                            tex += GlTex_Size(pal->data);
+                            tex += g_renderer->tex_bytes(pal->data);
                         }
                     }
                 }
@@ -692,7 +682,7 @@ void SpriteSet_MemUse(SpriteSet *set, unsigned int *sys_bytes, unsigned int *tex
                 if (spr->owns_pixels) {
                     sys += spr->pixels_size;
                     if (spr->format == SPRITE_FORMAT_TEXTURE && spr->pixels != NULL) {
-                        tex += GlTex_Size(spr->pixels);
+                        tex += g_renderer->tex_bytes(spr->pixels);
                     }
                 }
             }

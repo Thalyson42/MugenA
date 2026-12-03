@@ -162,7 +162,7 @@ int Game_DebugKeys(ScreenLoop *screen)
             int v = g->vretrace_on == 0;
             g->vretrace_on = v;
             if (g_vretrace != v) {
-                if (g_renderMode == 2 || g_renderMode == 1) {
+                if (Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
                     SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, v != 0);
                     g = g_game;
                 }
@@ -516,11 +516,7 @@ int Game_Draw(ScreenLoop *screen)
                     g_palFxCur = it->palfx;
                     g_palRemapCur = it->remap;
                     if (it->sprites != NULL) {
-                        if (g_renderMode == 2) {
-                            Sprite_DrawGL(it->sprites, it->sprite, &it->dp);
-                        } else {
-                            Sprite_DrawSoft(it->sprites, it->sprite, &it->dp);
-                        }
+                        Sprite_Draw(it->sprites, it->sprite, &it->dp);
                     }
                     g_palFxCur = fx;
                     g_palRemapCur = remap;

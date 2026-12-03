@@ -1173,19 +1173,7 @@ void Gl_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
         g_gfxPrePresent(NULL, 0);
         Gfx_SetRenderTarget(target, target_sprite);
     }
-    if (g_videoFlags & VIDEO_HWBLIT) {
-        if (g_videoSdlFlags & SDL_DOUBLEBUF) {
-            if (g_renderMode == RENDER_OPENGL || g_renderMode == RENDER_OPENGL_SCREEN) {
-                SDL_GL_SwapBuffers();
-            } else {
-                SDL_Flip(g_videoSurface);
-            }
-        }
-        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        glClearDepth(1.0);
-        glDisable(GL_SCISSOR_TEST);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    }
+    Gfx_PresentEnd();       /* SDL_GL_SwapBuffers when double buffered, then the window clear (Gl_ClearWindow) */
 }
 
 /*

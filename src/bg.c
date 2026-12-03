@@ -1268,11 +1268,7 @@ void BgElem_DrawTiled(BgElem *e, const DrawParams *dp, Bg *bg)
             local.x = x;
             local.y = y;
             if (e->type == BG_TYPE_NORMAL) {
-                if (g_renderMode == RENDER_MODE_GL) {
-                    Sprite_DrawGL(bg->sprites, e->sprite, &local);
-                } else {
-                    Sprite_DrawSoft(bg->sprites, e->sprite, &local);
-                }
+                Sprite_Draw(bg->sprites, e->sprite, &local);
             } else if (e->type == BG_TYPE_ANIM) {
                 Anim_Draw(e->anim, &local, 1.0f, 1.0f);
             }
@@ -1304,7 +1300,7 @@ void BgElem_DrawParallax(BgElem *e, Bg *bg, const DrawParams *dp)
     const Sprite *spr;
     float scale_x, scale_y;
 
-    if (g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT) {
+    if (Renderer_Has(RENDERER_CAP_QUAD_PARALLAX)) {
         BgElem_DrawParallaxGL(e, bg, dp);
         return;
     }
@@ -1434,11 +1430,7 @@ void BgElem_DrawParallaxGL(BgElem *e, Bg *bg, const DrawParams *dp)
             spr->x = spr->w / 2;
         }
     }
-    if (g_renderMode == RENDER_MODE_GL) {
-        Sprite_DrawGL(bg->sprites, sprite, &local);
-    } else {
-        Sprite_DrawSoft(bg->sprites, sprite, &local);
-    }
+    Sprite_Draw(bg->sprites, sprite, &local);
     spr->x = saved_x;
 }
 

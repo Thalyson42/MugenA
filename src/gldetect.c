@@ -59,7 +59,7 @@ static unsigned int GlDetect_White(void)
     const Sprite *t;
     SDL_Surface *surface;
 
-    if (g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT) {
+    if (Renderer_Has(RENDERER_CAP_NATIVE_COLORS)) {
         return 0xFFFFFF;
     }
     t = (const Sprite *)(g_renderTarget->sprites->data + g_renderTarget->sprites->elem_size * g_renderTargetSprite);
@@ -245,11 +245,7 @@ int GlDetect_TestSprite(int w, int h, int x, int y, int flip)
     }
     SpriteSet_AddSprite(set, &spr, 0, 0);
     GlDetect_DrawParams(&dp, (float)x, (float)y, flip);
-    if (g_renderMode == RENDER_MODE_GL) {
-        Sprite_DrawGL(set, 0, &dp);
-    } else {
-        Sprite_DrawSoft(set, 0, &dp);
-    }
+    Sprite_Draw(set, 0, &dp);
     screen = (unsigned int *)Gl_ReadPixels(g_targetWidth, g_targetHeight);
     if (screen == NULL) {
         SpriteSet_Free(set);
@@ -457,7 +453,7 @@ int GlDetect_TestIndexShader(const char *frag_src)
             unsigned int got = screen[0x88];
             unsigned int grey;
             free(screen);
-            if (g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT) {
+            if (Renderer_Has(RENDERER_CAP_NATIVE_COLORS)) {
                 grey = ((unsigned int)v << 8 | v) << 8 | v;
             } else {
                 const Sprite *t = (const Sprite *)(g_renderTarget->sprites->data +

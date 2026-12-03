@@ -2462,7 +2462,7 @@ void Player_DrawDebug(Player *p)
     color = Video_MapRGB(0xFF, 0, 0);
     Clsn_Draw(c1, fx, fy, p->draw_zoom, p->draw_zoom, color, flip, g_game->clsn_draw_mode == 2);
     /* the axis */
-    if (g_renderMode == 2 || g_renderMode == 3) {
+    if (Renderer_Has(RENDERER_CAP_NATIVE_COLORS)) {
         PS_PixelColorFn plot = (PS_PixelColorFn)g_gfxPutPixel;
         color = Video_MapRGB(0xC0, 0, 0);
         plot(x, y, color);

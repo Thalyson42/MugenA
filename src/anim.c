@@ -680,11 +680,7 @@ void Anim_Draw(AnimState *st, const DrawParams *dp, float sx, float sy)
             DrawParams_Combine(dp, &local);
             if (st->sprite != -1) {
                 if (st->queue == NULL) {
-                    if (g_renderMode == RENDER_MODE_GL) {
-                        Sprite_DrawGL(st->sprites, st->sprite, &local);
-                    } else {
-                        Sprite_DrawSoft(st->sprites, st->sprite, &local);
-                    }
+                    Sprite_Draw(st->sprites, st->sprite, &local);
                 } else {
                     SpriteQueueItem item;
 
