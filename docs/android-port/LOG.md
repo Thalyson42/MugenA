@@ -3,7 +3,7 @@
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
 ### 2026-12-03 · P7 · M7.1 apresentação em GLES (D-052 emendada) (conversa P6 #1 no P7)
-Estado: **código escrito; sintaxe conferida no host com os headers Khronos (clang, config Android); CI Android, Windows e aparelho NÃO conferidos.** Branch `android/p7-gles`. O software desenha o buffer RGB565; um shader GLES o mostra centralizado com barras pretas (letterbox que o sdl12-compat não faz em GLES). Some a conversão 16→32 bpp do SDL_UpdateRect (D-031).
+Estado: **M7.1 concluído e verificado:** CI Android e Windows verdes (informado pelo dono); no A065M o log mostra `GL_VERSION 'OpenGL ES 3.2'`, `Mali-G52 MC2`, GLSL ES 3.20, janela 1600x720 via EGL; sem erro GLES, crash nem watchdog; ~61 fps (48–58 nos picos de efeitos aditivos). Apresentação (update + present-other) 4–5,5 ms contra 5–6,5 ms no P6: ganho pequeno, o upload da textura RGB565 domina (~2,4–3,9 ms). Branch `android/p7-gles`. O software desenha o buffer RGB565; um shader GLES o mostra centralizado com barras pretas (letterbox que o sdl12-compat não faz em GLES). Some a conversão 16→32 bpp do SDL_UpdateRect (D-031).
 **Como ligar:** no `mugen.cfg` da pasta do jogo, `RenderMode = OpenGLScreen` (o padrão continua `System`). Falha de init → o jogo sai com erro; volte para `RenderMode = System`.
 **O que olhar no log:** a linha `gles: GL_VERSION '...' | GL_RENDERER '...' | GLSL '...' | window WxH (EGL)`, e o `perf` (categoria UPDATE deve cair de ~5 ms).
 Arquivos: src/render/{gles_present.h,gles_present.c,renderer_gles.c} (novos), renderer.{h,c}, config.c, system.c, CMakeLists.txt, docs
