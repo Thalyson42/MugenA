@@ -283,9 +283,13 @@ int Config_Load(void)
     /* D-013: only the software renderer exists on Android for now. Decided here, before the rules below, because
      * they derive the colour depth from it: the System renderer draws sprites to 16-bit targets only (Sprite_DrawSoft),
      * OpenGL asks for 32, and the default mugen.cfg says OpenGL. */
-    if (g->render_mode != RENDER_SYSTEM) {
+    if (g->render_mode != RENDER_SYSTEM && g->render_mode != RENDER_OPENGL_SCREEN) {
         Log_Printf("android: RenderMode %i unsupported, using System (D-013)...", g->render_mode);
         g->render_mode = RENDER_SYSTEM;
+    }
+    if (g->render_mode == RENDER_OPENGL_SCREEN) {
+        /* D-052: GLES presentation; the video mode must be double buffered for the swap (Gfx_PresentEnd) */
+        g->video_flags |= VIDEO_HWBLIT;
     }
 #endif
     i = g->render_mode;

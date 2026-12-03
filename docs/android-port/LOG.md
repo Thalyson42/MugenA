@@ -2,6 +2,13 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-03 · P7 · M7.1 apresentação em GLES (D-052 emendada) (conversa P6 #1 no P7)
+Estado: **código escrito; sintaxe conferida no host com os headers Khronos (clang, config Android); CI Android, Windows e aparelho NÃO conferidos.** Branch `android/p7-gles`. O software desenha o buffer RGB565; um shader GLES o mostra centralizado com barras pretas (letterbox que o sdl12-compat não faz em GLES). Some a conversão 16→32 bpp do SDL_UpdateRect (D-031).
+**Como ligar:** no `mugen.cfg` da pasta do jogo, `RenderMode = OpenGLScreen` (o padrão continua `System`). Falha de init → o jogo sai com erro; volte para `RenderMode = System`.
+**O que olhar no log:** a linha `gles: GL_VERSION '...' | GL_RENDERER '...' | GLSL '...' | window WxH (EGL)`, e o `perf` (categoria UPDATE deve cair de ~5 ms).
+Arquivos: src/render/{gles_present.h,gles_present.c,renderer_gles.c} (novos), renderer.{h,c}, config.c, system.c, CMakeLists.txt, docs
+Commit P7 M7.1: o commit de título `feat(p7): GLES presentation of the screen buffer (M7.1)`; é o APK a instalar.
+
 ### 2026-12-03 · P7 · plano do backend GLES (D-052) (conversa P6 #1 continuando no P7)
 Estado: **só docs; nenhum código GLES ainda.** Branch `android/p7-gles`, criada de `android/main` @ 0bf8aa3 (já contém o P6, PR #6). Decisão: **D-052** (fecha o D-007).
 **Plano:** M7.1 apresentação em GLES (o software desenha, a GPU mostra o buffer de tela), M7.2 texturas e `draw_sprite`, M7.3 primitivas, alvos FBO e `capture`, M7.4 sprites 24/32 bits, parallax, perda de contexto e paridade. O M7.1 já deve tirar ~3 ms por quadro da apresentação (conversão 16→32 bpp do sdl12-compat) e valida contexto, shader e textura antes do resto.

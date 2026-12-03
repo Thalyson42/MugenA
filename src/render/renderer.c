@@ -58,7 +58,11 @@ const Renderer *Renderer_ForMode(int mode)
     case RENDER_SYSTEM:
         return &g_rendererSystem;
     case RENDER_OPENGL_SCREEN:
+#if defined(MUGEN_PLATFORM_ANDROID)
+        return &g_rendererGlesScreen;   /* D-052: the same mode, shown through GLES */
+#else
         return &g_rendererGlScreen;
+#endif
     case RENDER_OPENGL:
         return &g_rendererGl;
     default:
