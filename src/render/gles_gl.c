@@ -525,7 +525,7 @@ void GlesGl_SetTarget(unsigned int tex, int w, int h)
     s_targetH = h > 0 ? h : 1;
     if (tex == 0) {
         p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        if ((s_frames++ & 63) == 0) {
+        if ((s_frames++ & 7) == 0) {   /* the window can rotate right after the start */
             GlesGl_RefreshWindowSize();
         }
     } else {
