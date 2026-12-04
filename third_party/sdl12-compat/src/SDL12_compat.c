@@ -6598,6 +6598,14 @@ SetVideoModeImpl(int width, int height, int bpp, Uint32 flags12)
             GPU, so use FULLSCREEN_DESKTOP and logical scaling there.
             If possible, we'll do this with OpenGL, too, but we might not be
             able to. */
+#ifdef __ANDROID__
+        /* MUGEN-ANDROID (P7): an OpenGL mode whose size is not the desktop's (1280x720 against a portrait 720x1600 desktop at
+           start) asked SDL2 for a real fullscreen mode change, which made the game start in portrait. The software path
+           always used FULLSCREEN_DESKTOP; the GL one does the same, and the app letterboxes by itself. */
+        if (DesiredRefreshRate == SDL12_REFRESH_DEFAULT) {
+            fullscreen_flags20 |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+        } else
+#endif
         if ((use_gl_scaling || ((flags12 & SDL12_OPENGL) == 0) || ((dmode.w == width) && (dmode.h == height))) && (DesiredRefreshRate == SDL12_REFRESH_DEFAULT)) {
             fullscreen_flags20 |= SDL_WINDOW_FULLSCREEN_DESKTOP;
         } else {

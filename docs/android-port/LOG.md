@@ -2,6 +2,27 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-03 · P7 · M7.2+M7.3 renderer GLES na GPU, `RenderMode = GLES` (D-053) (conversa P6 #1 no P7)
+Estado: **verificado no A065M (APK do commit 7991b16, relato do dono + logcat):** abre horizontal, menu, seleção, versus, luta e vitória sem erro, ~61 fps (CPU do motor 4–10 ms), Home e volta (a superfície é recriada e o jogo segue), `KeepAspect = 0` enche a tela. Correções no caminho: crash por shim de `glBindFramebuffer` do sdl12-compat (funções GL agora de libGLESv3) e janela GL abrindo em retrato (patch `MUGEN-ANDROID` do sdl12-compat, FULLSCREEN_DESKTOP). **Não verificado:** paridade fina de cores, PalFX e aditivos, quad projetivo do parallax, stage de 24/32 bits (D-049), modelos 3D (P9). Branch `android/p7-gles`. Sprites (índice 8 bits + paleta, RGBA, fontes), alvos em textura/FBO, retângulos/linhas/pixels e apresentação em letterbox, tudo na GPU.
+**Como ligar:** `RenderMode = GLES` no `mugen.cfg` (o padrão continua `System`; `OpenGL` do cfg padrão segue forçado para System). Se der erro, o log tem `gles: ... failed (motivo)`; voltar para `RenderMode = System`.
+**O que olhar:** (1) abre e mostra o menu/luta? (2) cores/paletas e transparência dos sprites, (3) fonte, barras de vida, fades, (4) sombras/aditivos/PalFX, (5) `perf` (a luta deve ficar bem abaixo de 12 ms de CPU no motor). Mande o logcat e uma foto/print se algo ficar errado.
+Arquivos: src/render/{gles_gl.h,gles_gl.c,renderer_gles2d.c} (novos), renderer.{h,c}, config.c, system.c, CMakeLists.txt, docs
+Commit P7 M7.2+3: o commit de título `feat(p7): GLES GPU renderer, RenderMode = GLES (M7.2+M7.3)`; é o APK a instalar.
+
+### 2026-12-03 · P7 · M7.1 apresentação em GLES (D-052 emendada) (conversa P6 #1 no P7)
+Estado: **M7.1 concluído e verificado:** CI Android e Windows verdes (informado pelo dono); no A065M o log mostra `GL_VERSION 'OpenGL ES 3.2'`, `Mali-G52 MC2`, GLSL ES 3.20, janela 1600x720 via EGL; sem erro GLES, crash nem watchdog; ~61 fps (48–58 nos picos de efeitos aditivos). Apresentação (update + present-other) 4–5,5 ms contra 5–6,5 ms no P6: ganho pequeno, o upload da textura RGB565 domina (~2,4–3,9 ms). Branch `android/p7-gles`. O software desenha o buffer RGB565; um shader GLES o mostra centralizado com barras pretas (letterbox que o sdl12-compat não faz em GLES). Some a conversão 16→32 bpp do SDL_UpdateRect (D-031).
+**Como ligar:** no `mugen.cfg` da pasta do jogo, `RenderMode = OpenGLScreen` (o padrão continua `System`). Falha de init → o jogo sai com erro; volte para `RenderMode = System`.
+**O que olhar no log:** a linha `gles: GL_VERSION '...' | GL_RENDERER '...' | GLSL '...' | window WxH (EGL)`, e o `perf` (categoria UPDATE deve cair de ~5 ms).
+Arquivos: src/render/{gles_present.h,gles_present.c,renderer_gles.c} (novos), renderer.{h,c}, config.c, system.c, CMakeLists.txt, docs
+Commit P7 M7.1: o commit de título `feat(p7): GLES presentation of the screen buffer (M7.1)`; é o APK a instalar.
+
+### 2026-12-03 · P7 · plano do backend GLES (D-052) (conversa P6 #1 continuando no P7)
+Estado: **só docs; nenhum código GLES ainda.** Branch `android/p7-gles`, criada de `android/main` @ 0bf8aa3 (já contém o P6, PR #6). Decisão: **D-052** (fecha o D-007).
+**Plano:** M7.1 apresentação em GLES (o software desenha, a GPU mostra o buffer de tela), M7.2 texturas e `draw_sprite`, M7.3 primitivas, alvos FBO e `capture`, M7.4 sprites 24/32 bits, parallax, perda de contexto e paridade. O M7.1 já deve tirar ~3 ms por quadro da apresentação (conversão 16→32 bpp do sdl12-compat) e valida contexto, shader e textura antes do resto.
+**Limite deste ambiente:** não há NDK, aparelho nem headers GLES no host; o código GLES só é conferido pelo CI Android e pelos logs do dono.
+Arquivos alterados: docs/android-port/{03-decisoes.md,LOG.md,README.md,02-fases.md}
+Commit P7: o commit de título `docs(p7): GLES plan (D-052)`; só docs.
+
 ### 2026-12-03 · P6 · fechamento: Windows verde e desempenho igual ao P5 (conversa P6 #1)
 Estado: **P6 concluído.** Branch `android/p6-renderer`; o código está no commit **d00759c** (este bloco só acrescenta docs). Sem decisão nova (D-050).
 **Verificação:** workflow `Build` (Windows) **verde** (informado pelo dono); APK do commit rodou no A065M: `perf` de ~14 janelas de luta a **60,8–61,5 fps**, CPU do motor ~12 ms/quadro, sprites ~5 ms/tick, apresentação 5–6,5 ms, iguais ao P5; `logcat` sem crash nem underrun (um aviso `mpg123 dequantization failed`, quadro de MP3 corrompido; o `mugen-wd` de 14 s coincide com o app em segundo plano). **Não verificado:** execução do GL no Windows (só compila no CI); a lista do que conferir está no fim de `render-api.md`.

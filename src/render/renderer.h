@@ -123,6 +123,11 @@ extern const Renderer *g_renderer;
 
 extern const Renderer g_rendererSystem;
 extern const Renderer g_rendererGlScreen;
+#if defined(MUGEN_PLATFORM_ANDROID)
+extern const Renderer g_rendererGlesScreen;   /* renderer_gles.c: OpenGLScreen through GLES (P7 M7.1) */
+extern const Renderer g_rendererGles;         /* renderer_gles2d.c: everything on the GPU, RenderMode = GLES (P7 M7.2/M7.3) */
+extern int g_glesFull;                        /* [Video] RenderMode = GLES was asked for */
+#endif
 extern const Renderer g_rendererGl;
 extern const Renderer g_rendererNone;
 
