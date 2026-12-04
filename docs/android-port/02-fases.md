@@ -92,7 +92,7 @@ clip rect, present, captura/readback, fade/barras); adaptar `glrender.c`, `prim.
 **Levar:** `src/gfx.c`, `src/gfx.h`, `src/glrender.c`, `src/glrender.h`, `src/gldetect.c`, `src/prim.c`, `src/palette.c`, `src/palette.h`, `src/sprite.c`, `src/sprite.h`, `src/globals.c`, `src/game.h`, `src/symbols.h`.
 **Pronto quando:** Windows (GL) e Android (software) rodam via interface; tabela de operações documentada em `docs/android-port/render-api.md`.
 
-## P7 — Backend GLES  **(Marco M2)** — EM ANDAMENTO (plano em D-052: M7.1 apresentação, M7.2 sprites, M7.3 primitivas/FBO, M7.4 24/32 bits e paridade)
+## P7 — Backend GLES  **(Marco M2)** — CONCLUÍDA, opt-in (plano em D-052/D-053: M7.1 apresentação, M7.2 sprites, M7.3 primitivas/FBO, M7.4 24/32 bits e paridade)
 **Tarefas:** contexto EGL (ou via SDL); GLES 3.0 com fallback 2.0 (D-007 a abrir); eliminar `glBegin/End` (VBO/vertex arrays),
 pilha de matrizes (uniforms), `glPushAttrib`, textura 1D → 2D Nx1; FBO core; portar os 9 programas (`GL_PROGRAM_COUNT`) para GLSL ES;
 `glBlendEquation`; recriação de recursos após perda de contexto; formato de textura (`GlTex_Upload*`, `Gl_Premultiply`).

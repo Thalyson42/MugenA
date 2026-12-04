@@ -361,7 +361,7 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Alternativas descartadas:** mais NEON antes de uma opção de resolução (ganhos de ~0,3–0,8 ms por item); GL próprio para a apresentação (D-031).
 **Não verificado:** os ganhos estimados do backlog.
 
-## D-049 · Sprites de fundo de 24/32 bits não são desenhados no renderer software; resolver no P7 (P5) — DECIDIDA (2026-12-02)
+## D-049 · Sprites de fundo de 24/32 bits não são desenhados no renderer software; resolver no P7 (P5) — DECIDIDA (2026-12-02); RESOLVIDA no P7 pelo `RenderMode = GLES` (D-053; caminho RGBA; confirmar no stage do dono)
 **Contexto:** um stage do arcade mostrava os personagens "impressos" no cenário: o fundo é de 24 bits e o stage não tem `bgclearcolor`. `Sprite_Draw` em software só desenha sprites de até 8 bits (paleta) e, para mais de 8 bits, só superfícies sem escala/blend/rotação/espelho; os demais são ignorados (comportamento do 1.1b1 original no modo software).
 **Decisão:** não criar caminho software de cor verdadeira; stages assim são suportados no backend GLES (P7), que entra no "Pronto quando" do P7. Para o stage do dono, definir `bgclearcolor` evita o rastro.
 **Alternativa descartada:** desenhar 24/32 bits em software (RGBA → RGB565 com escala e blend): custo alto (sem paleta) e duplica o que o P7 fará; só se o P7 atrasar muito.
