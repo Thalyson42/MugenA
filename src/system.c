@@ -251,7 +251,7 @@ void System_Init(void)
     }
 #endif
 #if defined(MUGEN_PLATFORM_ANDROID)
-    if (g_vulkanRequested && mode == RENDER_OPENGL_SCREEN) {
+    if (g_vulkanRequested && (mode == RENDER_OPENGL_SCREEN || (mode == RENDER_OPENGL && g_glesFull))) {
         /* D-054: probe Vulkan before the window exists (a Vulkan window cannot become a GL one without rebuilding it) */
         if (VkCore_Probe()) {
             g_vulkanActive = 1;

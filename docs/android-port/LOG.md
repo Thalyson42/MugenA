@@ -2,6 +2,13 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-04 · P8 · V8.3 Vulkan: sprites, paleta e PalFX na GPU, `RenderMode = Vulkan` completo (D-056) (conversa P8 #1)
+Estado: **escrito, só checagem de sintaxe/`spirv-val` no host; falta CI e aparelho.** O V8.2 foi **verificado no A065M** (logcat do dono: ~59,98 fps, update 4,86 ms, cores e orientação certas, 1280x720 com barras). Branch `android/p8-vulkan`; o APK a instalar é o do commit de título `feat(p8): Vulkan GPU renderer, RenderMode = Vulkan (V8.3)`.
+**Como ligar:** `RenderMode = Vulkan` no `mugen.cfg` (o padrão continua `System`). **Mudou:** `Vulkan` agora é o renderer completo (como `GLES`); o do V8.2 virou `RenderMode = VulkanScreen`. Resultado esperado: o jogo igual ao `RenderMode = GLES` (menu, seleção, luta).
+**O que olhar:** (1) abre e mostra menu/luta, sem fechar; (2) cores/paletas/transparência, fontes, barras de vida, fades, sombras/aditivos/PalFX, parallax; (3) no log: `vulkan: device ...` e `vulkan: Vulkan GPU layer ...`; qualquer `vulkan: ...` de erro; (4) `perf`: CPU/update comparados ao GLES; (5) Home e voltar (swapchain e texturas continuam). Screenshot ainda não funciona neste modo (V8.4).
+**Shaders novos:** `sprite.vert`, `sprite.frag` (PalFX, indexado/RGBA por constante de especialização), `solid.frag`; `vk_spirv.h` regenerado.
+Arquivos: src/render/{vk_gpu.inc (novo),vk_core.c,gles_gl.h,gles_gl.c,renderer_gles2d.c,renderer.c,renderer.h,vk_spirv.h,vk_shaders/sprite.vert,sprite.frag,solid.frag}, config.c, system.c, docs.
+
 ### 2026-12-04 · P8 · V8.2 Vulkan: o buffer do software aparece pela GPU (D-055) (conversa P8 #1)
 Estado: **escrito, só checagem de sintaxe/`spirv-val` no host; falta CI e aparelho.** O V8.1 foi **verificado no A065M** (logcat do dono: probe ok no Mali-G52 MC2, swapchain 1600x720, 61 fps, Home/volta recria o swapchain sem erro). Branch `android/p8-vulkan`; o APK a instalar é o do commit de título `feat(p8): Vulkan V8.2, screen buffer as a texture (D-055)`.
 **Como ligar:** `RenderMode = Vulkan` (como no V8.1). Resultado esperado: o jogo **aparece** (menu, seleção, luta), 1280x720 centralizado com barras pretas. Se algo falhar o log traz `vulkan: ... failed (motivo)`; sem Vulkan utilizável cai para GLES.

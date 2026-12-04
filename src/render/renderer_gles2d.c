@@ -24,11 +24,14 @@ int g_glesFull;
 
 static GlTex *s_sysTex[2];
 
+/* The GPU layer under this renderer: gles_gl.c (g_rendererGles) or vk_core.c (g_rendererVulkan, P8 V8.3/D-056). */
+static const GlesGpuApi *s_gpu = &g_glesGpuApi;
+
 /* ---- textures ---- */
 
 static int Gles_MaxTextureSize(void)
 {
-    return GlesGl_MaxTextureSize();
+    return s_gpu->MaxTextureSize();
 }
 
 static void *Gles_TexCreate(void)
@@ -39,7 +42,7 @@ static void *Gles_TexCreate(void)
         g_outOfMemory = 1;
         return NULL;
     }
-    tex->id = GlesGl_TexNew();
+    tex->id = s_gpu->TexNew();
     if (tex->id == 0) {
         free(tex);
         return NULL;
@@ -54,7 +57,7 @@ static int Gles_TexDelete(void *p)
     if (tex->refs > 0) {
         return 0;
     }
-    GlesGl_TexDelete(tex->id);
+    s_gpu->TexDelete(tex->id);
     tex->id = 0;
     tex->size = 0;
     return 1;
@@ -92,7 +95,7 @@ static int Gles_TexUpload2D(void *p, int w, int h, int bpp, const void *pixels)
     } else {
         return 0;
     }
-    ok = GlesGl_TexImage(tex->id, kind, w, h, premul != NULL ? premul : pixels);
+    ok = s_gpu->TexImage(tex->id, kind, w, h, premul != NULL ? premul : pixels);
     free(premul);
     tex->w = w;
     tex->h = h;
@@ -103,7 +106,7 @@ static int Gles_TexUpload2D(void *p, int w, int h, int bpp, const void *pixels)
 static int Gles_TexUploadPalette(void *p, const void *rgba256)
 {
     GlTex *tex = p;
-    int ok = GlesGl_PaletteImage(tex->id, rgba256);
+    int ok = s_gpu->PaletteImage(tex->id, rgba256);
 
     tex->w = 256;
     tex->h = 1;
@@ -120,7 +123,7 @@ static unsigned int Gles_TexBytes(const void *tex)
 
 static void Gles_ClipChanged(void)
 {
-    GlesGl_Scissor(g_clipX1, g_clipY1, g_clipX2, g_clipY2,
+    s_gpu->Scissor(g_clipX1, g_clipY1, g_clipX2, g_clipY2,
                    g_clipX1 == 0 && g_clipY1 == 0 && g_clipX2 == g_targetWidth && g_clipY2 == g_targetHeight);
 }
 
@@ -137,7 +140,7 @@ static int Gles_TargetCreate(Sprite *spr, int depth, int w, int h)
     if (tex == NULL) {
         return 0;
     }
-    if (!GlesGl_TexImage(tex->id, GLES_TEX_RGBA32, w, h, NULL)) {
+    if (!s_gpu->TexImage(tex->id, GLES_TEX_RGBA32, w, h, NULL)) {
         Gles_TexFree(tex);
         return 0;
     }
@@ -151,39 +154,60 @@ static int Gles_TargetBind(void *texture)
 {
     GlTex *tex = texture;
 
-    GlesGl_SetTarget(tex->id, tex->w, tex->h);
+    s_gpu->SetTarget(tex->id, tex->w, tex->h);
     g_glBoundFramebuffer = 1;
     return 1;
 }
 
 static void Gles_BindScreen(void)
 {
-    GlesGl_SetTarget(0, g_videoWidth, g_videoHeight);
+    s_gpu->SetTarget(0, g_videoWidth, g_videoHeight);
     g_glBoundFramebuffer = 0;
 }
 
 /* ---- window and context ---- */
 
-static int Gles_Init(void)
+static int Gles_InitCommon(const char *tag)
 {
-    if (!GlesGl_Init()) {
-        Log_Printf("gles: init failed (%s). ", GlesGl_Error());
+    if (!s_gpu->Init()) {
+        Log_Printf("%s: init failed (%s). ", tag, s_gpu->Error());
         return 0;
     }
-    Log_Printf("gles: %s. ", GlesGl_Info());
-    g_glMaxTextureSize = GlesGl_MaxTextureSize();
+    Log_Printf("%s: %s. ", tag, s_gpu->Info());
+    g_glMaxTextureSize = s_gpu->MaxTextureSize();
     s_sysTex[0] = Gles_TexCreate();
     s_sysTex[1] = Gles_TexCreate();
     if (s_sysTex[0] == NULL || s_sysTex[1] == NULL) {
-        Log_Printf("gles: could not create the system textures. ");
+        Log_Printf("%s: could not create the system textures. ", tag);
         return 0;
     }
     g_gfxFlags |= 1;
-    GlesGl_SetTarget(0, g_videoWidth, g_videoHeight);
+    s_gpu->SetTarget(0, g_videoWidth, g_videoHeight);
     g_glBoundFramebuffer = 0;
-    GlesGl_ClearWindow();
+    s_gpu->ClearWindow();
     return 1;
 }
+
+static int Gles_Init(void)
+{
+    s_gpu = &g_glesGpuApi;
+    return Gles_InitCommon("gles");
+}
+
+static void Gles_Deinit(void);
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+static int Vulkan_Init(void)
+{
+    s_gpu = &g_vkGpuApi;
+    if (!Gles_InitCommon("vulkan")) {
+        Gles_Deinit();              /* releases what was made through the Vulkan table (video.c falls back to GLES next) */
+        s_gpu = &g_glesGpuApi;
+        return 0;
+    }
+    return 1;
+}
+#endif
 
 static void Gles_Deinit(void)
 {
@@ -196,14 +220,14 @@ static void Gles_Deinit(void)
             s_sysTex[i] = NULL;
         }
     }
-    GlesGl_Deinit();
+    s_gpu->Deinit();
 }
 
 static void Gles_Resize(int width, int height)
 {
     (void)width;
     (void)height;
-    GlesGl_RefreshWindowSize();
+    s_gpu->RefreshWindowSize();
 }
 
 /* ---- sprites ---- */
@@ -469,7 +493,7 @@ static void MUGEN_CDECL Gles_DrawSprite(SpriteSet *set, int sprite, const DrawPa
     q.repeat_s = special;
     q.linear = !paletted;       /* RGBA sprites are filtered, indexed ones never (the palette lookup needs exact texels) */
     (void)rgba32;
-    GlesGl_DrawSprite(&q);
+    s_gpu->DrawSprite(&q);
 }
 
 /* ---- primitives (prim.c, OpenGL section) ---- */
@@ -510,7 +534,7 @@ static void Gles_Fill(float fx1, float fy1, float fx2, float fy2, unsigned int c
     float r, g, b;
 
     Gles_Color(color, &r, &g, &b);
-    GlesGl_DrawSolid(GLES_PRIM_STRIP, v, 4, r, g, b, kind, src, dst);
+    s_gpu->DrawSolid(GLES_PRIM_STRIP, v, 4, r, g, b, kind, src, dst);
 }
 
 static void Gles_Outline(float fx1, float fy1, float fx2, float fy2, unsigned int color, int kind, float src, float dst)
@@ -519,7 +543,7 @@ static void Gles_Outline(float fx1, float fy1, float fx2, float fy2, unsigned in
     float r, g, b;
 
     Gles_Color(color, &r, &g, &b);
-    GlesGl_DrawSolid(GLES_PRIM_LINE_LOOP, v, 4, r, g, b, kind, src, dst);
+    s_gpu->DrawSolid(GLES_PRIM_LINE_LOOP, v, 4, r, g, b, kind, src, dst);
 }
 
 static void MUGEN_CDECL Gles_Clear(unsigned int color)
@@ -535,7 +559,7 @@ static void MUGEN_CDECL Gles_Clear(unsigned int color)
     PalFx_ApplyColor(src, dst);
     mapped = Video_MapRGB(dst[0], dst[1], dst[2]);
     Gles_Color(mapped, &r, &g, &b);
-    GlesGl_Clear(r, g, b);
+    s_gpu->Clear(r, g, b);
     Gles_ClipChanged();
 }
 
@@ -560,7 +584,7 @@ static void MUGEN_CDECL Gles_DrawLine(float x1, float y1, float x2, float y2, un
     float r, g, b;
 
     Gles_Color(color, &r, &g, &b);
-    GlesGl_DrawSolid(GLES_PRIM_LINES, v, 2, r, g, b, GLES_SOLID_CONST, 1.0f, 0.0f);
+    s_gpu->DrawSolid(GLES_PRIM_LINES, v, 2, r, g, b, GLES_SOLID_CONST, 1.0f, 0.0f);
 }
 
 static void MUGEN_CDECL Gles_DrawLineAdd(float x1, float y1, float x2, float y2, unsigned int color)
@@ -569,7 +593,7 @@ static void MUGEN_CDECL Gles_DrawLineAdd(float x1, float y1, float x2, float y2,
     float r, g, b;
 
     Gles_Color(color, &r, &g, &b);
-    GlesGl_DrawSolid(GLES_PRIM_LINES, v, 2, r, g, b, GLES_SOLID_CONST, 1.0f, 1.0f);
+    s_gpu->DrawSolid(GLES_PRIM_LINES, v, 2, r, g, b, GLES_SOLID_CONST, 1.0f, 1.0f);
 }
 
 static void MUGEN_CDECL Gles_DrawRectBlend(int x1, int y1, int x2, int y2, unsigned int color, int alpha_src, int alpha_dst)
@@ -641,7 +665,7 @@ static void *Gles_Capture(void)
     if (buf == NULL) {
         return NULL;
     }
-    if (!GlesGl_ReadTarget(w, h, buf)) {
+    if (!s_gpu->ReadTarget(w, h, buf)) {
         free(buf);
         return NULL;
     }
@@ -653,7 +677,11 @@ static void *Gles_Capture(void)
 
 static void Gles_Swap(void)
 {
-    SDL_GL_SwapBuffers();
+    if (s_gpu->Swap != NULL) {
+        s_gpu->Swap();          /* Vulkan: submit and present */
+    } else {
+        SDL_GL_SwapBuffers();
+    }
 }
 
 /*
@@ -681,9 +709,9 @@ static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float 
         target = g_renderTarget;
         target_sprite = g_renderTargetSprite;
         Gfx_SetRenderTarget(NULL, 0);
-        GlesGl_SetTarget(0, g_videoWidth, g_videoHeight);
-        GlesGl_ClearWindow();
-        GlesGl_Blit(((GlTex *)spr->pixels)->id, x, y, w, h);
+        s_gpu->SetTarget(0, g_videoWidth, g_videoHeight);
+        s_gpu->ClearWindow();
+        s_gpu->Blit(((GlTex *)spr->pixels)->id, x, y, w, h);
         Gfx_SetRenderTarget(target, target_sprite);
     }
     if (g_gfxPrePresent != NULL) {
@@ -702,6 +730,45 @@ const Renderer g_rendererGles = {
     .caps = RENDERER_CAP_TEXTURES | RENDERER_CAP_GL_CONTEXT | RENDERER_CAP_NATIVE_COLORS | RENDERER_CAP_QUAD_PARALLAX |
             RENDERER_CAP_TRUECOLOR_SPRITES,
     .init = Gles_Init,
+    .deinit = Gles_Deinit,
+    .resize = Gles_Resize,
+    .max_texture_size = Gles_MaxTextureSize,
+    .tex_create = Gles_TexCreate,
+    .tex_free = Gles_TexFree,
+    .tex_delete = Gles_TexDelete,
+    .tex_upload_2d = Gles_TexUpload2D,
+    .tex_upload_palette = Gles_TexUploadPalette,
+    .tex_bytes = Gles_TexBytes,
+    .target_create = Gles_TargetCreate,
+    .target_bind = Gles_TargetBind,
+    .bind_screen = Gles_BindScreen,
+    .clip_changed = Gles_ClipChanged,
+    .draw_sprite = Gles_DrawSprite,
+    .clear = Gles_Clear,
+    .put_pixel = Gles_PutPixel,
+    .add_pixel = Gles_AddPixel,
+    .invert_pixel = Gles_InvertPixel,
+    .draw_line = Gles_DrawLine,
+    .draw_line_add = Gles_DrawLineAdd,
+    .draw_rect = Gles_DrawRect,
+    .draw_rect_add = Gles_DrawRectAdd,
+    .draw_rect_blend = Gles_DrawRectBlend,
+    .draw_rect_sub = Gles_DrawRectSub,
+    .fill_rect = Gles_FillRect,
+    .fill_rect_add = Gles_FillRectAdd,
+    .blend_rect = Gles_BlendRect,
+    .fill_rect_sub = Gles_FillRectSub,
+    .capture = Gles_Capture,
+    .present = Gles_Present,
+    .swap = Gles_Swap,
+};
+
+/* RenderMode = Vulkan (P8 V8.3, D-056): the same renderer on the Vulkan GPU layer. There is no GL context. */
+const Renderer g_rendererVulkan = {
+    .name = "vulkan",
+    .caps = RENDERER_CAP_TEXTURES | RENDERER_CAP_NATIVE_COLORS | RENDERER_CAP_QUAD_PARALLAX |
+            RENDERER_CAP_TRUECOLOR_SPRITES | RENDERER_CAP_VULKAN_WINDOW,
+    .init = Vulkan_Init,
     .deinit = Gles_Deinit,
     .resize = Gles_Resize,
     .max_texture_size = Gles_MaxTextureSize,

@@ -255,7 +255,13 @@ int Config_Load(void)
             g_game->render_mode = RENDER_OPENGL;
             g_glesFull = 1;
         } else if (_stricmp(value, "vulkan") == 0) {
-            /* D-054 (P8): the OpenGLScreen slot with Vulkan behind it; falls back to GLES when Vulkan is not usable (system.c, video.c) */
+            /* D-056 (P8 V8.3): the GPU renderer of the GLES mode with Vulkan behind it; falls back to GLES (g_glesFull stays set)
+             * when Vulkan is not usable (system.c, video.c) */
+            g_game->render_mode = RENDER_OPENGL;
+            g_glesFull = 1;
+            g_vulkanRequested = 1;
+        } else if (_stricmp(value, "vulkanscreen") == 0) {
+            /* D-054 (P8 V8.2): the OpenGLScreen slot (software drawing, the screen shown through Vulkan) */
             g_game->render_mode = RENDER_OPENGL_SCREEN;
             g_vulkanRequested = 1;
 #endif

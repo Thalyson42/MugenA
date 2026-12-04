@@ -130,6 +130,7 @@ extern const Renderer g_rendererGlScreen;
 extern const Renderer g_rendererGlesScreen;   /* renderer_gles.c: OpenGLScreen through GLES (P7 M7.1) */
 extern const Renderer g_rendererGles;         /* renderer_gles2d.c: everything on the GPU, RenderMode = GLES (P7 M7.2/M7.3) */
 extern int g_glesFull;                        /* [Video] RenderMode = GLES was asked for */
+extern const Renderer g_rendererVulkan;       /* renderer_gles2d.c: RENDER_OPENGL slot through Vulkan (P8 V8.3, RenderMode = Vulkan) */
 extern const Renderer g_rendererVulkanScreen; /* renderer_vulkan.c: OpenGLScreen slot through Vulkan (P8 V8.1/V8.2) */
 extern int g_vulkanRequested;                 /* [Video] RenderMode = Vulkan was asked for */
 extern int g_vulkanActive;                    /* ... and the probe passed: Renderer_ForMode picks the Vulkan table */

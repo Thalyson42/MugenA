@@ -66,7 +66,8 @@ const Renderer *Renderer_ForMode(int mode)
 #endif
     case RENDER_OPENGL:
 #if defined(MUGEN_PLATFORM_ANDROID)
-        return &g_rendererGles;     /* config.c lets only RenderMode = GLES reach this on Android */
+        return g_vulkanActive ? &g_rendererVulkan   /* D-056: RenderMode = Vulkan, the GPU renderer on Vulkan */
+                              : &g_rendererGles;    /* config.c lets only RenderMode = GLES/Vulkan reach this on Android */
 #else
         return &g_rendererGl;
 #endif
