@@ -2,6 +2,12 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-04 · P8 · V8.1 Vulkan: instância, swapchain e tela limpa (D-054) (conversa P8 #1)
+Estado: **escrito, só checagem de sintaxe no host; falta CI e aparelho.** Branch `android/p8-vulkan`; o APK a instalar é o do commit de título `feat(p8): Vulkan V8.1, instance + swapchain + clear (RenderMode = Vulkan)`.
+**Como ligar:** `RenderMode = Vulkan` no `mugen.cfg` (o padrão continua `System`). Resultado esperado: a tela cicla de cor (~6 s por volta) e o jogo roda por trás (ainda não aparece: V8.2 mostra o buffer). Sem Vulkan utilizável, o log diz `vulkan: not usable (motivo); falling back to GLES.` e o jogo abre pelo GLES.
+**O que olhar:** (1) abre, cicla de cor, sem fechar; (2) no log: `vulkan: probe ok (device ...)`, `vulkan: swapchain WxH formato N images, present FIFO of [...], transform current 0x.. pre 0x..`, `vulkan: device ...`; (3) Home e volta (superfície recriada): a cor volta a ciclar? (4) `SUBOPTIMAL` aparece uma vez no log com a tela girada, sem travar. Mande o logcat (`grep -i -E "mugen|vulkan|fatal|signal"`).
+Arquivos: src/render/{vk_core.h,vk_core.c,renderer_vulkan.c} (novos), renderer.{h,c}, config.c, system.c, video.c, CMakeLists.txt, third_party/sdl12-compat/src/{SDL12_compat.c,SDL20_syms.h} (patch MUGEN-ANDROID), docs.
+
 ### 2026-12-03 · P7 · M7.2+M7.3 renderer GLES na GPU, `RenderMode = GLES` (D-053) (conversa P6 #1 no P7)
 Estado: **verificado no A065M (APK do commit 7991b16, relato do dono + logcat):** abre horizontal, menu, seleção, versus, luta e vitória sem erro, ~61 fps (CPU do motor 4–10 ms), Home e volta (a superfície é recriada e o jogo segue), `KeepAspect = 0` enche a tela. Correções no caminho: crash por shim de `glBindFramebuffer` do sdl12-compat (funções GL agora de libGLESv3) e janela GL abrindo em retrato (patch `MUGEN-ANDROID` do sdl12-compat, FULLSCREEN_DESKTOP). **Não verificado:** paridade fina de cores, PalFX e aditivos, quad projetivo do parallax, stage de 24/32 bits (D-049), modelos 3D (P9). Branch `android/p7-gles`. Sprites (índice 8 bits + paleta, RGBA, fontes), alvos em textura/FBO, retângulos/linhas/pixels e apresentação em letterbox, tudo na GPU.
 **Como ligar:** `RenderMode = GLES` no `mugen.cfg` (o padrão continua `System`; `OpenGL` do cfg padrão segue forçado para System). Se der erro, o log tem `gles: ... failed (motivo)`; voltar para `RenderMode = System`.

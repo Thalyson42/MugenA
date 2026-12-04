@@ -6425,6 +6425,46 @@ UnlockVideoRenderer(void)
 
 static void UpdateInputGrab(void);
 
+#ifdef __ANDROID__
+/* MUGEN-ANDROID (P8, D-054): Vulkan window for the engine's Vulkan renderer. sdl12-compat only knows how to make a GL window, and a
+   native window with an EGL surface cannot also get a Vulkan surface. When the engine sets Mugen_CompatVulkan before
+   SDL_SetVideoMode(... SDL_OPENGL ...), the SDL2 window is created with SDL_WINDOW_VULKAN instead of SDL_WINDOW_OPENGL, and no GL
+   context, GL scaling, swap interval or renderer is made: the surface is the same "OpenGL-style" 1.2 surface with no pixels.
+   The four Mugen_CompatVulkan* functions are thin wrappers over SDL_Vulkan_* (the engine has no SDL2 headers). */
+__attribute__((visibility("default"))) int Mugen_CompatVulkan = 0;
+#define MUGEN_COMPAT_VULKAN() (Mugen_CompatVulkan != 0)
+
+__attribute__((visibility("default"))) void *
+Mugen_CompatVulkanGetProcAddr(void)
+{
+    return VideoWindow20 ? SDL20_Vulkan_GetVkGetInstanceProcAddr() : NULL;
+}
+
+__attribute__((visibility("default"))) int
+Mugen_CompatVulkanExtensions(unsigned int *count, const char **names)
+{
+    return (VideoWindow20 && SDL20_Vulkan_GetInstanceExtensions(VideoWindow20, count, names)) ? 1 : 0;
+}
+
+__attribute__((visibility("default"))) int
+Mugen_CompatVulkanCreateSurface(void *instance, Uint64 *surface)
+{
+    return (VideoWindow20 && SDL20_Vulkan_CreateSurface(VideoWindow20, instance, surface)) ? 1 : 0;
+}
+
+__attribute__((visibility("default"))) void
+Mugen_CompatVulkanDrawableSize(int *w, int *h)
+{
+    *w = 0;
+    *h = 0;
+    if (VideoWindow20) {
+        SDL20_Vulkan_GetDrawableSize(VideoWindow20, w, h);
+    }
+}
+#else
+#define MUGEN_COMPAT_VULKAN() 0
+#endif
+
 static SDL_bool ShouldUseOpenGL(void)
 {
     /* Create an OpenGL window if the default renderer is OpenGL */
@@ -6471,6 +6511,9 @@ SetVideoModeImpl(int width, int height, int bpp, Uint32 flags12)
            UT2004 is known to use FBOs with SDL 1.2, and I assume idTech 4 games (Doom 3,
            Quake 4, Prey) do as well. */
         use_gl_scaling = WantOpenGLScaling;
+        if (MUGEN_COMPAT_VULKAN()) {
+            use_gl_scaling = SDL_FALSE;  /* MUGEN-ANDROID (P8): no GL at all, the engine letterboxes itself */
+        }
 
         /* default use_highdpi to false for OpenGL windows when not using
            OpenGL scaling as legacy OpenGL applications are unlikely to support
@@ -6540,6 +6583,11 @@ SetVideoModeImpl(int width, int height, int bpp, Uint32 flags12)
 
     SDL_assert((VideoSurface12->surface20 != NULL) == (VideoWindow20 != NULL));
 
+#ifdef __ANDROID__
+    if (VideoWindow20 && (((SDL20_GetWindowFlags(VideoWindow20) & SDL_WINDOW_VULKAN) != 0) != (MUGEN_COMPAT_VULKAN() != 0))) {
+        EndVidModeCreate();  /* MUGEN-ANDROID (P8): a Vulkan window and a GL window are not interchangeable (fallback from Vulkan to GLES) */
+    } else
+#endif
     if (VideoSurface12->surface20 && ((VideoSurface12->flags & SDL12_OPENGL) != (flags12 & SDL12_OPENGL))) {
         EndVidModeCreate();  /* rebuild the window if moving to/from a GL context */
     } else if ((flags12 & SDL12_OPENGL) && VideoSurface12->surface20 && (VideoSurface12->surface20->format->format != appfmt)) {
@@ -6654,12 +6702,14 @@ SetVideoModeImpl(int width, int height, int bpp, Uint32 flags12)
     } else if (!VideoWindow20) {  /* create it */
         int x = SDL_WINDOWPOS_UNDEFINED, y = SDL_WINDOWPOS_UNDEFINED;
         Uint32 flags20 = fullscreen_flags20;
-        if (flags12 & SDL12_OPENGL) { flags20 |= SDL_WINDOW_OPENGL; }
+        if (flags12 & SDL12_OPENGL) {
+            if (MUGEN_COMPAT_VULKAN()) { flags20 |= SDL_WINDOW_VULKAN; } else { flags20 |= SDL_WINDOW_OPENGL; }  /* MUGEN-ANDROID (P8) */
+        }
         if (flags12 & SDL12_RESIZABLE) { flags20 |= SDL_WINDOW_RESIZABLE; }
         if (flags12 & SDL12_NOFRAME) { flags20 |= SDL_WINDOW_BORDERLESS; }
         if (use_highdpi) { flags20 |= SDL_WINDOW_ALLOW_HIGHDPI; }
 
-        if (!(flags20 & SDL_WINDOW_OPENGL) && ShouldUseOpenGL()) {
+        if (!(flags20 & SDL_WINDOW_OPENGL) && !(flags20 & SDL_WINDOW_VULKAN) && ShouldUseOpenGL()) {
             flags20 |= SDL_WINDOW_OPENGL;
         }
 
@@ -6742,7 +6792,7 @@ SetVideoModeImpl(int width, int height, int bpp, Uint32 flags12)
         SDL_assert(!VideoTexture20);  /* either a new window or we destroyed all this */
         SDL_assert(!VideoRenderer20);
 
-        if (!VideoGLContext20) {
+        if (!VideoGLContext20 && !MUGEN_COMPAT_VULKAN()) {  /* MUGEN-ANDROID (P8): no GL context for a Vulkan window */
             VideoGLContext20 = SDL20_GL_CreateContext(VideoWindow20);
             if (!VideoGLContext20) {
                 return EndVidModeCreate();
@@ -6794,7 +6844,9 @@ SetVideoModeImpl(int width, int height, int bpp, Uint32 flags12)
             VideoSurface12->flags |= SDL12_OPENGLBLIT;
         }
 
-        if (vsync_env) {
+        if (MUGEN_COMPAT_VULKAN()) {
+            /* MUGEN-ANDROID (P8): nothing to set, the presentation mode belongs to the Vulkan swapchain */
+        } else if (vsync_env) {
             SDL20_GL_SetSwapInterval(SDL20_atoi(vsync_env));
         } else {
             SDL20_GL_SetSwapInterval(SwapInterval);

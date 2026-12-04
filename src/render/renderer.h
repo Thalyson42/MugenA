@@ -50,6 +50,9 @@ struct DrawParams;
 #define RENDERER_CAP_DEPTH_TARGETS      0x0040
 /* The palette texture is a native 1D texture (GL 2.x). Without it a backend stores the palette as a 256x1 2D texture (GLES). */
 #define RENDERER_CAP_PALETTE_1D         0x0080
+/* The window is a Vulkan window (Android, P8/D-054): SDL_OPENGL video mode with Mugen_CompatVulkan set, so sdl12-compat makes an
+ * SDL_WINDOW_VULKAN window without a GL context. Exclusive with RENDERER_CAP_GL_CONTEXT. */
+#define RENDERER_CAP_VULKAN_WINDOW      0x0100
 
 /* ---- operation types (signatures as in prim.c / glrender.c; the g_gfx* pointers are these cast to GfxFn) ---- */
 
@@ -127,6 +130,10 @@ extern const Renderer g_rendererGlScreen;
 extern const Renderer g_rendererGlesScreen;   /* renderer_gles.c: OpenGLScreen through GLES (P7 M7.1) */
 extern const Renderer g_rendererGles;         /* renderer_gles2d.c: everything on the GPU, RenderMode = GLES (P7 M7.2/M7.3) */
 extern int g_glesFull;                        /* [Video] RenderMode = GLES was asked for */
+extern const Renderer g_rendererVulkanScreen; /* renderer_vulkan.c: OpenGLScreen slot through Vulkan (P8 V8.1/V8.2) */
+extern int g_vulkanRequested;                 /* [Video] RenderMode = Vulkan was asked for */
+extern int g_vulkanActive;                    /* ... and the probe passed: Renderer_ForMode picks the Vulkan table */
+extern int Mugen_CompatVulkan;                /* libSDL.so (sdl12-compat, D-054): the next SDL_SetVideoMode(SDL_OPENGL) makes a Vulkan window */
 #endif
 extern const Renderer g_rendererGl;
 extern const Renderer g_rendererNone;

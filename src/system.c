@@ -19,6 +19,9 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "render/vk_core.h"   /* D-054: VkCore_Probe */
+#endif
 
 #define WINDOW_ICON_ID 101     /* icon resource in mugen.exe */
 
@@ -245,6 +248,17 @@ void System_Init(void)
         Log_Printf("android: RenderMode %i unsupported, using System (D-013)...", mode);
         g->render_mode = RENDER_SYSTEM;
         mode = RENDER_SYSTEM;
+    }
+#endif
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (g_vulkanRequested && mode == RENDER_OPENGL_SCREEN) {
+        /* D-054: probe Vulkan before the window exists (a Vulkan window cannot become a GL one without rebuilding it) */
+        if (VkCore_Probe()) {
+            g_vulkanActive = 1;
+        } else {
+            Log_Printf("vulkan: not usable (%s); falling back to GLES. ", VkCore_Error());
+            g_vulkanActive = 0;
+        }
     }
 #endif
     g_renderMode = mode;
