@@ -40,6 +40,8 @@ void Mugen_CompatVulkanDrawableSize(int *w, int *h);
 static void GpuTeardown(void);
 static void GpuWindowPassChanged(void);
 
+extern int g_vulkanValidation;      /* renderer_vulkan.c: [Video] VulkanValidation (D-057) */
+
 #define VKC_FRAMES 2            /* frames in flight */
 #define VKC_MAX_IMAGES 8
 #define VKC_MAX_EXT 12
@@ -136,6 +138,7 @@ static void GpuWindowPassChanged(void);
     X(vkCmdPushConstants) \
     X(vkCmdClearAttachments) \
     X(vkCmdSetBlendConstants) \
+    X(vkCmdCopyImageToBuffer) \
     X(vkCreatePipelineCache) \
     X(vkDestroyPipelineCache)
 
@@ -1141,8 +1144,11 @@ int VkCore_Init(void)
         SetError("SDL_Vulkan_GetInstanceExtensions failed", NULL);
         return 0;
     }
-    /* validation: only when the layer is in the APK (debug builds; packaging is a later P8 milestone) */
-    V.validation = HasInstanceLayer(VKC_VALIDATION_LAYER);
+    /* validation: only when asked ([Video] VulkanValidation = 1, D-057) and the layer is in the APK (debug builds, CI step) */
+    V.validation = g_vulkanValidation && HasInstanceLayer(VKC_VALIDATION_LAYER);
+    if (g_vulkanValidation && !V.validation) {
+        Log_Printf("vulkan: VulkanValidation = 1 but the layer %s is not in this APK. ", VKC_VALIDATION_LAYER);
+    }
     haveDebugUtils = V.validation && HasInstanceExtension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     if (haveDebugUtils) {
         exts[nExts++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
@@ -1276,7 +1282,7 @@ int VkCore_Init(void)
     snprintf(s_info, sizeof(s_info), "device '%s' (%s, vendor 0x%x, driver 0x%x), device api %u.%u.%u, queue family %u, validation layer %s",
              V.props.deviceName, DeviceTypeName(V.props.deviceType), (unsigned)V.props.vendorID, (unsigned)V.props.driverVersion,
              (unsigned)(V.props.apiVersion >> 22), (unsigned)((V.props.apiVersion >> 12) & 0x3ff), (unsigned)(V.props.apiVersion & 0xfff),
-             (unsigned)V.family, V.validation ? "ON" : "absent");
+             (unsigned)V.family, V.validation ? "ON" : g_vulkanValidation ? "absent" : "off");
     return 1;
 }
 

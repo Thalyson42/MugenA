@@ -292,6 +292,9 @@ int Config_Load(void)
     if (flag) {
         g_game->video_flags |= VIDEO_RESIZABLE;
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Ini_GetInt(ini, "vulkanvalidation", &g_vulkanValidation);
+#endif
     Ini_GetInt(ini, "stagefit", &g_game->stage_fit);
     Ini_GetInt(ini, "systemfit", &g_game->system_fit);
     g = g_game;

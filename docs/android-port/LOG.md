@@ -2,6 +2,12 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-04 · P8 · V8.4 Vulkan: validação opt-in, screenshot e contadores (D-057) (conversa P8 #1)
+Estado: **escrito, só checagem de sintaxe no host; falta CI e aparelho.** O V8.3 foi verificado (entrada abaixo). Branch `android/p8-vulkan`; o APK a instalar é o do commit de título `feat(p8): validation layer, screenshot readback, stats (V8.4)`.
+**Como ligar:** `RenderMode = Vulkan` e, em `[Video]`, `VulkanValidation = 1` (padrão 0: sem custo). O CI põe a camada de validação só no APK de debug; se não achar o release, o build segue sem ela e o log diz `... is not in this APK`.
+**O que olhar:** (1) o log: `validation layer ON` (e não `absent`); `vulkan: validation errors in this run: N` ao sair; qualquer `vulkan: validation ...` com a mensagem; (2) o jogo continua a 60 fps (a camada pesa um pouco: compare só sem ela); (3) a linha `vulkan: stats at frame ...` depois de ~1 min de luta: quantas "texturas reenviadas no quadro" (esperado: perto de 0); (4) F12 (teclado Bluetooth), se der: a captura sai em `shot` e o jogo continua; (5) Home e voltar.
+Arquivos: src/render/{vk_gpu.inc,vk_core.c,renderer_vulkan.c,renderer.h}, config.c, .github/workflows/android.yml, .gitignore, docs.
+
 ### 2026-12-04 · P8 · V8.3 Vulkan: sprites, paleta e PalFX na GPU, `RenderMode = Vulkan` completo (D-056) (conversa P8 #1)
 Estado: **verificado no A065M (relato do dono + logcat/perf):** visualmente nada fora do comum; `vulkan: probe ok`, swapchain 1600x720 x5, `Vulkan GPU layer: max texture 16384`, sem erro nem fallback; 550 blocos de perf: média 60,02 fps, CPU do motor 8,2 ms, update 2,24 ms (V8.2: 4,86 ms). 14 blocos abaixo de 55 fps, todos em carga (logic 17-44 ms) ou no Home/voltar (`dequeueBuffer -19` seguido de nova swapchain, como no V8.1). Sem camada de validação ainda (V8.4). O V8.2 tinha sido verificado antes (~59,98 fps, update 4,86 ms). Branch `android/p8-vulkan`; o APK a instalar é o do commit de título `feat(p8): Vulkan GPU renderer, RenderMode = Vulkan (V8.3)`.
 **Como ligar:** `RenderMode = Vulkan` no `mugen.cfg` (o padrão continua `System`). **Mudou:** `Vulkan` agora é o renderer completo (como `GLES`); o do V8.2 virou `RenderMode = VulkanScreen`. Resultado esperado: o jogo igual ao `RenderMode = GLES` (menu, seleção, luta).

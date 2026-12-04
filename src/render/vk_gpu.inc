@@ -116,6 +116,9 @@ static struct GpuState {
     int scX1, scY1, scX2, scY2, scWhole;
     int scDirty;
 
+    /* counters for the stats line (about once a minute, when something changed) */
+    unsigned long stUploads, stUploadBytes, stOrphans, stPipes, stLogged, stDraws;
+
     int vertexFullLogged;
     int noTargetLogged;
     int noSetLogged;
@@ -722,6 +725,9 @@ static int VkGpu_TexImage(unsigned int id, int kind, int w, int h, const void *p
     }
     if (t->image != VK_NULL_HANDLE &&
         (t->w != w || t->h != h || t->kind != kind || t->target != wantTarget || t->lastUse == G.seq)) {
+        if (t->lastUse == G.seq) {
+            G.stOrphans++;      /* a texture re-uploaded after being drawn in the same frame (the s_sysTex fallback) */
+        }
         GpuRetireImage(t);      /* a new image: the old one may still be read by this frame's commands or by earlier ones */
     }
     if (t->image == VK_NULL_HANDLE) {
@@ -778,6 +784,8 @@ static int VkGpu_TexImage(unsigned int id, int kind, int w, int h, const void *p
             return 0;
         }
         GpuFillPixels(dst, (const unsigned char *)pixels, w, h, kind);
+        G.stUploads++;
+        G.stUploadBytes += (unsigned long)size;
         GpuImageBarrier(cb, t->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, GPU_USE_STAGES,
                         VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -1027,6 +1035,7 @@ static VkPipeline GpuPipeline(int window, int idx)
         return VK_NULL_HANDLE;
     }
     G.pipe[window][idx] = p;
+    G.stPipes++;
     return p;
 }
 
@@ -1475,6 +1484,7 @@ static void GpuDrawSpriteEx(const GlesSprite *s, int noAlpha)
     vb = G.vbuf[G.slot];
     vkCmdBindVertexBuffers(G.rcb, 0, 1, &vb, &off);
     vkCmdDraw(G.rcb, 4, 1, 0, 0);
+    G.stDraws++;
     t->lastUse = G.seq;
     p->lastUse = G.seq;
 }
@@ -1576,13 +1586,97 @@ static void VkGpu_DrawSolid(int prim, const float *xy, int n, float r, float g, 
     vkCmdDraw(G.rcb, (uint32_t)count, 1, 0, 0);
 }
 
-/* V8.4: the readback of a render target. */
+/*
+ * The readback of the bound render target (screenshot, V8.4): the pass on it is ended, its image is copied to a host buffer, and the
+ * commands recorded so far are submitted and waited for (a stall, only on a screenshot); the frame then goes on in the same command
+ * buffer. Not possible once the window pass is in the frame (the swapchain image is acquired and must be presented by the final
+ * submit): 0 then.
+ */
 static int VkGpu_ReadTarget(int w, int h, unsigned char *out)
 {
-    (void)w;
-    (void)h;
-    (void)out;
-    return 0;
+    GTex *t;
+    VkBuffer buf = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    unsigned char *map = NULL;
+    VkBufferImageCopy cp;
+    VkCommandBuffer cbs[2];
+    VkCommandBufferBeginInfo bi;
+    VkSubmitInfo si;
+    VkResult r;
+    int n = 0, ok = 0;
+
+    if (G.tgtKind != GT_TEX || out == NULL || !GpuFrameOpen()) {
+        return 0;
+    }
+    t = GpuTexAt(G.tgtTex);
+    if (t == NULL || t->image == VK_NULL_HANDLE || !t->target || w <= 0 || h <= 0 || w > t->w || h > t->h || G.haveImage) {
+        return 0;
+    }
+    GpuEndPass();
+    if (!GpuMakeBuffer((VkDeviceSize)w * (VkDeviceSize)h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &buf, &mem, &map)) {
+        GpuDestroyBuffer(&buf, &mem, &map);
+        return 0;
+    }
+    GpuImageBarrier(G.rcb, t->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0,
+                    VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    memset(&cp, 0, sizeof(cp));
+    cp.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    cp.imageSubresource.layerCount = 1;
+    cp.imageExtent.width = (uint32_t)w;
+    cp.imageExtent.height = (uint32_t)h;
+    cp.imageExtent.depth = 1;
+    vkCmdCopyImageToBuffer(G.rcb, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf, 1, &cp);
+    GpuImageBarrier(G.rcb, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0,
+                    VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, GPU_USE_STAGES);
+    if (G.ucbOpen) {
+        if (vkEndCommandBuffer(G.ucb[G.slot]) == VK_SUCCESS) {
+            cbs[n++] = G.ucb[G.slot];
+        }
+        G.ucbOpen = 0;
+    }
+    if (vkEndCommandBuffer(G.rcb) != VK_SUCCESS) {
+        GpuDestroyBuffer(&buf, &mem, &map);
+        G.frameOpen = 0;        /* the frame is lost; the next call opens a new one */
+        return 0;
+    }
+    cbs[n++] = G.rcb;
+    vkResetFences(V.device, 1, &V.inFlight[G.slot]);
+    memset(&si, 0, sizeof(si));
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.commandBufferCount = (uint32_t)n;
+    si.pCommandBuffers = cbs;
+    r = vkQueueSubmit(V.queue, 1, &si, V.inFlight[G.slot]);
+    if (r == VK_SUCCESS) {
+        r = vkWaitForFences(V.device, 1, &V.inFlight[G.slot], VK_TRUE, 5000000000ull);
+    } else {
+        vkQueueSubmit(V.queue, 0, NULL, V.inFlight[G.slot]);
+    }
+    if (r == VK_SUCCESS) {
+        memcpy(out, map, (size_t)w * (size_t)h * 4);
+        ok = 1;
+    } else {
+        FailVk("screenshot readback", r);
+    }
+    GpuDestroyBuffer(&buf, &mem, &map);
+    /* the frame goes on: begin the command buffer again (its commands have run) */
+    vkResetCommandBuffer(G.rcb, 0);
+    memset(&bi, 0, sizeof(bi));
+    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (vkBeginCommandBuffer(G.rcb, &bi) != VK_SUCCESS) {
+        G.frameOpen = 0;
+        return ok;
+    }
+    {
+        static const float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+        vkCmdSetBlendConstants(G.rcb, zero);
+    }
+    G.bound = VK_NULL_HANDLE;
+    G.scDirty = 1;
+    return ok;
 }
 
 /* ---- end of frame ---- */
@@ -1666,6 +1760,16 @@ static void VkGpu_Swap(void)
     V.frames++;
     G.frameOpen = 0;
     G.haveImage = 0;
+    if (V.frames % 3600 == 0) {
+        unsigned long sig = G.stUploads + G.stOrphans + G.stPipes;
+
+        if (sig != G.stLogged) {
+            G.stLogged = sig;
+            Log_Printf("vulkan: stats at frame %lu: %lu sprite draws, %lu texture uploads (%lu MiB), %lu textures re-uploaded in the frame they were drawn, %lu pipelines, %d memory blocks, %u dead images waiting, validation errors %u. ",
+                       V.frames, G.stDraws, G.stUploads, G.stUploadBytes >> 20, G.stOrphans, G.stPipes, G.nblocks, G.ndead,
+                       s_validationErrors);
+        }
+    }
 }
 
 /* ---- init / teardown ---- */

@@ -1,7 +1,7 @@
 /*
  * RENDER_OPENGL_SCREEN on Android through Vulkan (P8 V8.1/V8.2, D-054/D-055): like renderer_gles.c, the engine draws with the
  * software renderer into the RGB565 screen buffer and the buffer is shown by the GPU backend (vk_core.c: staging buffer, texture,
- * a letterboxed quad). Selected by [Video] RenderMode = Vulkan; init failure falls back to GLES (video.c).
+ * a letterboxed quad). Selected by [Video] RenderMode = VulkanScreen (V8.3, D-056: RenderMode = Vulkan is the full renderer, renderer_gles2d.c); init failure falls back to GLES (video.c).
  * Everything is under MUGEN_PLATFORM_ANDROID.
  */
 #if defined(MUGEN_PLATFORM_ANDROID)
@@ -18,6 +18,7 @@ void Mugen_PerfFrame(void);
 
 int g_vulkanRequested;
 int g_vulkanActive;
+int g_vulkanValidation;     /* [Video] VulkanValidation = 1: enable VK_LAYER_KHRONOS_validation when the APK carries it (D-057) */
 
 static int Vk_Init(void)
 {
