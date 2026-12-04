@@ -2,6 +2,13 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-04 · P8 · V8.2 Vulkan: o buffer do software aparece pela GPU (D-055) (conversa P8 #1)
+Estado: **escrito, só checagem de sintaxe/`spirv-val` no host; falta CI e aparelho.** O V8.1 foi **verificado no A065M** (logcat do dono: probe ok no Mali-G52 MC2, swapchain 1600x720, 61 fps, Home/volta recria o swapchain sem erro). Branch `android/p8-vulkan`; o APK a instalar é o do commit de título `feat(p8): Vulkan V8.2, screen buffer as a texture (D-055)`.
+**Como ligar:** `RenderMode = Vulkan` (como no V8.1). Resultado esperado: o jogo **aparece** (menu, seleção, luta), 1280x720 centralizado com barras pretas. Se algo falhar o log traz `vulkan: ... failed (motivo)`; sem Vulkan utilizável cai para GLES.
+**O que olhar:** (1) cores certas (azul/vermelho não trocados) e imagem não invertida; (2) tamanho/letterbox iguais ao `RenderMode = GLES`/`OpenGLScreen`; (3) sem tremida/atraso; (4) `perf` (deve ficar perto do GLES); (5) Home e volta continua mostrando o jogo; (6) linha `vulkan: screen texture 1280x720 R5G6B5 ...` no log.
+**Shaders:** GLSL em `src/render/vk_shaders/`, SPIR-V gerado por `tools/p8/build-spirv.sh` e commitado em `src/render/vk_spirv.h` (D-008 fechado em D-055).
+Arquivos: src/render/{vk_core.c,vk_core.h,renderer_vulkan.c,vk_spirv.h,vk_shaders/screen.vert,vk_shaders/screen.frag}, tools/p8/build-spirv.sh, docs.
+
 ### 2026-12-04 · P8 · V8.1 Vulkan: instância, swapchain e tela limpa (D-054) (conversa P8 #1)
 Estado: **escrito, só checagem de sintaxe no host; falta CI e aparelho.** Branch `android/p8-vulkan`; o APK a instalar é o do commit de título `feat(p8): Vulkan V8.1, instance + swapchain + clear (RenderMode = Vulkan)`.
 **Como ligar:** `RenderMode = Vulkan` no `mugen.cfg` (o padrão continua `System`). Resultado esperado: a tela cicla de cor (~6 s por volta) e o jogo roda por trás (ainda não aparece: V8.2 mostra o buffer). Sem Vulkan utilizável, o log diz `vulkan: not usable (motivo); falling back to GLES.` e o jogo abre pelo GLES.

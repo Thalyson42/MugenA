@@ -1,16 +1,13 @@
 /*
- * RENDER_OPENGL_SCREEN on Android through Vulkan (P8 V8.1, D-054): like renderer_gles.c, the engine draws with the software
- * renderer into the RGB565 screen buffer and the buffer is shown by the GPU backend. V8.1 only proves the backend: the window is
- * a Vulkan window, the swapchain runs, and every presented frame clears the screen to a slowly cycling colour (the game plays
- * behind it, invisibly). V8.2 shows the buffer. Selected by [Video] RenderMode = Vulkan; init failure falls back to GLES (video.c).
+ * RENDER_OPENGL_SCREEN on Android through Vulkan (P8 V8.1/V8.2, D-054/D-055): like renderer_gles.c, the engine draws with the
+ * software renderer into the RGB565 screen buffer and the buffer is shown by the GPU backend (vk_core.c: staging buffer, texture,
+ * a letterboxed quad). Selected by [Video] RenderMode = Vulkan; init failure falls back to GLES (video.c).
  * Everything is under MUGEN_PLATFORM_ANDROID.
  */
 #if defined(MUGEN_PLATFORM_ANDROID)
 #define WIN32_LEAN_AND_MEAN
 #include "platform/platform.h"
 #include "platform/perf_hooks.h"
-
-#include <math.h>
 
 #include "mugen.h"
 #include "render/vk_core.h"
@@ -46,15 +43,13 @@ static void Vk_Resize(int width, int height)
 
 static void Vk_Swap(void)
 {
-    /* the frame is presented by VkCore_Frame */
+    /* the frame is presented by VkCore_FrameScreen (in Vk_Present) */
 }
 
 static void MUGEN_CDECL Vk_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
 {
     static int errors = 0;
-    static unsigned int frame = 0;
     SDL_Surface *surface = Gfx_PresentBegin(set, sprite);
-    float t;
 
     if (surface == NULL) {
         return;
@@ -62,8 +57,7 @@ static void MUGEN_CDECL Vk_Present(SpriteSet *set, int sprite, float x, float y,
     Mugen_WatchdogBeat();
     Mugen_PerfFrame();
     Mugen_PerfEnter(MUGEN_PERF_UPDATE);
-    t = (float)(frame++ % 360u) * (6.2831853f / 360.0f);        /* a full colour cycle every 6 s at 60 fps */
-    if (!VkCore_Frame(0.5f + 0.5f * sinf(t), 0.5f + 0.5f * sinf(t + 2.0944f), 0.5f + 0.5f * sinf(t + 4.1888f)) && errors++ < 5) {
+    if (!VkCore_FrameScreen(surface->pixels, surface->pitch, surface->w, surface->h) && errors++ < 5) {
         Log_Printf("vulkan: frame failed (%s). ", VkCore_Error());
     }
     Mugen_PerfLeave();

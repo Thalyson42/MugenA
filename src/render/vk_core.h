@@ -24,9 +24,10 @@ void VkCore_Deinit(void);
 /* The window size or orientation changed: the swapchain is rebuilt at the next frame. */
 void VkCore_Resized(void);
 
-/* One frame: acquire an image, clear it to the colour (0..1), present. 1 = ok (or nothing to do: window hidden, swapchain being
- * rebuilt); 0 = a Vulkan error (VkCore_Error()). */
-int VkCore_Frame(float r, float g, float b);
+/* One frame: the w x h RGB565 screen buffer (pitch in bytes; NULL: only clear) is copied through a staging buffer into a texture and drawn
+ * as a quad, letterboxed in the window (nearest filtering, black bars), then presented. 1 = ok (or nothing to do: window hidden,
+ * swapchain being rebuilt); 0 = a Vulkan error (VkCore_Error()). */
+int VkCore_FrameScreen(const void *pixels, int pitch, int w, int h);
 
 const char *VkCore_Error(void);
 const char *VkCore_Info(void);                  /* instance, device, validation: one line, after VkCore_Init */
