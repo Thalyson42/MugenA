@@ -121,7 +121,7 @@ existente sem alterar `cmdinput.c`; gamepad (SDL joystick/GameController) e tecl
 **Pronto quando:** partida completa jogável só por toque e por gamepad.
 
 ## P11 — App shell, dados do jogo e ciclo de vida
-**Estado:** EM ANDAMENTO. Feito: launcher, pasta do usuário, imersão/notch (D-043/D-044). Marcos: M11.1 tela "Vídeo" (D-061, escrito); M11.2 ciclo de vida (pausar motor e áudio, pouca memória); M11.3 `mugen.cfg` por plataforma; M11.4 instalação limpa e fechamento. Escala fora do escopo.
+**Estado:** EM ANDAMENTO. Feito: launcher, pasta do usuário, imersão/notch (D-043/D-044). Marcos: M11.1 tela "Vídeo" (D-061, escrito); M11.2 ciclo de vida (já coberto; só logs, D-062, escrito); M11.3 `mugen.cfg` por plataforma; M11.4 instalação limpa e fechamento. Escala fora do escopo.
 **Tarefas:** Activity/launcher Kotlin; seleção do diretório do M.U.G.E.N (SAF ou cópia — D-005); validação de dados; tela de configuração
 (renderer GLES/Vulkan, resolução, escala); tratamento de rotação/fullscreen/notch; pause/resume/low-memory; `mugen.cfg` por plataforma.
 **Levar:** `android/*` (módulo Gradle), `src/platform/*`, `src/config.c`, `src/system.c`, `docs/android-port/LOG.md`.

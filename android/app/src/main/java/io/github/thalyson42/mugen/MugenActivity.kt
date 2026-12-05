@@ -93,7 +93,19 @@ class MugenActivity : SDLActivity() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) Log.w("mugen", "onTrimMemory level=$level")
+        // P11 M11.2 (D-062): every level from "UI hidden" up, with the resident memory, so a device log shows what the system asked for
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) Log.w("mugen-life", "onTrimMemory level=$level rss=${rssMiB()}")
+    }
+
+    /** Resident memory of the process in MiB (from /proc/self/status), or -1. */
+    private fun rssMiB(): Long = try {
+        java.io.File("/proc/self/status").readLines().firstOrNull { it.startsWith("VmRSS:") }
+            ?.filter { it.isDigit() }?.toLong()?.div(1024) ?: -1
+    } catch (e: Exception) { -1 }
+
+    override fun onStop() {
+        Log.i("mugen-life", "onStop rss=${rssMiB()}")
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -116,6 +128,7 @@ class MugenActivity : SDLActivity() {
     }
 
     override fun onPause() {
+        Log.i("mugen-life", "onPause")
         overlay?.releaseAll()       // nothing stays pressed in the background
         GamepadInput.releaseAll()
         super.onPause()
@@ -133,6 +146,7 @@ class MugenActivity : SDLActivity() {
 
     override fun onResume() {
         super.onResume()
+        Log.i("mugen-life", "onResume rss=${rssMiB()}")
         Native.activity = this      // the engine's error dialog (Native.showError) has to appear over this activity
         InputPrefs.load(this)       // the controls screen may have changed them
         KeyMap.refresh(GameFolder.current(this))

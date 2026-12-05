@@ -48,6 +48,9 @@ void System_SetWindowIcon(void)
 /* 0x0041E260: g_onActivate callback. */
 void System_OnActivate(int gained)
 {
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Log_Printf("android: app %s (frame timer %ld).\n", gained ? "in the foreground" : "in the background", (long)Timer_GetTicks());
+#endif
     if (gained) {
         System_OnFocusGained(gained);
     } else {

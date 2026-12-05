@@ -2,6 +2,11 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P11 · M11.2 ciclo de vida: só observação (D-062) (conversa P9/P11 #1)
+Estado: **escrito, só leitura de código; falta CI e aparelho.** Branch `android/p11-shell`. O levantamento mostrou que o essencial já existe (SDL bloqueia o laço em segundo plano, `Timer_ResetFrame` ao voltar, modos de segundo plano do áudio, `releaseAll`, recriação após morte do processo, swapchain recriada). Acrescentei logs: tag `mugen-life` (`onPause`, `onResume`, `onStop`, `onTrimMemory`, com `rss` em MiB) e `android: app in the foreground/background` no log do motor.
+**Como testar:** ver D-062 (Home 30 s e voltar; tela apagada; outro app por cima; muitos apps até o sistema matar o processo). **O que olhar:** o jogo retoma sem correr quadros, som e botões normais, sem `fatal`/`signal`, `rss` razoável.
+Arquivos: MugenActivity.kt, src/system.c, docs.
+
 ### 2026-12-05 · P11 · M11.1 tela "Vídeo": renderer e resolução no mugen.cfg (D-061) (conversa P9/P11 #1)
 Estado: **escrito, só o algoritmo do cfg testado no host; falta CI e aparelho.** Branch `android/p11-shell`. Launcher: "Controles" (antigo "Configurações") e novo "Vídeo" (`VideoActivity`); `VideoCfg` edita só a chave pedida do `data/mugen.cfg` (comentários, CRLF e bytes preservados, `.bak` na primeira alteração).
 **Como testar:** ver D-061 (Vídeo → Vulkan + 960x540 → Jogar; depois GLES e Software; conferir que as teclas do cfg continuam iguais).
