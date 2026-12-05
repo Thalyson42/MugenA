@@ -2,6 +2,12 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P11 · M11.1 tela "Vídeo": renderer e resolução no mugen.cfg (D-061) (conversa P9/P11 #1)
+Estado: **escrito, só o algoritmo do cfg testado no host; falta CI e aparelho.** Branch `android/p11-shell`. Launcher: "Controles" (antigo "Configurações") e novo "Vídeo" (`VideoActivity`); `VideoCfg` edita só a chave pedida do `data/mugen.cfg` (comentários, CRLF e bytes preservados, `.bak` na primeira alteração).
+**Como testar:** ver D-061 (Vídeo → Vulkan + 960x540 → Jogar; depois GLES e Software; conferir que as teclas do cfg continuam iguais).
+**O que olhar:** os valores atuais na tela batem com o cfg; o jogo inicia com o renderer escolhido (linhas `vulkan:`/`gles:` do log); sem `fatal`.
+Arquivos: android/app/src/main/{java/.../VideoCfg.kt,VideoActivity.kt,LauncherActivity.kt,AndroidManifest.xml}, docs.
+
 ### 2026-12-05 · P9 · pulado (D-060) (conversa P9 #1)
 Estado: **decisão do dono, sem código.** Sem stages 3D, nada do P9 tem uso (`stage3d.c`, `bg3d.c` e os shaders dependem do `model.c`). Conferido no código: no Android `Model_Upload` sai cedo (`g_glInitialized` só liga no `glrender.c`), então o modelo não desenha e não há crash. Plano do D-059 guardado. Próxima: P11.
 Arquivos: docs/android-port/{03-decisoes,02-fases,README,LOG}.md.
