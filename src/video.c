@@ -177,9 +177,17 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
         if (g_vretrace) {
             SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, 1);
         }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    } else if (Renderer_Has(RENDERER_CAP_VULKAN_WINDOW)) {
+        /* D-054 (P8): same flags the GL window gets, but sdl12-compat is told to make a Vulkan window instead */
+        sdl_flags = SDL_OPENGL | SDL_HWSURFACE | VIDEO_SDL_HWACCEL;
+#endif
     } else {
         sdl_flags = SDL_HWSURFACE;
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Mugen_CompatVulkan = Renderer_Has(RENDERER_CAP_VULKAN_WINDOW) ? 1 : 0;
+#endif
     if (flags & VIDEO_FULLSCREEN) {
         sdl_flags |= SDL_FULLSCREEN;
     }
@@ -222,6 +230,19 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
     g_unused50424C = 0;
     SDL_ShowCursor((sdl_flags & SDL_FULLSCREEN) ? SDL_DISABLE : SDL_ENABLE);
     if (g_renderer->init != NULL && !g_renderer->init()) {
+#if defined(MUGEN_PLATFORM_ANDROID)
+        if (g_vulkanActive) {
+            /* D-054: Vulkan failed after the window exists. Release it, pick the GLES table of the same mode and set the video
+             * mode again: sdl12-compat rebuilds the window as a GL one (Mugen_CompatVulkan is 0 now). */
+            Log_Printf("vulkan: initialisation failed, falling back to GLES. ");
+            if (g_renderer->deinit != NULL) {
+                g_renderer->deinit();
+            }
+            g_vulkanActive = 0;
+            Renderer_Select(g_renderMode);
+            return Video_SetMode(game_width, game_height, width, height, depth, flags);
+        }
+#endif
         return 0;
     }
     Gfx_SetRenderTarget(NULL, 0);

@@ -74,4 +74,34 @@ void GlesGl_Blit(unsigned int tex, float x, float y, float w, float h);
 /* RGBA pixels of the whole bound texture target, top row first (the target stores it so). 0 for the window. */
 int GlesGl_ReadTarget(int w, int h, unsigned char *out);
 
+/*
+ * The functions above as a table, so that renderer_gles2d.c drives either the GLES layer (gles_gl.c: g_glesGpuApi) or the Vulkan
+ * layer (vk_core.c, vk_gpu.inc: g_vkGpuApi, P8 V8.3/D-056). Swap is NULL for GLES (the caller swaps the GL buffers); for
+ * Vulkan it ends the frame: submit and present.
+ */
+typedef struct GlesGpuApi {
+    int (*Init)(void);
+    void (*Deinit)(void);
+    const char *(*Info)(void);
+    const char *(*Error)(void);
+    int (*MaxTextureSize)(void);
+    unsigned int (*TexNew)(void);
+    void (*TexDelete)(unsigned int id);
+    int (*TexImage)(unsigned int id, int kind, int w, int h, const void *pixels);
+    int (*PaletteImage)(unsigned int id, const void *rgba256);
+    void (*SetTarget)(unsigned int tex, int w, int h);
+    void (*Scissor)(int x1, int y1, int x2, int y2, int whole_target);
+    void (*Clear)(float r, float g, float b);
+    void (*ClearWindow)(void);
+    void (*RefreshWindowSize)(void);
+    void (*DrawSprite)(const GlesSprite *s);
+    void (*DrawSolid)(int prim, const float *xy, int n, float r, float g, float b, int kind, float src, float dst);
+    void (*Blit)(unsigned int tex, float x, float y, float w, float h);
+    int (*ReadTarget)(int w, int h, unsigned char *out);
+    void (*Swap)(void);
+} GlesGpuApi;
+
+extern const GlesGpuApi g_glesGpuApi;
+extern const GlesGpuApi g_vkGpuApi;
+
 #endif

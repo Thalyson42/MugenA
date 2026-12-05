@@ -254,6 +254,16 @@ int Config_Load(void)
             /* D-052: the GPU renderer of the Android port: the OpenGL renderer slot with GLES behind it */
             g_game->render_mode = RENDER_OPENGL;
             g_glesFull = 1;
+        } else if (_stricmp(value, "vulkan") == 0) {
+            /* D-056 (P8 V8.3): the GPU renderer of the GLES mode with Vulkan behind it; falls back to GLES (g_glesFull stays set)
+             * when Vulkan is not usable (system.c, video.c) */
+            g_game->render_mode = RENDER_OPENGL;
+            g_glesFull = 1;
+            g_vulkanRequested = 1;
+        } else if (_stricmp(value, "vulkanscreen") == 0) {
+            /* D-054 (P8 V8.2): the OpenGLScreen slot (software drawing, the screen shown through Vulkan) */
+            g_game->render_mode = RENDER_OPENGL_SCREEN;
+            g_vulkanRequested = 1;
 #endif
         } else if (_stricmp(value, "openglscreen") == 0) {
             g_game->render_mode = RENDER_OPENGL_SCREEN;
@@ -282,6 +292,10 @@ int Config_Load(void)
     if (flag) {
         g_game->video_flags |= VIDEO_RESIZABLE;
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Ini_GetInt(ini, "vulkanvalidation", &g_vulkanValidation);
+    Ini_GetInt(ini, "vulkandebugfail", &g_vulkanDebugFail);        /* REMOVER-NO-RELEASE (item 10) */
+#endif
     Ini_GetInt(ini, "stagefit", &g_game->stage_fit);
     Ini_GetInt(ini, "systemfit", &g_game->system_fit);
     g = g_game;

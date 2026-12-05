@@ -86,11 +86,13 @@ set(MUGEN_SOURCES
   src/prim.c
   src/render/gles_gl.c
   src/render/gles_present.c
+  src/render/vk_core.c
   src/render/renderer.c
   src/render/renderer_gles.c
   src/render/renderer_gles2d.c
   src/render/renderer_gl.c
   src/render/renderer_soft.c
+  src/render/renderer_vulkan.c
   src/result.c
   src/round.c
   src/sctrl.c

@@ -141,6 +141,13 @@ SDL20_SYM(int,GL_MakeCurrent,(SDL_Window *a, SDL_GLContext b),(a,b),return)
 SDL20_SYM(void,GL_SwapWindow,(SDL_Window *a),(a),)
 SDL20_SYM(void,GL_DeleteContext,(SDL_GLContext a),(a),)
 SDL20_SYM(void,GL_GetDrawableSize,(SDL_Window *a, int *b, int *c),(a,b,c),)
+#ifdef __ANDROID__
+/* MUGEN-ANDROID (P8, D-054): Vulkan window support. VkInstance and VkSurfaceKHR are passed as plain pointers/64-bit integers (same ABI). */
+SDL20_SYM(void *,Vulkan_GetVkGetInstanceProcAddr,(void),(),return)
+SDL20_SYM(SDL_bool,Vulkan_GetInstanceExtensions,(SDL_Window *a, unsigned int *b, const char **c),(a,b,c),return)
+SDL20_SYM(SDL_bool,Vulkan_CreateSurface,(SDL_Window *a, void *b, Uint64 *c),(a,b,c),return)
+SDL20_SYM(void,Vulkan_GetDrawableSize,(SDL_Window *a, int *b, int *c),(a,b,c),)
+#endif
 SDL20_SYM(void,GetClipRect,(SDL_Surface *a, SDL_Rect *b),(a,b),)
 SDL20_SYM(SDL_bool,SetClipRect,(SDL_Surface *a, const SDL_Rect *b),(a,b),return)
 SDL20_SYM(int,FillRect,(SDL_Surface *a,const SDL_Rect *b,Uint32 c),(a,b,c),return)

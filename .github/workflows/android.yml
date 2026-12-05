@@ -33,6 +33,27 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35"
 
+      - name: Vulkan validation layer into the debug APK (P8 V8.4, D-057)
+        # Only the debug APK carries it (src/debug/jniLibs). The engine turns it on only with [Video] VulkanValidation = 1. If no
+        # release with an Android build of the layer is found, the build goes on without it (the engine logs that it is absent).
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build/vvl android/app/src/debug/jniLibs/arm64-v8a
+          for tag in $(gh release list --repo KhronosGroup/Vulkan-ValidationLayers --limit 12 --json tagName --jq '.[].tagName'); do
+            if gh release download "$tag" --repo KhronosGroup/Vulkan-ValidationLayers --pattern 'android-binaries-*.zip' --dir build/vvl 2>/dev/null; then
+              echo "validation layer release: $tag"
+              break
+            fi
+          done
+          zip=$(ls build/vvl/android-binaries-*.zip | head -1)
+          unzip -q -o "$zip" -d build/vvl/x
+          so=$(find build/vvl/x -path '*arm64-v8a*' -name libVkLayer_khronos_validation.so | head -1)
+          test -n "$so"
+          cp "$so" android/app/src/debug/jniLibs/arm64-v8a/
+          ls -l android/app/src/debug/jniLibs/arm64-v8a/
+
       - name: assembleDebug
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug

@@ -59,13 +59,15 @@ const Renderer *Renderer_ForMode(int mode)
         return &g_rendererSystem;
     case RENDER_OPENGL_SCREEN:
 #if defined(MUGEN_PLATFORM_ANDROID)
-        return &g_rendererGlesScreen;   /* D-052: the same mode, shown through GLES */
+        return g_vulkanActive ? &g_rendererVulkanScreen    /* D-054: ... or through Vulkan (RenderMode = Vulkan) */
+                              : &g_rendererGlesScreen;     /* D-052: the same mode, shown through GLES */
 #else
         return &g_rendererGlScreen;
 #endif
     case RENDER_OPENGL:
 #if defined(MUGEN_PLATFORM_ANDROID)
-        return &g_rendererGles;     /* config.c lets only RenderMode = GLES reach this on Android */
+        return g_vulkanActive ? &g_rendererVulkan   /* D-056: RenderMode = Vulkan, the GPU renderer on Vulkan */
+                              : &g_rendererGles;    /* config.c lets only RenderMode = GLES/Vulkan reach this on Android */
 #else
         return &g_rendererGl;
 #endif

@@ -100,6 +100,7 @@ pilha de matrizes (uniforms), `glPushAttrib`, textura 1D → 2D Nx1; FBO core; p
 **Pronto quando:** paridade visual com o GL desktop nos cenários de teste (capturas de tela comparadas); sem erros GL em `glGetError` no log. Inclui stages com sprites de fundo de 24/32 bits (hoje não desenhados no renderer software, D-049).
 
 ## P8 — Backend Vulkan  **(Marco M3)**
+**Estado:** CONCLUÍDA, aguardando o PR para `android/main` (D-054 a D-058). Marcos: V8.1 instância + swapchain + tela limpa (verificado no A065M); V8.2 buffer do software como textura (verificado no A065M, D-055; SPIR-V pré-compilado fecha o D-008); V8.3 sprites/paleta/PalFX na GPU (verificado no A065M, D-056: `RenderMode = Vulkan` é o renderer completo, a variante do V8.2 virou `VulkanScreen`); V8.4 validação opt-in no APK de debug, screenshot por readback e contadores (verificado, 0 erros de validação, D-057; primitivas e alvos já vieram no V8.3); V8.5 teste dos fallbacks por `VulkanDebugFail` (verificado no A065M, D-058; resize/resume já verificados desde o V8.1).
 **Tarefas:** instância/dispositivo/fila, swapchain (recriar em resize/resume), render pass/dynamic rendering, pipelines por variante
 (palfx × quad especial × blend), descritores de textura/paleta, upload staging, render targets (`GlVbuf`), clip rect via scissor,
 readback para screenshot; shaders em GLSL→SPIR-V (glslang/shaderc no build, D-008 a abrir); validação via layers em debug; detecção e fallback para GLES.
