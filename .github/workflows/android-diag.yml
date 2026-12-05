@@ -4,8 +4,14 @@ name: Android diagnostic APK
 # layer, VulkanDebugFail). It never runs by itself: start it by hand (Actions > Android diagnostic APK > Run workflow, or
 # `gh workflow run "Android diagnostic APK" --ref <branch>`). The APK has the package suffix ".diag", so it installs next to the
 # release app, and it is published as the rolling pre-release "android-diag" of this repository (and as a workflow artifact).
+#
+# GitHub only lists a workflow_dispatch workflow in the Actions tab once its file is on the DEFAULT branch, and this repository's
+# default branch is not android/main. So there is a second way to start it that works from any branch: pushing a tag named
+# diag-* (the build is of the tagged commit), see docs/android-port/LOG.md for the command.
 on:
   workflow_dispatch:
+  push:
+    tags: ['diag-*']
 
 permissions:
   contents: write
