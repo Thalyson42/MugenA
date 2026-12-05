@@ -108,6 +108,7 @@ readback para screenshot; shaders em GLSL→SPIR-V (glslang/shaderc no build, D-
 **Pronto quando:** paridade com o GLES nas mesmas capturas; sem erros de validação; troca de backend por config.
 
 ## P9 — Modelos 3D e shaders de ambiente
+**Estado:** EM ANDAMENTO (D-059). Marcos: M9.1 plano (feito); M9.2 modelos no GLES 3.0; M9.3 modelos no Vulkan; M9.4 `bg3d.c` e fechamento.
 **Tarefas:** portar `model.c`, `bg3d.c`, `model.*`, `shadow.*`, `env_*.frag` para os dois backends (depth, sombras, cubemap/panorama, filtro de ambiente);
 cgltf/stb em ARM; limites de GLES (formatos de profundidade, extensões).
 **Levar:** `src/model.c`, `src/bg3d.c`, `src/shaders/*`, `third_party/cgltf-1.14/`, `third_party/stb/`, `docs/android-port/render-api.md`.
