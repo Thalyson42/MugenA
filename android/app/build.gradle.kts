@@ -19,8 +19,9 @@ android {
         applicationId = "io.github.thalyson42.mugen"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-p1"
+        // M12.2 (D-065): the release workflow passes the real version (-PmugenVersionName / -PmugenVersionCode); local and CI builds keep the defaults
+        versionCode = (project.findProperty("mugenVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("mugenVersionName") as String?) ?: "0.1.0-p12"
 
         // D-001: arm64-v8a only, native execution.
         ndk { abiFilters += "arm64-v8a" }
@@ -66,6 +67,17 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // M12.2 (D-065): the real release key. It exists only when the four MUGEN_RELEASE_* variables are set (release workflow, or the owner's
+        // shell); the key file itself is never in the repository. Without them the release type falls back to the debug key above.
+        val relStore = System.getenv("MUGEN_RELEASE_KEYSTORE")
+        if (relStore != null && file(relStore).isFile) {
+            create("mugenRelease") {
+                storeFile = file(relStore)
+                storePassword = System.getenv("MUGEN_RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("MUGEN_RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("MUGEN_RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -73,7 +85,7 @@ android {
         // key (GitHub Secrets) is applied by the release workflow (P12 M12.2).
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("mugenRelease") ?: signingConfigs.getByName("debug")
         }
     }
 }

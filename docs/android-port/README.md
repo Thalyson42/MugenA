@@ -36,7 +36,7 @@ Depois do port, haverá uma segunda etapa de **alterações/novos recursos** (fa
 | P9 | Modelos 3D / shaders de ambiente | **PULADA** (D-060; plano em D-059 para retomar; modelos não desenham no Android, sem crash) | `android/p9-modelos3d` | conversa P9 | |
 | P10 | Entrada e controles de toque | **CONCLUÍDO** (confirmado no A065M em 2026-11-30: toque, layout, gamepad Bluetooth com hot-plug e toque juntos; D-040) | `android/p3b-sdl` | — | toque, gamepad, teclado, tela de controles |
 | P11 | App shell, dados do jogo, ciclo de vida | **CONCLUÍDA** (M11.1 a M11.4 verificados no A065M: tela Vídeo D-061, ciclo de vida D-062, cfg D-063, instalação limpa; escala fora do escopo; falta o PR) | `android/p11-shell` | conversa P9/P11 | |
-| P12 | QA, desempenho e release | **EM ANDAMENTO** (M12.1: release sem diagnósticos + APK de diagnóstico manual, D-064, verificado no A065M; M12.2 release assinado é o próximo) | `android/p12-release` | — | **Marco M4** |
+| P12 | QA, desempenho e release | **EM ANDAMENTO** (M12.1: release sem diagnósticos + APK de diagnóstico manual, D-064, verificado no A065M; M12.2 release assinado escrito (D-065), falta a chave do dono e rodar o workflow) | `android/p12-release` | — | **Marco M4** |
 | P13 | Alterações pós-port | reservada | — | — | escopo a definir pelo dono |
 
 Estados: `não iniciada` · `EM ANDAMENTO` · `BLOQUEADA (motivo)` · `CONCLUÍDA` · `reservada`.
