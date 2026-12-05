@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P11 · M11.3 mugen.cfg por plataforma: sem código novo (D-063) (conversa P9/P11 #1)
+Estado: **só docs.** O launcher já bloqueia o "Jogar" sem `data/mugen.cfg`/`data/system.def`; um cfg do Windows já cai no renderer System (D-013); a tela Vídeo edita só as chaves dela. Nada a gerar. Próximo: M11.4 (instalação limpa).
+Arquivos: docs/android-port/{03-decisoes,02-fases,LOG}.md.
+
 ### 2026-12-05 · P11 · M11.2 ciclo de vida: só observação (D-062) (conversa P9/P11 #1)
 Estado: **verificado no A065M** (log `mugen-life` do dono + conferência visual dele: Home por 3 min 42 s e volta, tela apagada, outro app por cima; som volta, botões soltos, jogo normal; o timer do motor bate com o relógio; `rss` 189 a 233 MiB; `onTrimMemory` 20 e 40; sem `fatal`/`signal`; o `signal 9` final foi o dono fechando o app). Branch `android/p11-shell`. O levantamento mostrou que o essencial já existe (SDL bloqueia o laço em segundo plano, `Timer_ResetFrame` ao voltar, modos de segundo plano do áudio, `releaseAll`, recriação após morte do processo, swapchain recriada). Acrescentei logs: tag `mugen-life` (`onPause`, `onResume`, `onStop`, `onTrimMemory`, com `rss` em MiB) e `android: app in the foreground/background` no log do motor.
 **Como testar:** ver D-062 (Home 30 s e voltar; tela apagada; outro app por cima; muitos apps até o sistema matar o processo). **O que olhar:** o jogo retoma sem correr quadros, som e botões normais, sem `fatal`/`signal`, `rss` razoável.
