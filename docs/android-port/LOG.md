@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P11 · M11.4 instalação limpa verificada; P11 concluída (conversa P9/P11 #1)
+Estado: **verificado no A065M pelo dono:** desinstalar, instalar o APK do CI, escolher a pasta, conceder o acesso, jogar sem terminal; reabrir o app entra direto no jogo. **P11 completa** (M11.1 a M11.4; escala fora do escopo). Falta o PR `android/p11-shell` → `android/main` (inclui os docs do P9 pulado, D-059/D-060).
+Arquivos: docs/android-port/{02-fases,README,LOG}.md.
+
 ### 2026-12-05 · P11 · M11.3 mugen.cfg por plataforma: sem código novo (D-063) (conversa P9/P11 #1)
 Estado: **só docs.** O launcher já bloqueia o "Jogar" sem `data/mugen.cfg`/`data/system.def`; um cfg do Windows já cai no renderer System (D-013); a tela Vídeo edita só as chaves dela. Nada a gerar. Próximo: M11.4 (instalação limpa).
 Arquivos: docs/android-port/{03-decisoes,02-fases,LOG}.md.
