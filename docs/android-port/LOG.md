@@ -2,6 +2,34 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P11 · M11.4 instalação limpa verificada; P11 concluída (conversa P9/P11 #1)
+Estado: **verificado no A065M pelo dono:** desinstalar, instalar o APK do CI, escolher a pasta, conceder o acesso, jogar sem terminal; reabrir o app entra direto no jogo. **P11 completa** (M11.1 a M11.4; escala fora do escopo). Falta o PR `android/p11-shell` → `android/main` (inclui os docs do P9 pulado, D-059/D-060).
+Arquivos: docs/android-port/{02-fases,README,LOG}.md.
+
+### 2026-12-05 · P11 · M11.3 mugen.cfg por plataforma: sem código novo (D-063) (conversa P9/P11 #1)
+Estado: **só docs.** O launcher já bloqueia o "Jogar" sem `data/mugen.cfg`/`data/system.def`; um cfg do Windows já cai no renderer System (D-013); a tela Vídeo edita só as chaves dela. Nada a gerar. Próximo: M11.4 (instalação limpa).
+Arquivos: docs/android-port/{03-decisoes,02-fases,LOG}.md.
+
+### 2026-12-05 · P11 · M11.2 ciclo de vida: só observação (D-062) (conversa P9/P11 #1)
+Estado: **verificado no A065M** (log `mugen-life` do dono + conferência visual dele: Home por 3 min 42 s e volta, tela apagada, outro app por cima; som volta, botões soltos, jogo normal; o timer do motor bate com o relógio; `rss` 189 a 233 MiB; `onTrimMemory` 20 e 40; sem `fatal`/`signal`; o `signal 9` final foi o dono fechando o app). Branch `android/p11-shell`. O levantamento mostrou que o essencial já existe (SDL bloqueia o laço em segundo plano, `Timer_ResetFrame` ao voltar, modos de segundo plano do áudio, `releaseAll`, recriação após morte do processo, swapchain recriada). Acrescentei logs: tag `mugen-life` (`onPause`, `onResume`, `onStop`, `onTrimMemory`, com `rss` em MiB) e `android: app in the foreground/background` no log do motor.
+**Como testar:** ver D-062 (Home 30 s e voltar; tela apagada; outro app por cima; muitos apps até o sistema matar o processo). **O que olhar:** o jogo retoma sem correr quadros, som e botões normais, sem `fatal`/`signal`, `rss` razoável.
+Arquivos: MugenActivity.kt, src/system.c, docs.
+
+### 2026-12-05 · P11 · M11.1 tela "Vídeo": renderer e resolução no mugen.cfg (D-061) (conversa P9/P11 #1)
+Estado: **escrito, só o algoritmo do cfg testado no host; falta CI e aparelho.** Branch `android/p11-shell`. Launcher: "Controles" (antigo "Configurações") e novo "Vídeo" (`VideoActivity`); `VideoCfg` edita só a chave pedida do `data/mugen.cfg` (comentários, CRLF e bytes preservados, `.bak` na primeira alteração).
+**Como testar:** ver D-061 (Vídeo → Vulkan + 960x540 → Jogar; depois GLES e Software; conferir que as teclas do cfg continuam iguais).
+**O que olhar:** os valores atuais na tela batem com o cfg; o jogo inicia com o renderer escolhido (linhas `vulkan:`/`gles:` do log); sem `fatal`.
+Arquivos: android/app/src/main/{java/.../VideoCfg.kt,VideoActivity.kt,LauncherActivity.kt,AndroidManifest.xml}, docs.
+
+### 2026-12-05 · P9 · pulado (D-060) (conversa P9 #1)
+Estado: **decisão do dono, sem código.** Sem stages 3D, nada do P9 tem uso (`stage3d.c`, `bg3d.c` e os shaders dependem do `model.c`). Conferido no código: no Android `Model_Upload` sai cedo (`g_glInitialized` só liga no `glrender.c`), então o modelo não desenha e não há crash. Plano do D-059 guardado. Próxima: P11.
+Arquivos: docs/android-port/{03-decisoes,02-fases,README,LOG}.md.
+
+### 2026-12-05 · P9 · M9.1 plano dos modelos 3D (D-059) (conversa P9 #1)
+Estado: **só docs, nada para testar.** Branch `android/p9-modelos3d` (a partir do `android/main` com o PR #8 do P8). Levantamento: `model.c` mistura glTF/animação (CPU) e ~330 chamadas GL desktop; `stage3d.c`/`bg3d.c` só chamam `Model_*`; no Android os stages 3D hoje não desenham (sem crash). Marcos: M9.2 GLES 3.0, M9.3 Vulkan, M9.4 `bg3d.c` + fechamento (D-059).
+**Preciso de você:** um stage 3D de exemplo (pasta com `.def` + `.glb`; melhor um com sombra e um com `environment`) e onde ele está no aparelho.
+Arquivos: docs/android-port/{03-decisoes,02-fases,README,LOG}.md.
+
 ### 2026-12-05 · P8 · V8.5 Vulkan: teste dos dois caminhos de fallback para o GLES (D-058) (conversa P8 #1)
 Estado: **verificado no A065M (3 logcats do dono, A/B/C):** (A) `VulkanDebugFail = 1`: `vulkan: probe failure forced`, `not usable (forced); falling back to GLES`, `gles: ... window 1600x720`, jogo normal; (B) `= 2`: swapchain criada, `init failed (init failure forced ...)`, `initialisation failed, falling back to GLES`, a janela refeita como GL (`gles: ...`), jogo normal, sem `fatal`/`signal`; (C) `= 0`: volta ao Vulkan (`validation layer ON`), `stats at frame 3600: 795919 sprite draws, ... 0 re-uploaded, validation errors 0`; perf ~60,8 fps, CPU do motor ~11 ms com a validação ligada (um bloco de 25,7 fps com `present-other` 25 ms, o Home/voltar). Os `mpg123 dequantization failed` são do decodificador de música (já aparecem no GLES, nada a ver com o vídeo). Branch `android/p8-vulkan`; APK do commit `4019467` (`feat(p8): VulkanDebugFail to test the GLES fallbacks (V8.5)`). **P8 completo (os cinco marcos verificados); falta o PR para `android/main`.**
 **Como testar (duas vezes, `RenderMode = Vulkan`, no `[Video]` do `mugen.cfg`):** (A) `VulkanDebugFail = 1`: a sonda falha antes da janela; esperado no log `vulkan: probe failure forced ...`, `vulkan: not usable (forced); falling back to GLES.`, depois `gles: ...` e o jogo normal em GLES (menu e luta). (B) `VulkanDebugFail = 2`: o init falha depois de a janela existir; esperado `vulkan: init failed (init failure forced by VulkanDebugFail = 2)`, `vulkan: initialisation failed, falling back to GLES.`, a janela refeita como GL (`gles: ...`) e o jogo normal. Depois **volte `VulkanDebugFail = 0`** (ou apague a linha) e confira que `RenderMode = Vulkan` volta a usar o Vulkan (`vulkan: device ...`).

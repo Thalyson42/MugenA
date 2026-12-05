@@ -108,6 +108,7 @@ readback para screenshot; shaders em GLSL→SPIR-V (glslang/shaderc no build, D-
 **Pronto quando:** paridade com o GLES nas mesmas capturas; sem erros de validação; troca de backend por config.
 
 ## P9 — Modelos 3D e shaders de ambiente
+**Estado:** PULADA (D-060): sem stages 3D no uso do dono; no Android os modelos são carregados mas não desenhados, sem crash. O plano do D-059 fica para retomar.
 **Tarefas:** portar `model.c`, `bg3d.c`, `model.*`, `shadow.*`, `env_*.frag` para os dois backends (depth, sombras, cubemap/panorama, filtro de ambiente);
 cgltf/stb em ARM; limites de GLES (formatos de profundidade, extensões).
 **Levar:** `src/model.c`, `src/bg3d.c`, `src/shaders/*`, `third_party/cgltf-1.14/`, `third_party/stb/`, `docs/android-port/render-api.md`.
@@ -120,6 +121,7 @@ existente sem alterar `cmdinput.c`; gamepad (SDL joystick/GameController) e tecl
 **Pronto quando:** partida completa jogável só por toque e por gamepad.
 
 ## P11 — App shell, dados do jogo e ciclo de vida
+**Estado:** CONCLUÍDA (2026-12-05), aguardando o PR. Feito: launcher, pasta do usuário, imersão/notch (D-043/D-044). Marcos: M11.1 tela "Vídeo" (D-061, escrito); M11.2 ciclo de vida (já coberto; só logs, D-062, verificado); M11.3 `mugen.cfg` por plataforma (sem código novo, D-063); M11.4 instalação limpa e fechamento. Escala fora do escopo.
 **Tarefas:** Activity/launcher Kotlin; seleção do diretório do M.U.G.E.N (SAF ou cópia — D-005); validação de dados; tela de configuração
 (renderer GLES/Vulkan, resolução, escala); tratamento de rotação/fullscreen/notch; pause/resume/low-memory; `mugen.cfg` por plataforma.
 **Levar:** `android/*` (módulo Gradle), `src/platform/*`, `src/config.c`, `src/system.c`, `docs/android-port/LOG.md`.

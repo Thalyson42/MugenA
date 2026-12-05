@@ -40,5 +40,10 @@
             android:name=".ControlsActivity"
             android:exported="false"
             android:label="Controles" />
+        <!-- P11 M11.1 (D-061): renderer and resolution, written to data/mugen.cfg -->
+        <activity
+            android:name=".VideoActivity"
+            android:exported="false"
+            android:label="Vídeo" />
     </application>
 </manifest>

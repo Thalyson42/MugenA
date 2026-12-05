@@ -51,8 +51,12 @@ class LauncherActivity : Activity() {
             }
         })
         col.addView(Button(this).apply {
-            text = "Configurações"
+            text = "Controles"
             setOnClickListener { startActivity(Intent(this@LauncherActivity, ControlsActivity::class.java)) }
+        })
+        col.addView(Button(this).apply {
+            text = "Vídeo"
+            setOnClickListener { startActivity(Intent(this@LauncherActivity, VideoActivity::class.java)) }
         })
         col.addView(Button(this).apply {
             text = "Diagnóstico"
