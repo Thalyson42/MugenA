@@ -58,6 +58,10 @@ class LauncherActivity : Activity() {
             text = "Vídeo"
             setOnClickListener { startActivity(Intent(this@LauncherActivity, VideoActivity::class.java)) }
         })
+        col.addView(Button(this).apply {
+            text = "Sobre"
+            setOnClickListener { startActivity(Intent(this@LauncherActivity, AboutActivity::class.java)) }
+        })
         if (BuildConfig.MUGEN_DIAG) {      // P12 (D-064): the diagnostic screen only exists in the diagnostic build
             col.addView(Button(this).apply {
                 text = "Diagnóstico"

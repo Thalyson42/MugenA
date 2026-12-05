@@ -50,6 +50,13 @@ jobs:
           echo "APK SHA-256:      $got"
           test -n "$want" && test "$want" = "$got"
 
+      - name: Check that the APK carries the license texts (M12.3, D-066)
+        run: |
+          apk=$(ls android/app/build/outputs/apk/release/*.apk)
+          unzip -p "$apk" assets/licenses.txt > build/licenses.txt
+          for t in 'SDL2' 'FreeType' 'mpg123' 'Lua' 'The FreeType Project'; do grep -q -- "$t" build/licenses.txt || { echo "missing in licenses.txt: $t"; exit 1; }; done
+          wc -c build/licenses.txt
+
       - name: Check that the APK carries arm64-v8a only
         run: |
           apk=$(ls android/app/build/outputs/apk/release/*.apk)

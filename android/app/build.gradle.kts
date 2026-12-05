@@ -47,6 +47,8 @@ android {
     sourceSets {
         // P3b (D-015): the Java side of SDL2 (SDLActivity & co.), vendored unmodified except the marked HID line.
         getByName("main").java.srcDir("../../third_party/SDL2/android-project/app/src/main/java")
+        // M12.3 (D-066): generated licenses.txt
+        getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/licenses"))
         // P12 (D-064): the UI watchdog is real only in the diagnostic build; the release gets an empty stand-in
         getByName("main").java.srcDir(if (mugenDiag) "src/diag/java" else "src/nodiag/java")
     }
@@ -89,3 +91,37 @@ android {
         }
     }
 }
+
+// M12.3 (D-066): the text of every third-party license, put together at build time from THIRD-PARTY-NOTICES.md and the license
+// files of third_party/, and packaged as assets/licenses.txt (shown by the "Sobre" screen).
+val repoRoot = rootProject.projectDir.parentFile
+val licenseSources = listOf(
+    "third_party/SDL2/LICENSE.txt" to "SDL2", "third_party/sdl12-compat/LICENSE.txt" to "sdl12-compat",
+    "third_party/SDL_mixer/COPYING" to "SDL_mixer", "third_party/SDL_ttf/COPYING" to "SDL_ttf", "third_party/SDL_gfx/LICENSE" to "SDL_gfx",
+    "third_party/freetype/FTL.TXT" to "FreeType (FTL)", "third_party/mpg123/LICENSE" to "mpg123 (LGPL 2.1)",
+    "third_party/libogg/COPYING" to "libogg", "third_party/libvorbis/COPYING" to "libvorbis", "third_party/libresample/LICENSE-BSD.txt" to "libresample",
+    "third_party/lua-5.1.4/COPYRIGHT" to "Lua", "third_party/libpng-1.2.38/LICENSE" to "libpng", "third_party/glew-1.5.4/LICENSE.txt" to "GLEW",
+    "third_party/cgltf-1.14/LICENSE" to "cgltf",
+)
+val generateLicenses = tasks.register("generateLicenses") {
+    val out = layout.buildDirectory.file("generated/licenses/licenses.txt")
+    val extra = listOf(File(repoRoot, "THIRD-PARTY-NOTICES.md"), File(repoRoot, "third_party/minizip-0.15/unzip.h"), File(repoRoot, "third_party/stb/stb_image.h"))
+    inputs.files(licenseSources.map { File(repoRoot, it.first) }, extra)
+    outputs.file(out)
+    doLast {
+        val sb = StringBuilder()
+        sb.append(File(repoRoot, "THIRD-PARTY-NOTICES.md").readText(Charsets.UTF_8))
+        for ((path, name) in licenseSources) {
+            sb.append("\n\n================================================================\n").append(name).append("  (").append(path).append(")\n================================================================\n")
+            sb.append(File(repoRoot, path).readText(Charsets.ISO_8859_1))
+        }
+        sb.append("\n\n================================================================\nminizip / unzip 0.15  (third_party/minizip-0.15/unzip.h)\n================================================================\n")
+        sb.append(File(repoRoot, "third_party/minizip-0.15/unzip.h").readLines(Charsets.ISO_8859_1).take(46).joinToString("\n"))
+        sb.append("\n\n================================================================\nstb_image 2.30  (third_party/stb/stb_image.h, end of file)\n================================================================\n")
+        sb.append(File(repoRoot, "third_party/stb/stb_image.h").readLines(Charsets.ISO_8859_1).takeLast(48).joinToString("\n"))
+        val f = out.get().asFile
+        f.parentFile.mkdirs()
+        f.writeText(sb.toString(), Charsets.UTF_8)
+    }
+}
+tasks.named("preBuild") { dependsOn(generateLicenses) }

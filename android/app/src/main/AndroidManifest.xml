@@ -47,5 +47,9 @@
             android:name=".VideoActivity"
             android:exported="false"
             android:label="Vídeo" />
+        <activity
+            android:name=".AboutActivity"
+            android:exported="false"
+            android:label="Sobre" />
     </application>
 </manifest>

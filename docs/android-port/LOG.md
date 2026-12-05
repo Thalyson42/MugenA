@@ -2,6 +2,11 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P12 · M12.3 licenças, tela "Sobre" e versão (D-066) (conversa P12 #1)
+Estado: **escrito, não verificado** (nem o Gradle nem a tela foram compilados aqui). `THIRD-PARTY-NOTICES.md`, tarefa `generateLicenses` (assets/licenses.txt), `AboutActivity` com botão "Sobre", passo no `android.yml` que confere o arquivo no APK. Fecha D-006. Falta o README de usuário final (já reescrito no M12.2) e o item de versão final no release.
+**Como testar:** ver D-066. **O que olhar:** CI verde; "Sobre" abre, mostra a versão e as licenças; o botão do GitHub abre. Se o CI quebrar, mande o erro.
+Arquivos: THIRD-PARTY-NOTICES.md, android/app/build.gradle.kts, AboutActivity.kt, LauncherActivity.kt, AndroidManifest.xml, android.yml, docs.
+
 ### 2026-12-05 · P12 · M12.2 release assinado (D-065) (conversa P12 #1)
 Estado: **escrito, não verificado.** `android-release.yml` (manual ou tag `android-v*`), assinatura condicional no Gradle (cai na chave de debug sem as variáveis), versão por `-PmugenVersionName/-PmugenVersionCode`, README reescrito (uso no Android, fork, build própria), `docs/3D-STAGES.md`. Falta: o dono gerar a chave no Termux, cadastrar os 4 segredos e rodar o workflow.
 **Como testar:** ver D-065. **O que olhar:** o passo "Check the APK" verde (assinatura diferente da de debug, sem diagnósticos, só arm64); a release `android-v0.1.0` com o APK; instalar (desinstalar o APK do CI antes) e jogar. Se o CI do push quebrar, mande o erro: o Gradle novo não foi compilado aqui.
