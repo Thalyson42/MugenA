@@ -23,6 +23,9 @@ set(CMAKE_C_FLAGS_DEBUG "-g ${MUGEN_ANDROID_OPT}")
 set(CMAKE_CXX_FLAGS_DEBUG "-g ${MUGEN_ANDROID_OPT}")
 # P12 (D-064): the release APK is built as the Release type; same code generation as the tested Debug type (no -DNDEBUG: the asserts
 # stay, as above), so the release does not behave differently from what was verified on the device.
+# (AGP builds the non-debuggable type as RelWithDebInfo; Release is set too in case another generator asks for it.)
+set(CMAKE_C_FLAGS_RELWITHDEBINFO "-g ${MUGEN_ANDROID_OPT}")
+set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-g ${MUGEN_ANDROID_OPT}")
 set(CMAKE_C_FLAGS_RELEASE "-g ${MUGEN_ANDROID_OPT}")
 set(CMAKE_CXX_FLAGS_RELEASE "-g ${MUGEN_ANDROID_OPT}")
 
