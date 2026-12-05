@@ -12,6 +12,8 @@
     <application
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="${appLabel}"
         android:theme="@android:style/Theme.DeviceDefault.Light">
         <!-- P11 (D-043): the launcher is the real start screen; MainActivity is the diagnostic screen (still startable with adb) -->

@@ -5,6 +5,7 @@ Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no 
 ### 2026-12-05 · P12 · M12.2 release assinado (D-065) (conversa P12 #1)
 Estado: **escrito, não verificado.** `android-release.yml` (manual ou tag `android-v*`), assinatura condicional no Gradle (cai na chave de debug sem as variáveis), versão por `-PmugenVersionName/-PmugenVersionCode`, README reescrito (uso no Android, fork, build própria), `docs/3D-STAGES.md`. Falta: o dono gerar a chave no Termux, cadastrar os 4 segredos e rodar o workflow.
 **Como testar:** ver D-065. **O que olhar:** o passo "Check the APK" verde (assinatura diferente da de debug, sem diagnósticos, só arm64); a release `android-v0.1.0` com o APK; instalar (desinstalar o APK do CI antes) e jogar. Se o CI do push quebrar, mande o erro: o Gradle novo não foi compilado aqui.
+Ícone do app: imagem do dono (`android/icon/MugenA-icon.png`) como ícone legado (mdpi a xxxhdpi) e adaptativo (fundo `#0F1333` + letra A na zona segura); `android:icon`/`roundIcon` no manifest. Visual só conferido numa prévia com máscara circular; ver no aparelho.
 Arquivos: android/app/build.gradle.kts, .github/workflows/android-release.yml, README.md, docs/3D-STAGES.md, docs.
 
 ### 2026-12-05 · P12 · M12.1 release sem diagnósticos + APK de diagnóstico manual (D-064) (conversa P12 #1)
