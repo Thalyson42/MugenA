@@ -2037,7 +2037,10 @@ static int VkGpu_Init(void)
     if (!VkCore_Init()) {
         return 0;
     }
-    if (!GpuInitObjects()) {
+    if (!GpuInitObjects() || g_vulkanDebugFail == 2) {      /* REMOVER-NO-RELEASE (item 10): the second test fails here, window and device exist */
+        if (g_vulkanDebugFail == 2) {
+            SetError("init failure forced by VulkanDebugFail = 2", NULL);
+        }
         Teardown();
         return 0;
     }

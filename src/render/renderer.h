@@ -133,6 +133,7 @@ extern int g_glesFull;                        /* [Video] RenderMode = GLES was a
 extern const Renderer g_rendererVulkan;       /* renderer_gles2d.c: RENDER_OPENGL slot through Vulkan (P8 V8.3, RenderMode = Vulkan) */
 extern const Renderer g_rendererVulkanScreen; /* renderer_vulkan.c: OpenGLScreen slot through Vulkan (P8 V8.1/V8.2) */
 extern int g_vulkanRequested;                 /* [Video] RenderMode = Vulkan was asked for */
+extern int g_vulkanDebugFail;                 /* REMOVER-NO-RELEASE (item 10): [Video] VulkanDebugFail, forces a Vulkan failure to test the GLES fallback */
 extern int g_vulkanValidation;                /* [Video] VulkanValidation = 1 (debug APK: the validation layer is on, D-057) */
 extern int g_vulkanActive;                    /* ... and the probe passed: Renderer_ForMode picks the Vulkan table */
 extern int Mugen_CompatVulkan;                /* libSDL.so (sdl12-compat, D-054): the next SDL_SetVideoMode(SDL_OPENGL) makes a Vulkan window */

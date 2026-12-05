@@ -18,6 +18,7 @@ void Mugen_PerfFrame(void);
 
 int g_vulkanRequested;
 int g_vulkanActive;
+int g_vulkanDebugFail;      /* REMOVER-NO-RELEASE (item 10): [Video] VulkanDebugFail = 1 fails the probe, 2 fails the init after the window exists: tests the GLES fallbacks */
 int g_vulkanValidation;     /* [Video] VulkanValidation = 1: enable VK_LAYER_KHRONOS_validation when the APK carries it (D-057) */
 
 static int Vk_Init(void)
