@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P9 · pulado (D-060) (conversa P9 #1)
+Estado: **decisão do dono, sem código.** Sem stages 3D, nada do P9 tem uso (`stage3d.c`, `bg3d.c` e os shaders dependem do `model.c`). Conferido no código: no Android `Model_Upload` sai cedo (`g_glInitialized` só liga no `glrender.c`), então o modelo não desenha e não há crash. Plano do D-059 guardado. Próxima: P11.
+Arquivos: docs/android-port/{03-decisoes,02-fases,README,LOG}.md.
+
 ### 2026-12-05 · P9 · M9.1 plano dos modelos 3D (D-059) (conversa P9 #1)
 Estado: **só docs, nada para testar.** Branch `android/p9-modelos3d` (a partir do `android/main` com o PR #8 do P8). Levantamento: `model.c` mistura glTF/animação (CPU) e ~330 chamadas GL desktop; `stage3d.c`/`bg3d.c` só chamam `Model_*`; no Android os stages 3D hoje não desenham (sem crash). Marcos: M9.2 GLES 3.0, M9.3 Vulkan, M9.4 `bg3d.c` + fechamento (D-059).
 **Preciso de você:** um stage 3D de exemplo (pasta com `.def` + `.glb`; melhor um com sombra e um com `environment`) e onde ele está no aparelho.
