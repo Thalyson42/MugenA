@@ -1,4 +1,9 @@
-# Diagnósticos temporários — remover antes do release (P12)
+# Diagnósticos temporários — fora do release (P12, D-064)
+
+> **P12 (D-064): nada aqui precisa ser apagado.** Todos os itens (1 a 5, 8 a 10) só existem no APK de diagnóstico (`MUGEN_ANDROID_DIAG`, `-PmugenDiag=1`,
+> workflow manual `android-diag.yml`); o APK de release não os tem (um passo do `android.yml` confere). Ficam no código, desligados, para o QA em outros
+> aparelhos. Exceções que ficam nos dois builds: as sondas de tempo do sdl12-compat (parte do item 8, custo desprezível) e a classe `MainActivity`
+> (item 7), sem botão no release. O item 6 (nome) virou `${appLabel}`. O texto abaixo é o histórico de como remover de vez, se um dia for preciso.
 
 > Tudo aqui foi colocado só para investigar problemas no aparelho de referência (SM-A065M). **Nenhum muda o comportamento
 > do jogo**, mas custam tempo/log e não devem ir para o APK de release. Cada item está marcado no código com o texto

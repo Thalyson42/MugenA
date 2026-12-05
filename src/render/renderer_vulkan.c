@@ -12,13 +12,13 @@
 #include "mugen.h"
 #include "render/vk_core.h"
 
-/* REMOVER-NO-RELEASE (05-diagnosticos-a-remover.md items 1-3, 8): once-per-presented-frame hooks, as Gfx_AndroidDebugFrame. */
-void Mugen_WatchdogBeat(void);
-void Mugen_PerfFrame(void);
+/* once-per-presented-frame hooks (Mugen_WatchdogBeat, Mugen_PerfFrame): platform/perf_hooks.h, empty unless MUGEN_ANDROID_DIAG */
 
 int g_vulkanRequested;
 int g_vulkanActive;
-int g_vulkanDebugFail;      /* REMOVER-NO-RELEASE (item 10): [Video] VulkanDebugFail = 1 fails the probe, 2 fails the init after the window exists: tests the GLES fallbacks */
+#if defined(MUGEN_ANDROID_DIAG)
+int g_vulkanDebugFail;      /* diagnostic build only (item 10): [Video] VulkanDebugFail = 1 fails the probe, 2 fails the init after the window exists: tests the GLES fallbacks */
+#endif
 int g_vulkanValidation;     /* [Video] VulkanValidation = 1: enable VK_LAYER_KHRONOS_validation when the APK carries it (D-057) */
 
 static int Vk_Init(void)

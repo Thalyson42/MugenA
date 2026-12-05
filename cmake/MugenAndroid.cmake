@@ -21,6 +21,18 @@ set(_tp "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 set(MUGEN_ANDROID_OPT "-O2" CACHE STRING "Optimization level of every native target of the Android build (D-028)")
 set(CMAKE_C_FLAGS_DEBUG "-g ${MUGEN_ANDROID_OPT}")
 set(CMAKE_CXX_FLAGS_DEBUG "-g ${MUGEN_ANDROID_OPT}")
+# P12 (D-064): the release APK is built as the Release type; same code generation as the tested Debug type (no -DNDEBUG: the asserts
+# stay, as above), so the release does not behave differently from what was verified on the device.
+set(CMAKE_C_FLAGS_RELEASE "-g ${MUGEN_ANDROID_OPT}")
+set(CMAKE_CXX_FLAGS_RELEASE "-g ${MUGEN_ANDROID_OPT}")
+
+# P12 (D-064): the diagnostic build. OFF (the default, the release APK): no watchdog, performance meter, sprite recorder, font log
+# or VulkanDebugFail. ON (-PmugenDiag=1 in Gradle; the manual workflow android-diag.yml): all of them, as in P3b..P8.
+option(MUGEN_ANDROID_DIAG "Android diagnostic build (watchdogs, performance meter, sprite recorder)" OFF)
+if(MUGEN_ANDROID_DIAG)
+  add_compile_definitions(MUGEN_ANDROID_DIAG=1)
+  message(STATUS "mugen: diagnostic build (MUGEN_ANDROID_DIAG=ON)")
+endif()
 
 # Android's page size may be 16 KB on newer devices/Play requirements; NDK r27 does not align for it by default.
 set(MUGEN_ANDROID_LINK_FLAGS "-Wl,-z,max-page-size=16384")
@@ -293,15 +305,16 @@ set_target_properties(mugen_sdl12_probe PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(mugen SHARED
   android/app/src/main/cpp/mugen_android_stub.c
-  android/app/src/main/cpp/mugen_watchdog.c
   android/app/src/main/cpp/mugen_selftest.c
   android/app/src/main/cpp/mugen_sdl_probe.c
   android/app/src/main/cpp/mugen_d003_stubs.c
   android/app/src/main/cpp/mugen_gl_stubs.c
-  android/app/src/main/cpp/mugen_spritediag.c
-  android/app/src/main/cpp/mugen_perf.c
   $<TARGET_OBJECTS:mugen_core>
   $<TARGET_OBJECTS:mugen_sdl12_probe>)
+if(MUGEN_ANDROID_DIAG)
+  target_sources(mugen PRIVATE android/app/src/main/cpp/mugen_watchdog.c android/app/src/main/cpp/mugen_spritediag.c
+                 android/app/src/main/cpp/mugen_perf.c)
+endif()
 target_include_directories(mugen PRIVATE ${MUGEN_ANDROID_ENGINE_INCLUDES})
 target_compile_definitions(mugen PRIVATE MUGEN_PLATFORM_ANDROID=1)
 # R2 (docs/android-port/01-analise-do-repo.md) and D-012/D-014: the engine flags, -fsigned-char included, on libmugen.so too.
@@ -319,10 +332,12 @@ if(MUGEN_AUDIO_REAL)
 endif()
 if(MUGEN_TEXT_REAL)
   # P4c: the real SDL_ttf + FreeType and the rotozoomer; mugen_d003_stubs.c then leaves its TTF_* and zoomSurface out (D-023)
-  target_sources(mugen PRIVATE android/app/src/main/cpp/mugen_ttfdiag.c)   # REMOVER-NO-RELEASE item 9
+  if(MUGEN_ANDROID_DIAG)
+    target_sources(mugen PRIVATE android/app/src/main/cpp/mugen_ttfdiag.c)   # diagnostic build only (item 9)
+    target_link_options(mugen PRIVATE "-Wl,--wrap=TTF_OpenFont")
+  endif()
   target_link_libraries(mugen PRIVATE SDL_ttf SDL_gfx_rotozoom)
   target_compile_definitions(mugen PRIVATE MUGEN_TEXT_REAL=1)
-  target_link_options(mugen PRIVATE "-Wl,--wrap=TTF_OpenFont")             # REMOVER-NO-RELEASE item 9
 endif()
 # P4d (D-035): Ogg Vorbis as a built-in BGM plugin (static libogg + libvorbis, tools/vendor-p4d.sh). Without
 # third_party/libvorbis nothing changes: bgm.c finds Mugen_VorbisSubsystem null and a "vorbis" entry stays "Unrecognized plugin".
@@ -348,17 +363,20 @@ if(MUGEN_MPG123_REAL)
   add_dependencies(mugen mpg123)   # libmpg123.so has to be in the APK next to libmugen.so (loaded by dlopen at BGM init)
 endif()
 target_link_options(mugen PRIVATE ${MUGEN_ANDROID_LINK_FLAGS})
-# REMOVER-NO-RELEASE (docs/android-port/05-diagnosticos-a-remover.md) item 1.
-# Diagnostic (P3b M3, D-017): mugen_spritediag.c logs tiny sprites drawn by the System renderer; delete with the dashes' cause found.
-foreach(_w Sprite_DrawSoft8 Sprite_DrawSoft Gfx_SoftClear Gfx_SoftDrawRect Gfx_SoftDrawRectAdd Gfx_SoftDrawRectSub
-        Gfx_SoftDrawRectBlend Gfx_SoftBlendRect Gfx_SoftFillRect Gfx_SoftFillRectAdd Gfx_SoftFillRectSub
-        Gfx_SoftFillRectHalfAdd Gfx_SoftHLine Gfx_SoftVLine Gfx_SoftHLineAdd Gfx_SoftHLineHalfAdd Gfx_SoftHLineSub
-        Gfx_SoftVLineAdd Gfx_SoftVLineHalfAdd Gfx_SoftVLineSub Gfx_SoftPutPixel Gfx_SoftAddPixel Gfx_SoftInvertPixel
-        Gfx_SoftDrawLine Gfx_SoftDrawLineAdd BgElem_DrawParallaxSoft BgElem_DrawParallaxSoftMasked SDL_UpperBlit
-        SDL_FillRect SDL_UpdateRect SDL_Flip)
-    target_link_options(mugen PRIVATE "-Wl,--wrap=${_w}")
-endforeach()
-# P5 (D-025, REMOVER-NO-RELEASE item 8): mugen_perf.c times the frame limiter and counts timer restarts.
-foreach(_w Timer_WaitFrame Timer_ResetFrame)
-    target_link_options(mugen PRIVATE "-Wl,--wrap=${_w}")
-endforeach()
+# Diagnostic build only (P12, D-064; items 1 and 8 of docs/android-port/05-diagnosticos-a-remover.md).
+if(MUGEN_ANDROID_DIAG)
+  # REMOVER-NO-RELEASE (docs/android-port/05-diagnosticos-a-remover.md) item 1.
+  # Diagnostic (P3b M3, D-017): mugen_spritediag.c logs tiny sprites drawn by the System renderer; delete with the dashes' cause found.
+  foreach(_w Sprite_DrawSoft8 Sprite_DrawSoft Gfx_SoftClear Gfx_SoftDrawRect Gfx_SoftDrawRectAdd Gfx_SoftDrawRectSub
+          Gfx_SoftDrawRectBlend Gfx_SoftBlendRect Gfx_SoftFillRect Gfx_SoftFillRectAdd Gfx_SoftFillRectSub
+          Gfx_SoftFillRectHalfAdd Gfx_SoftHLine Gfx_SoftVLine Gfx_SoftHLineAdd Gfx_SoftHLineHalfAdd Gfx_SoftHLineSub
+          Gfx_SoftVLineAdd Gfx_SoftVLineHalfAdd Gfx_SoftVLineSub Gfx_SoftPutPixel Gfx_SoftAddPixel Gfx_SoftInvertPixel
+          Gfx_SoftDrawLine Gfx_SoftDrawLineAdd BgElem_DrawParallaxSoft BgElem_DrawParallaxSoftMasked SDL_UpperBlit
+          SDL_FillRect SDL_UpdateRect SDL_Flip)
+      target_link_options(mugen PRIVATE "-Wl,--wrap=${_w}")
+  endforeach()
+  # P5 (D-025, REMOVER-NO-RELEASE item 8): mugen_perf.c times the frame limiter and counts timer restarts.
+  foreach(_w Timer_WaitFrame Timer_ResetFrame)
+      target_link_options(mugen PRIVATE "-Wl,--wrap=${_w}")
+  endforeach()
+endif()

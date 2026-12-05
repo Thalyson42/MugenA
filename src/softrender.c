@@ -90,7 +90,9 @@ static void Soft_Put(unsigned short *d, unsigned int index, const unsigned short
  * Draws sprite `sprite` of set with its axis at (x, y), unscaled, flipped by
  * flip (SOFT_FLIP_*), with pixel operation op.
  */
-extern unsigned long long Mugen_ScaleStat[2][4];   /* P5 (D-045, REMOVER-NO-RELEASE): see softblend.c */
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "platform/perf_hooks.h"   /* Mugen_ScaleStat (P5, D-045): a real counter only in the diagnostic build */
+#endif
 #define SOFT_LINE_MAX   2048    /* widest destination row of the line-buffer paths of Soft_Blit and Soft_Scale (D-039, D-042); wider rows use the generic loop */
 
 static void Soft_Blit(SpriteSet *set, int sprite, int x, int y, int flip, int op)

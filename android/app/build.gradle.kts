@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// P12 (D-064): -PmugenDiag=1 builds the diagnostic APK (watchdogs, performance meter, sprite recorder, "Diagnóstico"
+// screen, package suffix ".diag" so it installs next to the release app). Without it: the release build.
+val mugenDiag = project.hasProperty("mugenDiag")
+
 android {
     namespace = "io.github.thalyson42.mugen"
     compileSdk = 35
@@ -17,6 +21,11 @@ android {
 
         // D-001: arm64-v8a only, native execution.
         ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild { cmake { arguments += "-DMUGEN_ANDROID_DIAG=" + (if (mugenDiag) "ON" else "OFF") } }
+
+        buildConfigField("boolean", "MUGEN_DIAG", mugenDiag.toString())
+        manifestPlaceholders["appLabel"] = if (mugenDiag) "MUGEN (diag)" else "MUGEN"
+        if (mugenDiag) applicationIdSuffix = ".diag"
     }
 
     externalNativeBuild {
@@ -27,9 +36,15 @@ android {
         }
     }
 
+    buildFeatures { buildConfig = true }
+    // P12 (D-064): the release lint pass is not part of the build yet (it will be switched on with the release checklist)
+    lint { checkReleaseBuilds = false }
+
     sourceSets {
         // P3b (D-015): the Java side of SDL2 (SDLActivity & co.), vendored unmodified except the marked HID line.
         getByName("main").java.srcDir("../../third_party/SDL2/android-project/app/src/main/java")
+        // P12 (D-064): the UI watchdog is real only in the diagnostic build; the release gets an empty stand-in
+        getByName("main").java.srcDir(if (mugenDiag) "src/diag/java" else "src/nodiag/java")
     }
 
     compileOptions {
@@ -51,6 +66,11 @@ android {
     }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        // CI builds of the release type are signed with the fixed debug key (D-016) so they update in place; the real release
+        // key (GitHub Secrets) is applied by the release workflow (P12 M12.2).
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 }

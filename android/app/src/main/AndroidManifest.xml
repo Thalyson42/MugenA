@@ -8,11 +8,11 @@
 
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
-    <!-- REMOVER-NO-RELEASE item 6 (docs/android-port/05-diagnosticos-a-remover.md): label "MUGEN (diag)" -->
+    <!-- P12 (D-064): the label comes from the build: "MUGEN" (release) or "MUGEN (diag)" (-PmugenDiag=1) -->
     <application
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
-        android:label="MUGEN (diag)"
+        android:label="${appLabel}"
         android:theme="@android:style/Theme.DeviceDefault.Light">
         <!-- P11 (D-043): the launcher is the real start screen; MainActivity is the diagnostic screen (still startable with adb) -->
         <activity

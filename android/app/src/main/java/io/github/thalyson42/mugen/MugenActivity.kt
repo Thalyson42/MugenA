@@ -46,7 +46,9 @@ class MugenActivity : SDLActivity() {
         } catch (e: Exception) {
             Log.w("mugen", "setenv SDL_ACCELEROMETER_AS_JOYSTICK failed: $e")
         }
-        UiWatchdog.start()      // REMOVER-NO-RELEASE item 4 (docs/android-port/05-...). diagnostic: logs the UI thread stack if it stops answering (tag mugen-ui)
+        if (BuildConfig.MUGEN_DIAG) {
+            UiWatchdog.start()      // REMOVER-NO-RELEASE item 4 (docs/android-port/05-...). diagnostic: logs the UI thread stack if it stops answering (tag mugen-ui)
+        }
         if (savedInstanceState != null) {
             // P11 (D-043): Android recreated this activity after killing the process; the launcher did not run, so redo its setup
             try {

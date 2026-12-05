@@ -41,7 +41,6 @@ static void GpuTeardown(void);
 static void GpuWindowPassChanged(void);
 
 extern int g_vulkanValidation;      /* renderer_vulkan.c: [Video] VulkanValidation (D-057) */
-extern int g_vulkanDebugFail;       /* REMOVER-NO-RELEASE (item 10) */
 
 #define VKC_FRAMES 2            /* frames in flight */
 #define VKC_MAX_IMAGES 8

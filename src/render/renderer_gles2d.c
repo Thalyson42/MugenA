@@ -15,9 +15,7 @@
 #include "mugen.h"
 #include "render/gles_gl.h"
 
-/* REMOVER-NO-RELEASE (05-diagnosticos-a-remover.md items 1-3, 8): once-per-presented-frame hooks. */
-void Mugen_WatchdogBeat(void);
-void Mugen_PerfFrame(void);
+/* once-per-presented-frame hooks (Mugen_WatchdogBeat, Mugen_PerfFrame): platform/perf_hooks.h, empty unless MUGEN_ANDROID_DIAG */
 
 /* [Video] RenderMode = GLES: set by config.c (RENDER_OPENGL with this renderer instead of desktop GL). */
 int g_glesFull;

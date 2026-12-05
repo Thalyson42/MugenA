@@ -210,7 +210,7 @@ SDL_Surface *Gfx_GetScreenSurface(void)
     return NULL;
 }
 
-#if defined(MUGEN_PLATFORM_ANDROID)
+#if defined(MUGEN_PLATFORM_ANDROID) && defined(MUGEN_ANDROID_DIAG)
 /*
  * Android bring-up diagnostics (P3b): at frame 30, logs the format of the composed screen buffer and how many pixels
  * are not black (a black or garbled screen can be told from a presentation problem), and beats the stall watchdog
@@ -343,7 +343,7 @@ void Gfx_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
     dst.h = 0;
     SDL_UpperBlit(surface, NULL, g_screenSurface, &dst);
     SDL_UpdateRect(g_screenSurface, 0, 0, 0, 0);
-#if defined(MUGEN_PLATFORM_ANDROID)
+#if defined(MUGEN_PLATFORM_ANDROID) && defined(MUGEN_ANDROID_DIAG)
     Gfx_AndroidDebugFrame(surface, g_screenSurface);
 #endif
     Gfx_PresentEnd();

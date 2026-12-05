@@ -58,10 +58,12 @@ class LauncherActivity : Activity() {
             text = "Vídeo"
             setOnClickListener { startActivity(Intent(this@LauncherActivity, VideoActivity::class.java)) }
         })
-        col.addView(Button(this).apply {
-            text = "Diagnóstico"
-            setOnClickListener { startActivity(Intent(this@LauncherActivity, MainActivity::class.java)) }
-        })
+        if (BuildConfig.MUGEN_DIAG) {      // P12 (D-064): the diagnostic screen only exists in the diagnostic build
+            col.addView(Button(this).apply {
+                text = "Diagnóstico"
+                setOnClickListener { startActivity(Intent(this@LauncherActivity, MainActivity::class.java)) }
+            })
+        }
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(col) })
 
         // a cold start with a complete folder goes straight into the game
