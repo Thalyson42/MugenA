@@ -58,7 +58,8 @@ class VideoActivity : Activity() {
             save("Video", "RenderMode", value, "Renderizador: $value")
         }
 
-        col.addView(TextView(this).apply { textSize = 18f; this.text = "Resolução do jogo"; setPadding(0, 32, 0, 8) })
+        col.addView(TextView(this).apply { textSize = 18f; this.text = "Resolução interna do jogo"; setPadding(0, 32, 0, 8) })
+        col.addView(TextView(this).apply { textSize = 14f; this.text = "A imagem é esticada para a tela inteira: isto muda a nitidez e o custo de desenho, não o tamanho na tela." })
         val curW = VideoCfg.get(text, "Config", "GameWidth")?.toIntOrNull()
         val curH = VideoCfg.get(text, "Config", "GameHeight")?.toIntOrNull()
         val resGroup = RadioGroup(this)
