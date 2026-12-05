@@ -24,7 +24,7 @@ android {
         externalNativeBuild { cmake { arguments += "-DMUGEN_ANDROID_DIAG=" + (if (mugenDiag) "ON" else "OFF") } }
 
         buildConfigField("boolean", "MUGEN_DIAG", mugenDiag.toString())
-        manifestPlaceholders["appLabel"] = if (mugenDiag) "MUGEN (diag)" else "MUGEN"
+        manifestPlaceholders["appLabel"] = if (mugenDiag) "MugenA (diag)" else "MugenA"
         if (mugenDiag) applicationIdSuffix = ".diag"
     }
 

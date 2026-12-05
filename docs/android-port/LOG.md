@@ -3,8 +3,8 @@
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
 ### 2026-12-05 · P12 · M12.1 release sem diagnósticos + APK de diagnóstico manual (D-064) (conversa P12 #1)
-Estado: **escrito, sem compilar aqui (sem NDK/Gradle); falta CI e aparelho.** Branch `android/p12-release`; o APK a instalar é o do `android.yml` do último commit (agora **sem** diagnósticos, nome "MUGEN"). Chave `MUGEN_ANDROID_DIAG` (CMake/Gradle `-PmugenDiag=1`); `android.yml` gera o release sem diagnósticos e confere por `strings`; `android-diag.yml` (só manual) gera o APK com tudo e publica a pré-release `android-diag`.
-**Como testar:** ver D-064. **O que olhar:** o APK do CI: nome "MUGEN", sem botão "Diagnóstico", jogo igual ao P11 (60 fps, Vídeo, Home/voltar); depois `gh workflow run "Android diagnostic APK" --ref android/p12-release` e o APK `.diag` com `perf2:`/`mugen-wd` no logcat. Se o CI quebrar, mande o erro: não deu para compilar aqui nenhuma das duas variantes.
+Estado: **escrito, sem compilar aqui (sem NDK/Gradle); falta CI e aparelho.** Branch `android/p12-release`; o APK a instalar é o do `android.yml` do último commit (agora **sem** diagnósticos, nome "MugenA"). Chave `MUGEN_ANDROID_DIAG` (CMake/Gradle `-PmugenDiag=1`); `android.yml` gera o release sem diagnósticos e confere por `strings`; `android-diag.yml` (só manual) gera o APK com tudo e publica a pré-release `android-diag`.
+**Como testar:** ver D-064. **O que olhar:** o APK do CI: nome "MugenA", sem botão "Diagnóstico", jogo igual ao P11 (60 fps, Vídeo, Home/voltar); depois `gh workflow run "Android diagnostic APK" --ref android/p12-release` e o APK `.diag` com `perf2:`/`mugen-wd` no logcat. Se o CI quebrar, mande o erro: não deu para compilar aqui nenhuma das duas variantes.
 Arquivos: CMake (cmake/MugenAndroid.cmake), build.gradle.kts, AndroidManifest.xml, src/platform/perf_hooks.h (+ ganchos em gfx.c, sdlmain.c, gameloop.c, softrender.c, softblend.c, renderers, config.c, renderer.h), UiWatchdog (src/diag e src/nodiag), LauncherActivity.kt, MugenActivity.kt, workflows, docs.
 
 ### 2026-12-05 · P11 · M11.4 instalação limpa verificada; P11 concluída (conversa P9/P11 #1)

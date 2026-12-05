@@ -130,7 +130,7 @@ jobs:
           mkdir -p build/apkdex2 && unzip -o -q "$apk" 'classes*.dex' -d build/apkdex2
           if cat build/apkdex2/classes*.dex | grep -a -q 'mugen-ui'; then echo 'UiWatchdog string still in the release dex'; exit 1; fi
           aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
-          "$aapt" dump badging "$apk" | grep -E "^package: name='io.github.thalyson42.mugen'|application-label:'MUGEN'"
+          "$aapt" dump badging "$apk" | grep -E "^package: name='io.github.thalyson42.mugen'|application-label:'MugenA'"
 
       - uses: actions/upload-artifact@v4
         with:

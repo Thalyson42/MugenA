@@ -8,7 +8,7 @@
 
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
-    <!-- P12 (D-064): the label comes from the build: "MUGEN" (release) or "MUGEN (diag)" (-PmugenDiag=1) -->
+    <!-- P12 (D-064): the label comes from the build: "MugenA" (release) or "MugenA (diag)" (-PmugenDiag=1) -->
     <application
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
