@@ -7,6 +7,9 @@ plugins {
 // screen, package suffix ".diag" so it installs next to the release app). Without it: the release build.
 val mugenDiag = project.hasProperty("mugenDiag")
 
+// the APK file is MugenA-release.apk (MugenA-diag-release.apk for the diagnostic build)
+base { archivesName.set(if (mugenDiag) "MugenA-diag" else "MugenA") }
+
 android {
     namespace = "io.github.thalyson42.mugen"
     compileSdk = 35

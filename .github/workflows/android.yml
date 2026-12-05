@@ -134,5 +134,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mugen-unleashed-android
+          name: MugenA
           path: android/app/build/outputs/apk/release/*.apk
