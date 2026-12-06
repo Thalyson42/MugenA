@@ -22,7 +22,7 @@ static JavaVM *g_vm;
 static jclass g_nativeClass;        /* global reference to io.github.thalyson42.mugen.Native */
 static jmethodID g_showError;       /* static void showError(String title, String text) */
 static jmethodID g_padCount;        /* static int padCount(): gamepads connected (P13b, D-072) */
-static jmethodID g_openControls;    /* static void openControls(): the app's Controls screen over the game (P13b, D-072) */
+static jmethodID g_openControls;    /* static void openControls(int mode): the app's Controls screen over the game (P13b, D-072, D-073) */
 
 /* Versions of the statically linked libraries, one per line, shown by the diagnostic app. */
 JNIEXPORT jstring JNICALL
@@ -191,13 +191,14 @@ int Mugen_AndroidPadCount(void)
     return n;
 }
 
-/* P13b (D-072): opens the app's Controls screen (gamepad remapping) over the game; the game stops until it is closed. */
-void Mugen_AndroidOpenControls(void)
+/* P13b (D-072, D-073): opens the app's Controls screen over the game; the game stops until it is closed.
+ * mode: 1 = only the touch controls, 2 = only the gamepad. */
+void Mugen_AndroidOpenControls(int mode)
 {
     JNIEnv *env = CurrentEnv();
 
     if (env != NULL && g_nativeClass != NULL && g_openControls != NULL) {
-        (*env)->CallStaticVoidMethod(env, g_nativeClass, g_openControls);
+        (*env)->CallStaticVoidMethod(env, g_nativeClass, g_openControls, (jint)mode);
         if ((*env)->ExceptionCheck(env)) {
             (*env)->ExceptionClear(env);
         }
@@ -217,7 +218,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
             g_nativeClass = (*env)->NewGlobalRef(env, c);
             g_showError = (*env)->GetStaticMethodID(env, c, "showError", "(Ljava/lang/String;Ljava/lang/String;)V");
             g_padCount = (*env)->GetStaticMethodID(env, c, "padCount", "()I");
-            g_openControls = (*env)->GetStaticMethodID(env, c, "openControls", "()V");
+            g_openControls = (*env)->GetStaticMethodID(env, c, "openControls", "(I)V");
             if ((*env)->ExceptionCheck(env)) {
                 (*env)->ExceptionClear(env);
             }

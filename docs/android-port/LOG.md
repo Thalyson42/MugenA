@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-06 · P13b · Touch Config e Controles por modo (D-073) (conversa P12 #1)
+Estado: **escrito, não verificado.** A tela Controles agora tem três modos: tudo (tela inicial), só toque (novo item "Touch Config" em Options) e só gamepad ("Joystick Config"). O dono viu o Joystick Config abrir tudo misturado e pediu a separação.
+**Como testar:** D-073. Arquivos: ControlsActivity.kt, Native.kt, mugen_android_stub.c, src/title.c, src/title.h, docs.
+
 ### 2026-12-06 · P13b · gamepad no menu Options (D-072) (conversa P12 #1)
 Estado: **escrito, não verificado.** Bug do dono: com o controle conectado, "Joystick Config" ficava apagado em Options. Agora o motor pergunta ao app quantos gamepads há (JNI) e, com um, ativa a linha e abre a tela Controles do app por cima do jogo. Pendentes do P13b: botões extras no toque (item 3) e macro (item 4).
 **Como testar:** D-072. Arquivos: src/title.c, android/app/src/main/cpp/mugen_android_stub.c, Native.kt, docs.

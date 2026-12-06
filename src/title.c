@@ -598,14 +598,23 @@ int Title_Run(void)
 static int *Options_Value(GameVars *g, int n)
 {
 #if defined(MUGEN_PLATFORM_ANDROID)
-    /* MUGEN-UNLEASHED (D-070): "Video Config" uses the GameVars slot of the old "Load/Save" item; nothing changes it. */
+    /* MUGEN-UNLEASHED (D-070, D-073): the Android menu has "Touch Config" (no GameVars slot) after "Input Config"; the items after
+     * it are one place down; "Video Config" uses the slot of the old "Load/Save" item, which nothing changes. */
+    static int s_touch_none;
+    if (n == OPTIONS_TOUCH_CONFIG) {
+        s_touch_none = 0;
+        return &s_touch_none;
+    }
+    if (n > OPTIONS_TOUCH_CONFIG) {
+        n--;
+    }
 #endif
     return (int *)((char *)g + offsetof(GameVars, difficulty)) + n;
 }
 
 #if defined(MUGEN_PLATFORM_ANDROID)
 extern int Mugen_AndroidPadCount(void);          /* mugen_android_stub.c: gamepads Android reports */
-extern void Mugen_AndroidOpenControls(void);     /* the app's Controls screen over the game */
+extern void Mugen_AndroidOpenControls(int mode); /* the app's Controls screen over the game: 1 = touch only, 2 = gamepad only */
 /* MUGEN-UNLEASHED (D-072): gamepads connected, refreshed while the Options screen is open. On Android the pads are turned into keys
  * by the app (D-040) and the engine's own joystick support is never used, so use_joystick[] stays 0; the Input Config menu looks
  * at this instead. */
@@ -675,6 +684,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->main_items[OPTIONS_INPUT_CONFIG] = "Input Config";
     st->main_items[OPTIONS_TEAM_CONFIG] = "Team Mode Config";
 #if defined(MUGEN_PLATFORM_ANDROID)
+    st->main_items[OPTIONS_TOUCH_CONFIG] = "Touch Config";
     st->main_items[OPTIONS_VIDEO_CONFIG] = "Video Config";
 #endif
 #if !defined(MUGEN_PLATFORM_ANDROID)
@@ -921,7 +931,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->row_h = st->line_gap + st->line_h;
         st->item_count = OPTIONS_MAIN_COUNT;
 #if defined(MUGEN_PLATFORM_ANDROID)
-        st->box_h = st->line_h + st->row_h * 14;    /* 12 items and 2 gaps, as in the original ("Video Config" replaces "Load/Save") */
+        st->box_h = st->line_h + st->row_h * 15;    /* 13 items and 2 gaps ("Touch Config" is new, "Video Config" replaces "Load/Save") */
 #else
         st->box_h = st->line_h + st->row_h * 14;
 #endif
@@ -1043,6 +1053,12 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             Title_PlaySnd(oi->done_snd);
             Options_EnterMenu(st, OPTIONS_MENU_VIDEO);
             break;
+        case OPTIONS_TOUCH_CONFIG:
+            /* MUGEN-UNLEASHED (D-073): only the touch controls, in the app's Controls screen over the game */
+            Title_PlaySnd(oi->done_snd);
+            Mugen_AndroidOpenControls(1);
+            st->accept = 0;
+            break;
 #endif
         case OPTIONS_LOAD_SAVE:
             Title_PlaySnd(oi->done_snd);
@@ -1115,7 +1131,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             /* MUGEN-UNLEASHED (D-072): the pad buttons are remapped in the app's Controls screen, opened over the game */
             if (s_android_pads > 0) {
                 Title_PlaySnd(oi->done_snd);
-                Mugen_AndroidOpenControls();
+                Mugen_AndroidOpenControls(2);       /* only the gamepad (D-073) */
             }
 #else
             if (g_game->use_joystick[0] || g_game->use_joystick[1]) {

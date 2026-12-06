@@ -17,30 +17,48 @@ import android.widget.TextView
  * and know nothing about pads). Size, opacity, haptics, floating d-pad, layout reset, gamepad remapping (press the
  * wanted pad button) and the list of connected devices. Keyboards are configured in the engine's own key screen
  * (mugen.cfg), which [KeyMap] follows.
+ *
+ * P13b (D-073): three views of the same screen, picked by [EXTRA_MODE]: everything (the launcher's "Controles"), only the
+ * touch controls (the engine's Options > Touch Config) or only the gamepad (Options > Input Config > Joystick Config).
  */
 class ControlsActivity : Activity() {
+    companion object {
+        const val EXTRA_MODE = "mode"
+        const val MODE_ALL = 0
+        const val MODE_TOUCH = 1
+        const val MODE_PAD = 2
+    }
+
     private var waiting = -1                      // Act.* being remapped, or -1
     private val padButtons = arrayOfNulls<Button>(Act.COUNT)
-    private lateinit var info: TextView
+    private var info: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         InputPrefs.load(this)
+        val mode = intent.getIntExtra(EXTRA_MODE, MODE_ALL)
+        val showFolder = mode == MODE_ALL
+        val showTouch = mode != MODE_PAD
+        val showPad = mode != MODE_TOUCH
+        title = when (mode) { MODE_TOUCH -> "Controles de toque"; MODE_PAD -> "Controle (gamepad)"; else -> "Controles" }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
         setContentView(ScrollView(this).apply { addView(col) })
 
-        val folder = TextView(this).apply { textSize = 14f; text = "Pasta do M.U.G.E.N:\n" + GameFolder.current(this@ControlsActivity).absolutePath }
-        col.addView(folder)
-        col.addView(Button(this).apply {
-            text = "Trocar pasta do M.U.G.E.N"
-            setOnClickListener {
-                @Suppress("DEPRECATION")
-                startActivityForResult(GameFolder.pickIntent(), 1)
-            }
-        })
+        if (showFolder) {
+            val folder = TextView(this).apply { textSize = 14f; text = "Pasta do M.U.G.E.N:\n" + GameFolder.current(this@ControlsActivity).absolutePath }
+            col.addView(folder)
+            col.addView(Button(this).apply {
+                text = "Trocar pasta do M.U.G.E.N"
+                setOnClickListener {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(GameFolder.pickIntent(), 1)
+                }
+            })
+        }
 
         fun label(t: String) = TextView(this).apply { text = t; textSize = 16f; setPadding(0, 24, 0, 4) }.also { col.addView(it) }
 
+        if (showTouch) {
         label("Tamanho dos controles")
         col.addView(SeekBar(this).apply {
             max = 100
@@ -70,7 +88,9 @@ class ControlsActivity : Activity() {
             setOnClickListener { InputPrefs.resetLayout(); InputPrefs.save(); text = "Posição restaurada" }
         })
         label("Dica: na partida, segure o botão redondo (canto superior esquerdo) para mover os controles.")
+        }
 
+        if (showPad) {
         label("Gamepad: toque numa ação e aperte o botão desejado")
         for (a in 0 until Act.COUNT) {
             if (a <= Act.RIGHT) continue          // d-pad and left stick are fixed
@@ -85,6 +105,7 @@ class ControlsActivity : Activity() {
         label("Teclado físico: use a tela de teclas do próprio jogo (Configuração).")
         info = label("")
         refreshPadButtons()
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -109,7 +130,7 @@ class ControlsActivity : Activity() {
             val b = padButtons[a] ?: continue
             b.text = Act.NAMES[a] + ": " + if (waiting == a) "aperte um botão..." else KeyEvent.keyCodeToString(InputPrefs.padMap[a]).removePrefix("KEYCODE_")
         }
-        info.text = "Dispositivos: " + GamepadInput.describe() + "\nTeclas lidas do mugen.cfg: " + KeyMap.description
+        info?.text = "Dispositivos: " + GamepadInput.describe() + "\nTeclas lidas do mugen.cfg: " + KeyMap.description
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {

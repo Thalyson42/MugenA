@@ -51,13 +51,16 @@ object Native {
         return n
     }
 
-    /** P13b (D-072): the engine's "Joystick Config" opens the app's Controls screen (it remaps the pad buttons) over the game. */
+    /**
+     * P13b (D-072, D-073): the engine's Options open the app's Controls screen over the game: [mode] 1 = only the touch controls
+     * ("Touch Config"), 2 = only the gamepad ("Joystick Config"), see [ControlsActivity].
+     */
     @JvmStatic
-    fun openControls() {
+    fun openControls(mode: Int) {
         val act = activity ?: return
         act.runOnUiThread {
             try {
-                act.startActivity(android.content.Intent(act, ControlsActivity::class.java))
+                act.startActivity(android.content.Intent(act, ControlsActivity::class.java).putExtra(ControlsActivity.EXTRA_MODE, mode))
             } catch (e: Exception) {
                 android.util.Log.w("mugen-input", "cannot open the controls screen: $e")
             }

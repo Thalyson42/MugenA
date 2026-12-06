@@ -124,17 +124,20 @@ enum {
     OPTIONS_WAV_VOLUME = 5,
     OPTIONS_BGM_VOLUME = 6,
     OPTIONS_INPUT_CONFIG = 7,
-    OPTIONS_TEAM_CONFIG = 8,
 #if defined(MUGEN_PLATFORM_ANDROID)
-    /* MUGEN-UNLEASHED (D-070, D-071): "Video Config" takes the place of "Load/Save" (the options are loaded when the game opens
-     * and saved when the screen is left); its slot in GameVars is the old Load/Save one, which nothing reads. The menu has no
-     * Load/Save item, so OPTIONS_LOAD_SAVE (-1) never matches a cursor position. */
-    OPTIONS_VIDEO_CONFIG = 9,
+    /* MUGEN-UNLEASHED (D-070, D-071, D-073): "Touch Config" follows "Input Config", and "Video Config" takes the place of
+     * "Load/Save" (the options are loaded when the game opens and saved when the screen is left). The menu has no Load/Save
+     * item, so OPTIONS_LOAD_SAVE (-1) never matches a cursor position. Options_Value() maps the items back to their GameVars
+     * slots: "Touch Config" has none, "Video Config" uses the old Load/Save one, which nothing reads. */
+    OPTIONS_TOUCH_CONFIG = 8,
+    OPTIONS_TEAM_CONFIG = 9,
+    OPTIONS_VIDEO_CONFIG = 10,
     OPTIONS_LOAD_SAVE = -1,
-    OPTIONS_DEFAULTS = 10,
-    OPTIONS_RETURN = 11,
-    OPTIONS_MAIN_COUNT = 12
+    OPTIONS_DEFAULTS = 11,
+    OPTIONS_RETURN = 12,
+    OPTIONS_MAIN_COUNT = 13
 #else
+    OPTIONS_TEAM_CONFIG = 8,
     OPTIONS_LOAD_SAVE = 9,
     OPTIONS_DEFAULTS = 10,
     OPTIONS_RETURN = 11,
@@ -183,9 +186,9 @@ MUGEN_ASSERT_OFFSET(OptionsState, skip_draw, 0x34);
 MUGEN_ASSERT_OFFSET(OptionsState, item_count, 0x58);
 MUGEN_ASSERT_OFFSET(OptionsState, main_cursor1, 0x70);
 MUGEN_ASSERT_OFFSET(OptionsState, main_items, 0x7C);
+#if !defined(MUGEN_PLATFORM_ANDROID)    /* the Android state has one more main item and a video menu at the end (D-070, D-073) */
 MUGEN_ASSERT_OFFSET(OptionsState, input_items, 0xAC);
 MUGEN_ASSERT_OFFSET(OptionsState, team_items, 0xC0);
-#if !defined(MUGEN_PLATFORM_ANDROID)    /* the Android state is larger: a video menu at the end (D-070) */
 MUGEN_ASSERT_SIZE(OptionsState, 0xDC);
 #endif
 
