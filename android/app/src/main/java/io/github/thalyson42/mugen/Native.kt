@@ -40,6 +40,10 @@ object Native {
     @JvmStatic
     external fun setStartMode(mode: Int)
 
+    /** P13b (D-069): false while Android has taken the audio focus away (call, other app, headphones unplugged); the engine pauses its audio. */
+    @JvmStatic
+    external fun setAudioFocus(hasFocus: Boolean)
+
     /** Raises the engine's error screen with a sample text. Call it off the UI thread: it waits for the dialog. */
     @JvmStatic
     external fun testError()

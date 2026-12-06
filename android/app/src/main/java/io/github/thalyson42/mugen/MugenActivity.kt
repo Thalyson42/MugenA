@@ -116,6 +116,7 @@ class MugenActivity : SDLActivity() {
         inputManager?.unregisterInputDeviceListener(deviceListener)
         overlay?.releaseAll()
         GamepadInput.releaseAll()
+        AudioFocusGuard.onDestroy(this)     // P13b (D-069)
         super.onDestroy()
     }
 
@@ -154,6 +155,7 @@ class MugenActivity : SDLActivity() {
         MenuVideo.setForeground(true)
         Log.i("mugen-life", "onResume rss=${rssMiB()}")
         Native.activity = this      // the engine's error dialog (Native.showError) has to appear over this activity
+        AudioFocusGuard.onResume(this)      // P13b (D-069)
         InputPrefs.load(this)       // the controls screen may have changed them
         KeyMap.refresh(GameFolder.current(this))
         overlay?.reloadPrefs()
