@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-06 · P13b · gamepad no menu Options (D-072) (conversa P12 #1)
+Estado: **escrito, não verificado.** Bug do dono: com o controle conectado, "Joystick Config" ficava apagado em Options. Agora o motor pergunta ao app quantos gamepads há (JNI) e, com um, ativa a linha e abre a tela Controles do app por cima do jogo. Pendentes do P13b: botões extras no toque (item 3) e macro (item 4).
+**Como testar:** D-072. Arquivos: src/title.c, android/app/src/main/cpp/mugen_android_stub.c, Native.kt, docs.
+
 ### 2026-12-06 · P13b · vídeo e resolução no menu Options (D-070) (conversa P12 #1)
 Estado: **escrito, não verificado** (CI e aparelho). Options ganha "Video Config" (Renderer e Resolution), que vale na próxima partida; só no Android. A pedido do dono (D-071) o Load/Save saiu do menu: Options grava sozinho ao sair e o jogo lê o cfg ao abrir. Próximos do P13b: botões extras e macro (itens 3 e 4), gamepad nas opções (item 6).
 **Como testar:** D-070 e D-071. Arquivos: src/title.c, src/title.h, src/config.c, docs.

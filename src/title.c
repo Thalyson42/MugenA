@@ -603,6 +603,15 @@ static int *Options_Value(GameVars *g, int n)
     return (int *)((char *)g + offsetof(GameVars, difficulty)) + n;
 }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+extern int Mugen_AndroidPadCount(void);          /* mugen_android_stub.c: gamepads Android reports */
+extern void Mugen_AndroidOpenControls(void);     /* the app's Controls screen over the game */
+/* MUGEN-UNLEASHED (D-072): gamepads connected, refreshed while the Options screen is open. On Android the pads are turned into keys
+ * by the app (D-040) and the engine's own joystick support is never used, so use_joystick[] stays 0; the Input Config menu looks
+ * at this instead. */
+static int s_android_pads;
+#endif
+
 /* Value of item n of the input menu for a side (item 1: joystick type). */
 static int *Options_InputValue(GameVars *g, int side, int n)
 {
@@ -687,6 +696,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->menus[OPTIONS_MENU_INPUT] = st->input_items;
     st->menus[OPTIONS_MENU_TEAM] = st->team_items;
 #if defined(MUGEN_PLATFORM_ANDROID)
+    s_android_pads = Mugen_AndroidPadCount();
     /* MUGEN-UNLEASHED (D-070): renderer and resolution, read from the file each time the screen opens */
     st->video_items[0] = "Renderer";
     st->video_items[1] = "Resolution";
@@ -889,6 +899,15 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     int *cursor = st->cursor;
     int left, right, prompt, v;
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+    {
+        static int s_pad_poll;
+        if (++s_pad_poll >= 30) {       /* a pad connected or removed while the screen is open */
+            s_pad_poll = 0;
+            s_android_pads = Mugen_AndroidPadCount();
+        }
+    }
+#endif
     if (st->lock_frames > 0) {
         screen->key = 0;
         screen->input2 = 0;
@@ -1092,9 +1111,17 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             st->accept = 0;
             break;
         case 2:
+#if defined(MUGEN_PLATFORM_ANDROID)
+            /* MUGEN-UNLEASHED (D-072): the pad buttons are remapped in the app's Controls screen, opened over the game */
+            if (s_android_pads > 0) {
+                Title_PlaySnd(oi->done_snd);
+                Mugen_AndroidOpenControls();
+            }
+#else
             if (g_game->use_joystick[0] || g_game->use_joystick[1]) {
                 Options_RunKeyConfig(screen, oi, 1);
             }
+#endif
             st->accept = 0;
             break;
         case 3:
@@ -1428,7 +1455,11 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                 r = 0xF8;
                 gr = b = 0x100;
             }
+#if defined(MUGEN_PLATFORM_ANDROID)
+            if (menu == OPTIONS_MENU_INPUT && i == 2 && s_android_pads == 0) {
+#else
             if (menu == OPTIONS_MENU_INPUT && i == 2 && !g_game->use_joystick[0] && !g_game->use_joystick[1]) {
+#endif
                 /* "Joystick Config" without a joystick */
                 gr = b = 0x80;
                 r = 0x90;
@@ -1442,7 +1473,11 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                 if (i == 1) {
                     Options_JoystickText(v, text);
                 }
+#if defined(MUGEN_PLATFORM_ANDROID)
+                if (s_android_pads <= col && v != 0) {      /* no gamepad for this player */
+#else
                 if (!g_game->use_joystick[col] && v != 0) {
+#endif
                     gr = b = 0x80;
                     r = 0x90;
                 }
