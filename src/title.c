@@ -598,15 +598,7 @@ int Title_Run(void)
 static int *Options_Value(GameVars *g, int n)
 {
 #if defined(MUGEN_PLATFORM_ANDROID)
-    /* MUGEN-UNLEASHED (D-070): "Video Config" has no GameVars slot; the items after it are one place down. */
-    static int s_video_none;
-    if (n == OPTIONS_VIDEO_CONFIG) {
-        s_video_none = 0;
-        return &s_video_none;
-    }
-    if (n > OPTIONS_VIDEO_CONFIG) {
-        n--;
-    }
+    /* MUGEN-UNLEASHED (D-070): "Video Config" uses the GameVars slot of the old "Load/Save" item; nothing changes it. */
 #endif
     return (int *)((char *)g + offsetof(GameVars, difficulty)) + n;
 }
@@ -676,7 +668,9 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     st->main_items[OPTIONS_VIDEO_CONFIG] = "Video Config";
 #endif
+#if !defined(MUGEN_PLATFORM_ANDROID)
     st->main_items[OPTIONS_LOAD_SAVE] = "Load/Save";
+#endif
     st->main_items[OPTIONS_RETURN] = "Return to Main Menu";
     st->main_items[OPTIONS_DEFAULTS] = "Default Values";
     g->option_save = 0;
@@ -714,6 +708,10 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
 /* 0x00429F60 */
 int Options_End(ScreenLoop *screen, OptionsState *st)
 {
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-071): the changes are saved when the screen is left (there is no Load/Save item); mugen.cfg is read when the game opens. */
+    Options_Save();
+#endif
     memset(st, 0, sizeof(*st));
     Log_Printf("End of options screen loop\n");
     return 1;
@@ -904,7 +902,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->row_h = st->line_gap + st->line_h;
         st->item_count = OPTIONS_MAIN_COUNT;
 #if defined(MUGEN_PLATFORM_ANDROID)
-        st->box_h = st->line_h + st->row_h * 15;
+        st->box_h = st->line_h + st->row_h * 14;    /* 12 items and 2 gaps, as in the original ("Video Config" replaces "Load/Save") */
 #else
         st->box_h = st->line_h + st->row_h * 14;
 #endif
@@ -1114,8 +1112,8 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
 
 #if defined(MUGEN_PLATFORM_ANDROID)
     case OPTIONS_MENU_VIDEO: {
-        /* MUGEN-UNLEASHED (D-070): left/right change the renderer or the resolution; "Load/Save" of the main menu keeps them
-         * (Options_Save), and they apply at the next start of the app. */
+        /* MUGEN-UNLEASHED (D-070): left/right change the renderer or the resolution; they are saved with the other options when
+         * the Options screen is left (D-071) and apply at the next start of the app. */
         int item = cursor[side];
         if (item == 0) {
             int r = g_androidVideoRenderer;
@@ -1316,7 +1314,11 @@ static int Options_HasGap(int menu, int item)
 {
     switch (menu) {
     case OPTIONS_MENU_MAIN:
+#if defined(MUGEN_PLATFORM_ANDROID)
+        return item == OPTIONS_RETURN || item == OPTIONS_VIDEO_CONFIG;
+#else
         return item == OPTIONS_RETURN || item == OPTIONS_LOAD_SAVE;
+#endif
     case OPTIONS_MENU_INPUT:
         return item == 0 || item == 3 || item == 1;
     case OPTIONS_MENU_TEAM:
@@ -1486,7 +1488,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     if (menu == OPTIONS_MENU_VIDEO) {
         /* the note sits in the blank row before "Return to Options" */
-        Font_DrawText("Save, then restart the app", font, box_x + box_w / 2, 2 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+        Font_DrawText("Restart the app to apply", font, box_x + box_w / 2, 2 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
     }
 #endif
 
