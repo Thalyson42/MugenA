@@ -2,6 +2,9 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P12 · mesclado (conversa P12 #1)
+Estado: PR #10 `android/p12-release` → `android/main` mesclado com merge commit (5f71c42). **Marco M4 atingido** (APK assinado em release do GitHub). Nova branch `android/p13-pos-port` a partir de `android/main`; o escopo da P13 depende do dono. Abertos herdados: aviso `BLASTBufferQueue`, "Sobre" e relatório de teste ainda não vistos no aparelho, testes em outros aparelhos, cenários 3D (D-059).
+
 ### 2026-12-05 · P12 · PR aberto (conversa P12 #1)
 Estado: o dono dispensou o teste do relatório de M12.4 e pediu o PR (CI verde). P12 vai para `android/main` com os itens "Sobre" e relatório **não vistos no aparelho** (listados no corpo do PR). Depois do merge: P13 (mudanças pós-port) fica reservada.
 
