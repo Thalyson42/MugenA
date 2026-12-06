@@ -136,7 +136,13 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
         screen->fade_out = 1;
         screen->fade_ticks = 0;
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-068): with every item hidden the original never ends (quirk kept on the other platforms). */
     while (count > 0 && st->items[st->item] == NULL) {
+#else
+    /* Quirk: with every item hidden this never ends. */
+    while (st->items[st->item] == NULL) {
+#endif
         st->item++;
         if (st->item >= TITLE_ITEM_COUNT) {
             st->item = 0;
@@ -214,7 +220,12 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     int key = screen->key;
     int chosen = 0;
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-068): the ring menu also needs the fade out to run on its first tick. */
     if (screen->fade_out && screen->fade_ticks >= 0) {
+#else
+    if (screen->fade_out && screen->fade_ticks > 0) {
+#endif
         /* escape skips the fade out */
         if (key == SDLK_ESCAPE || g_quitRequested) {
             screen->fade_out = 1;

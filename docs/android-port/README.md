@@ -37,7 +37,7 @@ Depois do port, haverá uma segunda etapa de **alterações/novos recursos** (fa
 | P10 | Entrada e controles de toque | **CONCLUÍDO** (confirmado no A065M em 2026-11-30: toque, layout, gamepad Bluetooth com hot-plug e toque juntos; D-040) | `android/p3b-sdl` | — | toque, gamepad, teclado, tela de controles |
 | P11 | App shell, dados do jogo, ciclo de vida | **CONCLUÍDA** (M11.1 a M11.4 verificados no A065M: tela Vídeo D-061, ciclo de vida D-062, cfg D-063, instalação limpa; escala fora do escopo; falta o PR) | `android/p11-shell` | conversa P9/P11 | |
 | P12 | QA, desempenho e release | **CONCLUÍDA** (PR #10 mesclado em 2026-12-05; M12.1 e M12.2 verificados no A065M, M12.3/M12.4 só CI; D-064 a D-067) | `android/p12-release` | — | **Marco M4** |
-| P13 | Alterações pós-port | reservada (escopo a definir pelo dono) | `android/p13-pos-port` | — | branch criada em 2026-12-05 |
+| P13 | Alterações pós-port | **EM ANDAMENTO** (D-068: P13a BLAST, P13b melhorias da lista 06, P13c menu em anel do dono) | `android/p13-pos-port` | — | branch criada em 2026-12-05 |
 
 Estados: `não iniciada` · `EM ANDAMENTO` · `BLOQUEADA (motivo)` · `CONCLUÍDA` · `reservada`.
 

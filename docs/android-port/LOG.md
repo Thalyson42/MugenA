@@ -2,6 +2,11 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-06 · P13 · escopo e menu em anel (D-068) (conversa P12 #1)
+Estado: o dono criou `android/title-ring-video` (menu em anel + MP4, CI verde); mesclado em `android/p13-pos-port`. Duas mudanças dele em `src/title.c` estavam sem `#if` e mudavam o Windows: agora só Android. Escopo da P13: P13a `BLASTBufferQueue`, P13b melhorias da lista 06 (a escolher), P13c menu em anel (verificar no aparelho).
+**Como testar:** CI verde no push; no aparelho, o título mostra o anel (esquerda/direita move, Start confirma); clipes `data/title-ring/arcade.mp4` etc. tocam em loop.
+Arquivos: src/title.c, docs.
+
 ### 2026-12-05 · P12 · mesclado (conversa P12 #1)
 Estado: PR #10 `android/p12-release` → `android/main` mesclado com merge commit (5f71c42). **Marco M4 atingido** (APK assinado em release do GitHub). Nova branch `android/p13-pos-port` a partir de `android/main`; o escopo da P13 depende do dono. Abertos herdados: aviso `BLASTBufferQueue`, "Sobre" e relatório de teste ainda não vistos no aparelho, testes em outros aparelhos, cenários 3D (D-059).
 

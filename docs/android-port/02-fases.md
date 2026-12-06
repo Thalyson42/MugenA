@@ -135,6 +135,9 @@ assinatura de APK/AAB, CI de release, README de usuário, licenças de terceiros
 **Levar:** `LOG.md`, resultados de teste, `android/*`, `.github/workflows/*`.
 **Pronto quando:** APK/AAB assinado em release do GitHub com notas e checklist de testes aprovado.
 
-## P13 — Alterações pós-port  *(reservada)*
-Escopo a definir. Regras: marcar no código como mudança do unleashed (`/* MUGEN-UNLEASHED: ... */`), manter flag de
+## P13 — Alterações pós-port  *(EM ANDAMENTO, D-068)*
+Escopo (2026-12-06): **P13a** aviso `BLASTBufferQueue ... Already acquired max` (swapchain do Vulkan: número de imagens e modo de apresentação; medir no aparelho antes de mudar o padrão);
+**P13b** melhorias da lista `06-melhorias-futuras.md` que o dono escolher (candidatas: escala/enquadramento, mais botões e macro, foco de áudio); **P13c** menu em anel + vídeos MP4 do título (feito pelo dono no branch
+`android/title-ring-video`, mesclado aqui; falta verificar no aparelho e documentar). Branch: `android/p13-pos-port`.
+Regras: marcar no código como mudança do unleashed (`/* MUGEN-UNLEASHED: ... */`), manter flag de
 "modo fiel ao original", registrar em `03-decisoes.md`. Quando o escopo existir, quebre em `P13a`, `P13b`…
