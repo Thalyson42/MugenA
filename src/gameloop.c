@@ -19,7 +19,7 @@
 #define SCREEN_LOCK(m)      pthread_mutex_lock((pthread_mutex_t *)(m))
 #define SCREEN_UNLOCK(m)    pthread_mutex_unlock((pthread_mutex_t *)(m))
 
-#if defined(MUGEN_PLATFORM_ANDROID)
+#if defined(MUGEN_PLATFORM_ANDROID) && defined(MUGEN_ANDROID_DIAG)
 #include "platform/perf_hooks.h"   /* P5 temporary timing marks (D-025); REMOVER-NO-RELEASE item 8 */
 #define PERF_MARK(c) Mugen_PerfPhase(c)
 #define PERF_TICK() Mugen_PerfTick()

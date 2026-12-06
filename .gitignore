@@ -12,3 +12,4 @@
 
 # CI-only (P8 V8.4, D-057): the Vulkan validation layer is downloaded by the Android workflow
 android/app/src/debug/jniLibs/
+android/app/src/main/jniLibs/

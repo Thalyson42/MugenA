@@ -1,6 +1,7 @@
 name: Android
 
-# Android port (docs/android-port). Debug APK, arm64-v8a only (D-001).
+# Android port (docs/android-port). Build of every push: the release build WITHOUT diagnostics (P12, D-064), arm64-v8a only (D-001),
+# signed with the fixed debug key (D-016) so it updates in place. The diagnostic APK is the manual workflow android-diag.yml.
 on:
   push:
     branches: [main, 'android/**']
@@ -8,8 +9,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  apk-debug:
-    name: APK debug (arm64-v8a)
+  apk:
+    name: APK (arm64-v8a, sem diagnóstico)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -33,34 +34,13 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35"
 
-      - name: Vulkan validation layer into the debug APK (P8 V8.4, D-057)
-        # Only the debug APK carries it (src/debug/jniLibs). The engine turns it on only with [Video] VulkanValidation = 1. If no
-        # release with an Android build of the layer is found, the build goes on without it (the engine logs that it is absent).
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p build/vvl android/app/src/debug/jniLibs/arm64-v8a
-          for tag in $(gh release list --repo KhronosGroup/Vulkan-ValidationLayers --limit 12 --json tagName --jq '.[].tagName'); do
-            if gh release download "$tag" --repo KhronosGroup/Vulkan-ValidationLayers --pattern 'android-binaries-*.zip' --dir build/vvl 2>/dev/null; then
-              echo "validation layer release: $tag"
-              break
-            fi
-          done
-          zip=$(ls build/vvl/android-binaries-*.zip | head -1)
-          unzip -q -o "$zip" -d build/vvl/x
-          so=$(find build/vvl/x -path '*arm64-v8a*' -name libVkLayer_khronos_validation.so | head -1)
-          test -n "$so"
-          cp "$so" android/app/src/debug/jniLibs/arm64-v8a/
-          ls -l android/app/src/debug/jniLibs/arm64-v8a/
-
-      - name: assembleDebug
+      - name: assembleRelease (no diagnostics, P12 D-064)
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleRelease
 
       - name: Print the APK signing certificate (fixed debug key, D-016)
         run: |
-          apk=$(ls android/app/build/outputs/apk/debug/*.apk)
+          apk=$(ls android/app/build/outputs/apk/release/*.apk)
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$apksigner" verify --print-certs "$apk" | tee build/apk-certs.txt
           # the certificate must be the one of android/debug.keystore; if it changes, the app cannot be updated in place
@@ -70,9 +50,16 @@ jobs:
           echo "APK SHA-256:      $got"
           test -n "$want" && test "$want" = "$got"
 
+      - name: Check that the APK carries the license texts (M12.3, D-066)
+        run: |
+          apk=$(ls android/app/build/outputs/apk/release/*.apk)
+          unzip -p "$apk" assets/licenses.txt > build/licenses.txt
+          for t in 'SDL2' 'FreeType' 'mpg123' 'Lua' 'The FreeType Project'; do grep -q -- "$t" build/licenses.txt || { echo "missing in licenses.txt: $t"; exit 1; }; done
+          wc -c build/licenses.txt
+
       - name: Check that the APK carries arm64-v8a only
         run: |
-          apk=$(ls android/app/build/outputs/apk/debug/*.apk)
+          apk=$(ls android/app/build/outputs/apk/release/*.apk)
           unzip -l "$apk" | grep -E 'lib/.*/libmugen\.so'
           test "$(unzip -l "$apk" | grep -c 'lib/arm64-v8a/libmugen.so')" = 1
           test "$(unzip -l "$apk" | grep -E 'lib/' | grep -vc 'lib/arm64-v8a/')" = 0
@@ -99,25 +86,9 @@ jobs:
           echo "unstripped copy: $full"
           test -z "$full" || nm "$full" | grep -E ' [Tt] (Mugen_fopen|Mugen_ResolvePath|Timer_WaitFrame|Log_Init|File_Find|Mugen_EngineMain|Mugen_SdlProbeMain|System_Init|Mix_QuerySpecEx)$' | sort -u || true
 
-      - name: Symbolize device crash addresses (informational)   # REMOVER-NO-RELEASE item 5 (docs/android-port/05-...)
-        run: |
-          # android/tools/symbolize-addrs.txt: hex pcs from a device tombstone (libmugen.so offsets). Prints the build-id
-          # so it can be compared with the BuildId in the tombstone, then function and line for each pc.
-          full=$(find android/app/.cxx android/app/build/intermediates/cxx -path '*arm64-v8a*' -name libmugen.so 2>/dev/null | head -1)
-          echo "unstripped: $full"
-          test -n "$full" || exit 0
-          readelf -n "$full" | grep -i 'Build ID' || true
-          sym=$(find "$ANDROID_HOME/ndk" -name llvm-symbolizer | head -1)
-          echo "symbolizer: $sym"
-          test -n "$sym" || exit 0
-          while read -r a; do
-            [ -n "$a" ] || continue
-            echo "== 0x$a"; "$sym" --obj="$full" --functions=linkage --inlining "0x$a" | head -6 || true
-          done < android/tools/symbolize-addrs.txt
-
       - name: Check the SDL stack in the APK (P3b M1a/M1b)
         run: |
-          apk=$(ls android/app/build/outputs/apk/debug/*.apk)
+          apk=$(ls android/app/build/outputs/apk/release/*.apk)
           # the three native libraries side by side: libSDL2.so (SDL2), libSDL.so (sdl12-compat), libmugen.so
           for l in libSDL2.so libSDL.so libmugen.so; do
             test "$(unzip -l "$apk" | grep -c "lib/arm64-v8a/$l")" = 1
@@ -150,14 +121,25 @@ jobs:
           so=$(find android/app/build -path '*arm64-v8a*' -name libmugen.so | head -1)
           if [ -f third_party/SDL_ttf/SDL_ttf.c ] && [ -f third_party/freetype/src/base/ftbase.c ] && [ -f third_party/SDL_gfx/SDL_rotozoom.c ]; then
             if strings -a "$so" | grep -q 'TTF_OpenFont returns NULL'; then echo 'the SDL_ttf stub is still in libmugen.so'; exit 1; fi
-            strings -a "$so" | grep -q 'ttfdiag: TTF_OpenFont'
             strings -a "$so" | grep -q 'Couldn.t open font file'
             echo 'P4c: real SDL_ttf + FreeType + rotozoom linked'
           else
             echo 'P4c trees not vendored: stubs in use (run tools/vendor-p4c.sh)'
           fi
 
+      - name: Check that the release build carries no diagnostics (P12, D-064)
+        run: |
+          so=$(find android/app/build -path '*arm64-v8a*' -name libmugen.so | head -1)
+          for t in 'mugen-wd' 'perf2:' 'spritediag' 'ttfdiag' 'vulkandebugfail'; do
+            if strings -a "$so" | grep -q -- "$t"; then echo "diagnostic string in the release libmugen.so: $t"; exit 1; fi
+          done
+          apk=$(ls android/app/build/outputs/apk/release/*.apk)
+          mkdir -p build/apkdex2 && unzip -o -q "$apk" 'classes*.dex' -d build/apkdex2
+          if cat build/apkdex2/classes*.dex | grep -a -q 'mugen-ui'; then echo 'UiWatchdog string still in the release dex'; exit 1; fi
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
+          "$aapt" dump badging "$apk" | grep -E "^package: name='io.github.thalyson42.mugen'|application-label:'MugenA'"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: mugen-unleashed-android-debug
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: MugenA
+          path: android/app/build/outputs/apk/release/*.apk

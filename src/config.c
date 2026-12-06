@@ -294,7 +294,9 @@ int Config_Load(void)
     }
 #if defined(MUGEN_PLATFORM_ANDROID)
     Ini_GetInt(ini, "vulkanvalidation", &g_vulkanValidation);
-    Ini_GetInt(ini, "vulkandebugfail", &g_vulkanDebugFail);        /* REMOVER-NO-RELEASE (item 10) */
+#if defined(MUGEN_ANDROID_DIAG)
+    Ini_GetInt(ini, "vulkandebugfail", &g_vulkanDebugFail);        /* diagnostic build only (item 10) */
+#endif
 #endif
     Ini_GetInt(ini, "stagefit", &g_game->stage_fit);
     Ini_GetInt(ini, "systemfit", &g_game->system_fit);

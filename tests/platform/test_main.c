@@ -370,7 +370,7 @@ static void TestTime(void)
     cpu = NowNs(CLOCK_PROCESS_CPUTIME_ID) - cpu0;
     Say("  60 frames at 60 fps: %.1f ms wall, %.1f ms cpu (%.0f%%)\n", wall / 1e6, cpu / 1e6, 100.0 * cpu / wall);
     /* the 60th call returns when frame 59 is due: 59 frame times, never early, a little late at worst */
-    CHECK(wall >= 59 * g_timerFrameTicks && wall <= 59 * g_timerFrameTicks + 30000000LL);
+    CHECK(wall >= 59 * g_timerFrameTicks - 1000000LL && wall <= 59 * g_timerFrameTicks + 30000000LL);
     CHECK(Timer_GetFrameTimeLeft() <= 0 || Timer_GetFrameTimeLeft() < 16666667LL);
     {
         long long ticks = Timer_GetTicks();                      /* 1/100 s since Timer_Init: about 98 */

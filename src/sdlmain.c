@@ -287,7 +287,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
  */
 extern int Mugen_EngineMain(int argc, char *argv[]);   /* main.c */
 extern void Mugen_SelfTestEngineStarting(void);   /* android/app/src/main/cpp/mugen_selftest.c (P5, D-029) */
-extern void Mugen_WatchdogBeat(void);                    /* mugen_watchdog.c; REMOVER-NO-RELEASE item 3 */
+#if defined(MUGEN_ANDROID_DIAG)
+extern void Mugen_WatchdogBeat(void);                    /* mugen_watchdog.c; diagnostic build only (item 3) */
+#else
+#define Mugen_WatchdogBeat() ((void)0)
+#endif
 extern int Mugen_SdlProbeMain(void);                    /* android/app/src/main/cpp/mugen_sdl_probe.c: the M1b mode test */
 
 static void DataDirFromSdl2(void)

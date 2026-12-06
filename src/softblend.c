@@ -154,7 +154,9 @@ static void Blend_Put(unsigned short *d, unsigned int c, int op, int alpha_dst)
  * MUGEN-UNLEASHED (D-041, P5): the same pixel operations as Blend_Put, as a value function with a constant op in each specialised
  * row loop, so the compiler can vectorize them. Must stay identical to Blend_Put (the host test compares both bit by bit).
  */
-extern unsigned long long Mugen_ScaleStat[2][4];   /* P5 (D-045, REMOVER-NO-RELEASE): [0] Soft_Scale, [1] Blend_Scale: dest pixels, rows, rows built, visible pixels (summed per row) */
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "platform/perf_hooks.h"   /* Mugen_ScaleStat (P5, D-045): a real counter only in the diagnostic build */
+#endif
 #define BLEND_LINE_MAX 2048   /* widest destination row of the line-buffer path of Blend_Scale; wider rows use the generic loop */
 
 static inline __attribute__((always_inline)) unsigned int Blend_Val(unsigned int dv, unsigned int c, int op, int alpha_dst)

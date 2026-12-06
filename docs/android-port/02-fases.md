@@ -128,6 +128,7 @@ existente sem alterar `cmdinput.c`; gamepad (SDL joystick/GameController) e tecl
 **Pronto quando:** instalação limpa → escolher pasta → jogar, sem terminal.
 
 ## P12 — QA, desempenho e release  **(Marco M4)**
+**Estado:** EM ANDAMENTO (D-064). Só arm64-v8a. Marcos: M12.1 release sem diagnósticos + APK de diagnóstico manual (verificado); M12.2 release assinado (D-065, escrito; falta a chave do dono); M12.3 licenças e "Sobre" (D-066, escrito); M12.4 relatório de teste e checklist (D-067, escrito) e release.
 **Tarefas:** matriz de dispositivos (GPU Adreno/Mali/PowerVR, Android versões), perfil de CPU/GPU, correção de vazamentos/ANRs,
 assinatura de APK/AAB, CI de release, README de usuário, licenças de terceiros (LGPL, D-006).
 **Obrigatório antes do release:** remover os diagnósticos temporários listados em `05-diagnosticos-a-remover.md` (watchdogs `mugen-wd`/`mugen-ui`, `spritediag`, log de quadro, passos de simbolização, rótulo "(diag)").

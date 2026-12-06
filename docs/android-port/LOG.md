@@ -2,6 +2,32 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P12 · PR aberto (conversa P12 #1)
+Estado: o dono dispensou o teste do relatório de M12.4 e pediu o PR (CI verde). P12 vai para `android/main` com os itens "Sobre" e relatório **não vistos no aparelho** (listados no corpo do PR). Depois do merge: P13 (mudanças pós-port) fica reservada.
+
+### 2026-12-05 · P12 · M12.4 relatório de teste e checklist (D-067) (conversa P12 #1)
+Estado: **escrito, não verificado.** Botões "Compartilhar relatório de teste" e "Salvar relatório na pasta do jogo" na tela Diagnóstico (APK diag), `QA-CHECKLIST.md`. CI do M12.3 estava verde (os 4 pushes anteriores passaram). Falta: o dono testar o relatório e a release final (tag `android-v0.1.x`), o PR de P12 para `android/main`.
+**Como testar:** D-067. **O que olhar:** o relatório traz o renderizador usado e as linhas `vulkan:`/`gles:`.
+Arquivos: MainActivity.kt, docs/android-port/QA-CHECKLIST.md, docs.
+
+### 2026-12-05 · P12 · M12.3 licenças, tela "Sobre" e versão (D-066) (conversa P12 #1)
+Estado: **escrito, não verificado** (nem o Gradle nem a tela foram compilados aqui). `THIRD-PARTY-NOTICES.md`, tarefa `generateLicenses` (assets/licenses.txt), `AboutActivity` com botão "Sobre", passo no `android.yml` que confere o arquivo no APK. Fecha D-006. Falta o README de usuário final (já reescrito no M12.2) e o item de versão final no release.
+**Como testar:** ver D-066. **O que olhar:** CI verde; "Sobre" abre, mostra a versão e as licenças; o botão do GitHub abre. Se o CI quebrar, mande o erro.
+Arquivos: THIRD-PARTY-NOTICES.md, android/app/build.gradle.kts, AboutActivity.kt, LauncherActivity.kt, AndroidManifest.xml, android.yml, docs.
+
+### 2026-12-05 · P12 · M12.2 release assinado (D-065) (conversa P12 #1)
+Estado: **escrito, não verificado.** `android-release.yml` (manual ou tag `android-v*`), assinatura condicional no Gradle (cai na chave de debug sem as variáveis), versão por `-PmugenVersionName/-PmugenVersionCode`, README reescrito (uso no Android, fork, build própria), `docs/3D-STAGES.md`. Falta: o dono gerar a chave no Termux, cadastrar os 4 segredos e rodar o workflow.
+**Como testar:** ver D-065. **O que olhar:** o passo "Check the APK" verde (assinatura diferente da de debug, sem diagnósticos, só arm64); a release `android-v0.1.0` com o APK; instalar (desinstalar o APK do CI antes) e jogar. Se o CI do push quebrar, mande o erro: o Gradle novo não foi compilado aqui.
+Ícone do app: imagem do dono (`android/icon/MugenA-icon.png`) como ícone legado (mdpi a xxxhdpi) e adaptativo (fundo `#0F1333` + a imagem inteira a 66% do canvas, para o launcher não cortar a moldura; a 1ª versão, só a letra, ficou com zoom no A065M); `android:icon`/`roundIcon` no manifest. Visual só conferido numa prévia com máscara circular; ver no aparelho.
+Arquivos: android/app/build.gradle.kts, .github/workflows/android-release.yml, README.md, docs/3D-STAGES.md, docs.
+
+### 2026-12-05 · P12 · M12.1 release sem diagnósticos + APK de diagnóstico manual (D-064) (conversa P12 #1)
+Estado: **verificado no A065M (2 logcats + perf do dono, 2026-12-05):** o CI compilou as duas variantes (release e `.diag`); **release "MugenA"**: 0 linhas `perf2:`/`mugen-wd` no logcat inteiro (3647 linhas), Vulkan no Mali-G52 MC2 (`swapchain 1600x720`, `stats at frame 3600 ... 0 re-uploaded`), `mugen-life`/`android: app in the background` presentes, sem `fatal`/`signal`; **diag "MugenA (diag)"** (pacote `.diag`): `perf2:` 152 vezes, `mugen-wd` só durante o segundo plano (18:56:44 a 18:57:11, "frames resumed after 8 s" ao voltar), perf do jogo a 60,5 fps constante (CPU do motor 2 a 5 ms; blocos de 33,2 fps e 4,5 fps são o carregamento e os 24 s em segundo plano). **Observação (não corrigida, sem efeito visível):** `E BLASTBufferQueue ... Can't acquire next buffer. Already acquired max` 1127 vezes no release e 4185 no diag durante o jogo normal (o compositor reclama de buffers do Vulkan com FIFO, 5 imagens); anotado como item de P12/QA, pode virar a revisão de `minImageCount`/modo de apresentação. Branch `android/p12-release`; o APK a instalar é o do `android.yml` do último commit (agora **sem** diagnósticos, nome "MugenA"). Chave `MUGEN_ANDROID_DIAG` (CMake/Gradle `-PmugenDiag=1`); `android.yml` gera o release sem diagnósticos e confere por `strings`; `android-diag.yml` (só manual) gera o APK com tudo e publica a pré-release `android-diag`.
+**Como testar:** ver D-064. **O que olhar:** o APK do CI: nome "MugenA", sem botão "Diagnóstico", jogo igual ao P11 (60 fps, Vídeo, Home/voltar); depois `gh workflow run "Android diagnostic APK" --ref android/p12-release` e o APK `.diag` com `perf2:`/`mugen-wd` no logcat. Se o CI quebrar, mande o erro: não deu para compilar aqui nenhuma das duas variantes.
+**Disparar o APK de diagnóstico** (o `workflow_dispatch` só aparece na aba Actions quando o arquivo está na branch padrão do repositório, que não é a `android/main`): criar uma tag `diag-*` no commit da branch, que roda o workflow naquele commit:
+`sha=$(gh api repos/Thalyson42/MugenA/commits/android/p12-release --jq .sha)` e depois `gh api repos/Thalyson42/MugenA/git/refs -f ref="refs/tags/diag-$(date +%m%d-%H%M)" -f sha="$sha"`; o APK sai na pré-release `android-diag`.
+Arquivos: CMake (cmake/MugenAndroid.cmake), build.gradle.kts, AndroidManifest.xml, src/platform/perf_hooks.h (+ ganchos em gfx.c, sdlmain.c, gameloop.c, softrender.c, softblend.c, renderers, config.c, renderer.h), UiWatchdog (src/diag e src/nodiag), LauncherActivity.kt, MugenActivity.kt, workflows, docs.
+
 ### 2026-12-05 · P11 · M11.4 instalação limpa verificada; P11 concluída (conversa P9/P11 #1)
 Estado: **verificado no A065M pelo dono:** desinstalar, instalar o APK do CI, escolher a pasta, conceder o acesso, jogar sem terminal; reabrir o app entra direto no jogo. **P11 completa** (M11.1 a M11.4; escala fora do escopo). Falta o PR `android/p11-shell` → `android/main` (inclui os docs do P9 pulado, D-059/D-060).
 Arquivos: docs/android-port/{02-fases,README,LOG}.md.
