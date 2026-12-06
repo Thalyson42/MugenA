@@ -2,6 +2,9 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P12 · PR aberto (conversa P12 #1)
+Estado: o dono dispensou o teste do relatório de M12.4 e pediu o PR (CI verde). P12 vai para `android/main` com os itens "Sobre" e relatório **não vistos no aparelho** (listados no corpo do PR). Depois do merge: P13 (mudanças pós-port) fica reservada.
+
 ### 2026-12-05 · P12 · M12.4 relatório de teste e checklist (D-067) (conversa P12 #1)
 Estado: **escrito, não verificado.** Botões "Compartilhar relatório de teste" e "Salvar relatório na pasta do jogo" na tela Diagnóstico (APK diag), `QA-CHECKLIST.md`. CI do M12.3 estava verde (os 4 pushes anteriores passaram). Falta: o dono testar o relatório e a release final (tag `android-v0.1.x`), o PR de P12 para `android/main`.
 **Como testar:** D-067. **O que olhar:** o relatório traz o renderizador usado e as linhas `vulkan:`/`gles:`.
