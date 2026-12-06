@@ -162,17 +162,6 @@ Java_io_github_thalyson42_mugen_Native_setStartMode(JNIEnv *env, jclass cls, jin
     Mugen_SetStartMode((int)mode);
 }
 
-/* P13b (D-069): Android audio focus. AudioFocusGuard (Kotlin) writes it; Events_Poll (engine thread) pauses/resumes the audio device. */
-volatile int g_androidAudioFocus = 1;
-
-JNIEXPORT void JNICALL
-Java_io_github_thalyson42_mugen_Native_setAudioFocus(JNIEnv *env, jclass cls, jboolean hasFocus)
-{
-    (void)env;
-    (void)cls;
-    g_androidAudioFocus = hasFocus ? 1 : 0;
-}
-
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
 {
     JNIEnv *env = NULL;

@@ -11,40 +11,10 @@
 
 #include "mugen.h"
 
-#if defined(MUGEN_PLATFORM_ANDROID)
-extern volatile int g_androidAudioFocus;     /* android/app/src/main/cpp/mugen_android_stub.c, written by AudioFocusGuard.kt */
-
-/*
- * MUGEN-UNLEASHED (D-069): Android audio focus (a call, another app that wants the sound, headphones unplugged). The system
- * silences or lowers the app but the engine does not know; here the audio device (music and effects) is paused while the focus
- * is lost and resumed when it comes back. Runs once per frame, in the foreground only (the SDL loop is blocked in the background,
- * where the cfg background modes of System_OnFocusLost decide).
- */
-static void Events_AudioFocus(void)
-{
-    static int s_paused;
-    int focus = g_androidAudioFocus;
-
-    if (!focus && !s_paused) {
-        SDL_PauseAudio(1);
-        s_paused = 1;
-        Log_Printf("android: audio focus lost, audio paused.\n");
-    } else if (focus && s_paused) {
-        SDL_PauseAudio(0);
-        s_paused = 0;
-        Log_Printf("android: audio focus back, audio resumed.\n");
-    }
-}
-#endif
-
 /* 0x0046B210: handles every pending SDL event. */
 void Events_Poll(void)
 {
     SDL_Event ev;
-
-#if defined(MUGEN_PLATFORM_ANDROID)
-    Events_AudioFocus();
-#endif
 
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
