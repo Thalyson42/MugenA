@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-06 · P13b · vídeo e resolução no menu Options (D-070) (conversa P12 #1)
+Estado: **escrito, não verificado** (CI e aparelho). Options ganha "Video Config" (Renderer e Resolution), que grava em `data/mugen.cfg` ao escolher Save e vale na próxima partida; só no Android. Próximos do P13b: botões extras e macro (itens 3 e 4), gamepad nas opções (item 6).
+**Como testar:** D-070. Arquivos: src/title.c, src/title.h, src/config.c, docs.
+
 ### 2026-12-06 · P13b · foco de áudio descartado (D-069) (conversa P12 #1)
 Estado: o dono escolheu o escopo do P13b (botões extras e macro, gamepad nas opções, vídeo/resolução no menu Options) e, depois de o foco de áudio estar escrito, pediu para dispensá-lo; o commit e548877 foi revertido. Nada do foco de áudio está no app.
 

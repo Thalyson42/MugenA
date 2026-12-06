@@ -597,6 +597,17 @@ int Title_Run(void)
 /* Value of main menu item n (GameVars.difficulty, life, ... option_item10). */
 static int *Options_Value(GameVars *g, int n)
 {
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-070): "Video Config" has no GameVars slot; the items after it are one place down. */
+    static int s_video_none;
+    if (n == OPTIONS_VIDEO_CONFIG) {
+        s_video_none = 0;
+        return &s_video_none;
+    }
+    if (n > OPTIONS_VIDEO_CONFIG) {
+        n--;
+    }
+#endif
     return (int *)((char *)g + offsetof(GameVars, difficulty)) + n;
 }
 
@@ -662,6 +673,9 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->main_items[OPTIONS_BGM_VOLUME] = "BGM Volume";
     st->main_items[OPTIONS_INPUT_CONFIG] = "Input Config";
     st->main_items[OPTIONS_TEAM_CONFIG] = "Team Mode Config";
+#if defined(MUGEN_PLATFORM_ANDROID)
+    st->main_items[OPTIONS_VIDEO_CONFIG] = "Video Config";
+#endif
     st->main_items[OPTIONS_LOAD_SAVE] = "Load/Save";
     st->main_items[OPTIONS_RETURN] = "Return to Main Menu";
     st->main_items[OPTIONS_DEFAULTS] = "Default Values";
@@ -678,6 +692,14 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->menus[OPTIONS_MENU_MAIN] = st->main_items;
     st->menus[OPTIONS_MENU_INPUT] = st->input_items;
     st->menus[OPTIONS_MENU_TEAM] = st->team_items;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-070): renderer and resolution, read from the file each time the screen opens */
+    st->video_items[0] = "Renderer";
+    st->video_items[1] = "Resolution";
+    st->video_items[2] = "Return to Options";
+    st->menus[OPTIONS_MENU_VIDEO] = st->video_items;
+    Options_VideoRead();
+#endif
     screen->bg = g->option_bg;
     screen->scale = (float)g->motif_scale;
     screen->bgm = NULL;
@@ -881,7 +903,11 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     case OPTIONS_MENU_MAIN:
         st->row_h = st->line_gap + st->line_h;
         st->item_count = OPTIONS_MAIN_COUNT;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        st->box_h = st->line_h + st->row_h * 15;
+#else
         st->box_h = st->line_h + st->row_h * 14;
+#endif
         st->columns = 1;
         st->box_w = st->char_w * 26;
         st->value_x = st->box_w;
@@ -894,6 +920,16 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->box_w = st->char_w * 32;
         st->value_x = st->box_w;
         break;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    case OPTIONS_MENU_VIDEO:
+        st->item_count = 3;
+        st->row_h = st->line_gap + st->line_h;
+        st->box_h = st->line_h + st->row_h * 5;     /* 3 items, the gap before "Return", the note in the gap */
+        st->columns = 1;
+        st->box_w = st->char_w * 32;
+        st->value_x = st->box_w;
+        break;
+#endif
     case OPTIONS_MENU_INPUT:
         st->box_w = st->char_w * 40;
         st->box_h = st->line_h + (st->line_gap + st->line_h) * 8;
@@ -985,6 +1021,12 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             Title_PlaySnd(oi->done_snd);
             Options_EnterMenu(st, OPTIONS_MENU_TEAM);
             break;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        case OPTIONS_VIDEO_CONFIG:
+            Title_PlaySnd(oi->done_snd);
+            Options_EnterMenu(st, OPTIONS_MENU_VIDEO);
+            break;
+#endif
         case OPTIONS_LOAD_SAVE:
             Title_PlaySnd(oi->done_snd);
             if (*Options_Value(g_game, cursor[side]) == 0) {
@@ -1069,6 +1111,59 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         }
         break;
     }
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+    case OPTIONS_MENU_VIDEO: {
+        /* MUGEN-UNLEASHED (D-070): left/right change the renderer or the resolution; "Load/Save" of the main menu keeps them
+         * (Options_Save), and they apply at the next start of the app. */
+        int item = cursor[side];
+        if (item == 0) {
+            int r = g_androidVideoRenderer;
+            if (left && r > 0) {
+                r--;
+            }
+            if (right && r < 2) {
+                r++;
+            }
+            if (r != g_androidVideoRenderer) {
+                g_androidVideoRenderer = r;
+                g_androidVideoDirty = 1;
+            }
+        } else if (item == 1) {
+            int r = g_androidVideoRes;
+            if (r < 0) {
+                if (left || right) {
+                    r = 1;      /* a size the menu does not offer: the first move picks the middle preset */
+                }
+            } else {
+                if (left && r > 0) {
+                    r--;
+                }
+                if (right && r < 2) {
+                    r++;
+                }
+            }
+            if (r != g_androidVideoRes) {
+                g_androidVideoRes = r;
+                g_androidVideoDirty = 1;
+            }
+        }
+        if (key == SDLK_ESCAPE || g_quitRequested) {
+            cursor[side] = 2;
+            st->accept = 1;
+        }
+        if (!st->accept) {
+            break;
+        }
+        if (cursor[side] == 2) {
+            Title_PlaySnd(oi->cancel_snd);
+            Options_ReturnToMain(st);
+        } else {
+            st->accept = 0;
+        }
+        break;
+    }
+#endif
 
     case OPTIONS_MENU_TEAM: {
         int item = cursor[side];
@@ -1208,6 +1303,11 @@ static const char *Options_Hint(int menu, int col, int item)
     } else if (menu == OPTIONS_MENU_TEAM && item == 3) {
         return "(Esc)";
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    else if (menu == OPTIONS_MENU_VIDEO && item == 2) {
+        return "(Esc)";
+    }
+#endif
     return NULL;
 }
 
@@ -1221,6 +1321,10 @@ static int Options_HasGap(int menu, int item)
         return item == 0 || item == 3 || item == 1;
     case OPTIONS_MENU_TEAM:
         return item == 3;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    case OPTIONS_MENU_VIDEO:
+        return item == 2;
+#endif
     }
     return 0;
 }
@@ -1280,6 +1384,10 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
         Font_DrawText("PLAYER 2", font, box_w * 3 / 4 + box_x, y, FONT_ALIGN_CENTER, 0, 0x100, 0x80, 0x80);
     } else if (menu == OPTIONS_MENU_TEAM) {
         title = "TEAM MODE CONFIG";
+#if defined(MUGEN_PLATFORM_ANDROID)
+    } else if (menu == OPTIONS_MENU_VIDEO) {
+        title = "VIDEO CONFIG";
+#endif
     }
     oi->title.text_ptr = (intptr_t)title;
     if (oi->title.type != SYSELEM_NONE) {
@@ -1336,6 +1444,20 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                     gr = b = 0x80;
                     r = 0x90;
                 }
+#if defined(MUGEN_PLATFORM_ANDROID)
+            } else if (menu == OPTIONS_MENU_VIDEO) {
+                if (i == 0) {
+                    strcpy(text, Options_VideoRendererName(g_androidVideoRenderer));
+                } else if (i == 1) {
+                    if (g_androidVideoRes < 0) {
+                        strcpy(text, "Custom");
+                    } else {
+                        int w, h;
+                        Options_VideoResolution(g_androidVideoRes, &w, &h);
+                        sprintf(text, "%ix%i", w, h);
+                    }
+                }
+#endif
             } else if (menu == OPTIONS_MENU_TEAM) {
                 int v = *Options_TeamValue(g_game, i);
                 if (i == 0) {
@@ -1360,6 +1482,13 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
             break;
         }
     }
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (menu == OPTIONS_MENU_VIDEO) {
+        /* the note sits in the blank row before "Return to Options" */
+        Font_DrawText("Save, then restart the app", font, box_x + box_w / 2, 2 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+    }
+#endif
 
     /* prompt: "Reset default values?" or "Options Loaded/Saved" */
     if (st->prompt) {
