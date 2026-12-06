@@ -287,8 +287,19 @@ if(TRUE)
     list(APPEND _shader_headers "${_shader_out}")
   endforeach()
 
-  add_library(mugen_core OBJECT ${MUGEN_SOURCES} ${_shader_headers})
-  target_include_directories(mugen_core PRIVATE ${MUGEN_ANDROID_ENGINE_INCLUDES} "${_shader_dir}")
+  set(_title_art "${CMAKE_CURRENT_SOURCE_DIR}/assets/title-ring/mugena-title.sff")
+  set(_title_embed "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedTitleRing.cmake")
+  set(_title_header "${CMAKE_CURRENT_BINARY_DIR}/title_ring_art.h")
+  add_custom_command(
+    OUTPUT "${_title_header}"
+    COMMAND "${CMAKE_COMMAND}" "-DINPUT=${_title_art}" "-DOUTPUT=${_title_header}" -P "${_title_embed}"
+    DEPENDS "${_title_art}" "${_title_embed}"
+    COMMENT "Embedding MugenA title art"
+    VERBATIM)
+
+  add_library(mugen_core OBJECT ${MUGEN_SOURCES} ${_shader_headers} src/title_ring.c src/title_video.c "${_title_header}")
+  target_include_directories(mugen_core PRIVATE ${MUGEN_ANDROID_ENGINE_INCLUDES}
+                             "${_shader_dir}" "${CMAKE_CURRENT_BINARY_DIR}")
   target_compile_definitions(mugen_core PRIVATE MUGEN_PLATFORM_ANDROID=1)
   target_link_libraries(mugen_core PRIVATE lua51 png12 minizip cgltf stb_image ${MUGEN_ZLIB})
   set_target_properties(mugen_core PROPERTIES POSITION_INDEPENDENT_CODE ON)

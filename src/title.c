@@ -16,6 +16,9 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "title_ring.h"
+#endif
 
 /* Gameflow states returned by Title_Run / Options_Run (see Gameflow_Run). */
 #define GAMEFLOW_TITLE      4
@@ -133,8 +136,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
         screen->fade_out = 1;
         screen->fade_ticks = 0;
     }
-    /* Quirk: with every item hidden this never ends. */
-    while (st->items[st->item] == NULL) {
+    while (count > 0 && st->items[st->item] == NULL) {
         st->item++;
         if (st->item >= TITLE_ITEM_COUNT) {
             st->item = 0;
@@ -167,6 +169,18 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
         st->show_info = g->first_run;
     }
     screen->bg = g->title_bg;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (count > 0) {
+        st->ring = TitleRing_Create(st);
+        if (st->ring != NULL) {
+            screen->bg = NULL;
+            /* The first-run F1 prompt cannot be dismissed with the default touch controls. */
+            st->show_info = 0;
+        } else {
+            Log_Printf("MugenA: title ring art unavailable, using motif menu.\n");
+        }
+    }
+#endif
     screen->scale = (float)g->motif_scale;
     screen->bgm = &g->title_bgm;
     g->fade.type = FADE_PALETTE;
@@ -184,6 +198,9 @@ int Title_End(ScreenLoop *screen, TitleState *st)
 
     g->game_mode = st->item;
     g->game_mode_side = st->chosen_side - 1;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    TitleRing_Free(st->ring);
+#endif
     memset(st, 0, sizeof(*st));
     Log_Printf("End of mode select loop\n");
     return 1;
@@ -197,7 +214,7 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     int key = screen->key;
     int chosen = 0;
 
-    if (screen->fade_out && screen->fade_ticks > 0) {
+    if (screen->fade_out && screen->fade_ticks >= 0) {
         /* escape skips the fade out */
         if (key == SDLK_ESCAPE || g_quitRequested) {
             screen->fade_out = 1;
@@ -206,20 +223,38 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         return 1;
     }
     if (!st->box_shown && !st->chosen) {
-        if (screen->input & SCREEN_IN_UP) {
+        int previous = screen->input & SCREEN_IN_UP;
+        int next = screen->input & SCREEN_IN_DOWN;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        if (st->ring != NULL && (screen->input & (SCREEN_IN_LEFT | SCREEN_IN_RIGHT))) {
+            previous = screen->input & SCREEN_IN_LEFT;
+            next = screen->input & SCREEN_IN_RIGHT;
+        }
+#endif
+        if (previous) {
             do {
                 if (--st->item < 0) {
                     st->item = TITLE_ITEM_COUNT - 1;
                 }
             } while (st->items[st->item] == NULL);
+#if defined(MUGEN_PLATFORM_ANDROID)
+            if (st->ring != NULL) {
+                TitleRing_Move(st->ring, -1);
+            }
+#endif
             Title_PlaySnd(ti->move_snd);
         }
-        if (screen->input & SCREEN_IN_DOWN) {
+        if (next) {
             do {
                 if (++st->item >= TITLE_ITEM_COUNT) {
                     st->item = 0;
                 }
             } while (st->items[st->item] == NULL);
+#if defined(MUGEN_PLATFORM_ANDROID)
+            if (st->ring != NULL) {
+                TitleRing_Move(st->ring, 1);
+            }
+#endif
             Title_PlaySnd(ti->move_snd);
         }
         if (screen->input & TITLE_IN_BUTTONS) {
@@ -283,6 +318,11 @@ int Title_Tick(ScreenLoop *screen, TitleState *st)
     int i, cur, target;
     float dist;
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (st->ring != NULL && !g_game->defocus_paused) {
+        TitleRing_Tick(st->ring);
+    }
+#endif
     if (st->item >= 0) {
         for (i = 0; i <= st->item; i++) {
             if (st->items[i] != NULL) {
@@ -417,6 +457,16 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     if (g->skip_draw) {
         return 1;
     }
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (st->ring != NULL) {
+        TitleRing_Draw(st->ring, st);
+        if (st->box_moving) {
+            Title_DrawInfoBox(st);
+        }
+        return 1;
+    }
+#endif
 
     /* the menu, clipped to its window; items slide out sideways while the info box shows */
     {
