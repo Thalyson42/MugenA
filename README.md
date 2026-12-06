@@ -77,7 +77,8 @@ Home, tela apagada e outro app por cima pausam o jogo e o som e retomam de onde 
 Existe um segundo APK, **MugenA (diag)**, com verificadores (cães de guarda, medidor de desempenho, tela
 **Diagnóstico**, camada de validação do Vulkan). Ele tem outro nome de pacote (`...mugen.diag`) e instala
 ao lado do app normal. Fica na pré-release **android-diag** e só é gerado à mão (veja abaixo). Serve para
-testar em aparelhos diferentes e mandar um relatório.
+testar em aparelhos diferentes e mandar um relatório: na tela **Diagnóstico**, **Compartilhar relatório de teste**. O roteiro está em
+[`docs/android-port/QA-CHECKLIST.md`](docs/android-port/QA-CHECKLIST.md).
 
 ## Como fazer sua própria build (fork)
 

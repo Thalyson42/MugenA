@@ -2,6 +2,11 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-05 · P12 · M12.4 relatório de teste e checklist (D-067) (conversa P12 #1)
+Estado: **escrito, não verificado.** Botões "Compartilhar relatório de teste" e "Salvar relatório na pasta do jogo" na tela Diagnóstico (APK diag), `QA-CHECKLIST.md`. CI do M12.3 estava verde (os 4 pushes anteriores passaram). Falta: o dono testar o relatório e a release final (tag `android-v0.1.x`), o PR de P12 para `android/main`.
+**Como testar:** D-067. **O que olhar:** o relatório traz o renderizador usado e as linhas `vulkan:`/`gles:`.
+Arquivos: MainActivity.kt, docs/android-port/QA-CHECKLIST.md, docs.
+
 ### 2026-12-05 · P12 · M12.3 licenças, tela "Sobre" e versão (D-066) (conversa P12 #1)
 Estado: **escrito, não verificado** (nem o Gradle nem a tela foram compilados aqui). `THIRD-PARTY-NOTICES.md`, tarefa `generateLicenses` (assets/licenses.txt), `AboutActivity` com botão "Sobre", passo no `android.yml` que confere o arquivo no APK. Fecha D-006. Falta o README de usuário final (já reescrito no M12.2) e o item de versão final no release.
 **Como testar:** ver D-066. **O que olhar:** CI verde; "Sobre" abre, mostra a versão e as licenças; o botão do GitHub abre. Se o CI quebrar, mande o erro.

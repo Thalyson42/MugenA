@@ -461,3 +461,10 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Alternativas descartadas:** copiar os textos à mão (envelhece); só linkar o repositório (o APK deve levar os avisos consigo).
 **Como testar:** CI do push verde (confere `assets/licenses.txt` no APK); instalar, tocar em "Sobre": versão, botão do GitHub abre o repositório, a lista de licenças rola e traz SDL2, FreeType, mpg123, Lua etc.
 **Não verificado:** a tarefa Gradle e a tela só compilam no CI; não foi aberta no aparelho. Não é aconselhamento jurídico: quem redistribuir o APK deve revisar.
+
+## D-067 · P12 M12.4: relatório de teste para outros aparelhos e checklist (P12) — DECIDIDA (2026-12-05)
+**Contexto:** o dono pediu que o app fosse testável em mais aparelhos além do A065M (D-064: APK de diagnóstico + relatório). A tela "Diagnóstico" já levantava aparelho, GLES, Vulkan, tela e RAM.
+**Decisão:** (1) a tela "Diagnóstico" (só no APK de diagnóstico) ganha **Compartilhar relatório de teste** (ACTION_SEND, texto) e **Salvar relatório na pasta do jogo** (`mugen-report.txt`); (2) o relatório junta: versão e variante do app, aparelho/SoC/Android/RAM/Vulkan/tela, driver GL (sem a lista de extensões), as chaves de vídeo do `mugen.cfg` (RenderMode, GameWidth/GameHeight, VulkanValidation), as últimas 30 linhas importantes do `mugen.log` (`vulkan:`, `gles:`, `android:`, `perf2:`, falhas) e as últimas 40 linhas, e uma linha para o testador preencher; (3) `docs/android-port/QA-CHECKLIST.md` descreve os 10 testes por renderizador e como mandar o relatório (issue no repositório); (4) a matriz de aparelhos fica registrada como **só o A065M** (o dono não escolheu outros).
+**Alternativas descartadas:** coletar telemetria automática (privacidade, sem servidor); botão no APK de release (D-064 manda os verificadores só no diag).
+**Como testar:** no APK de diagnóstico, Diagnóstico, compartilhar e salvar; abrir `mugen-report.txt`.
+**Não verificado:** compilação e uso no aparelho.

@@ -110,6 +110,27 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
             }
         }
+        // P12 M12.4 (D-067): the report a tester sends back: device, app/variant, the video settings, what the engine said about the
+        // renderer, the performance lines and the tail of mugen.log, in one text (shared as text, and saved in the game folder).
+        val shareReport = Button(this).apply {
+            text = "Compartilhar relatório de teste"
+            setOnClickListener {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "MugenA: relatório de teste (${Build.MODEL})")
+                    putExtra(Intent.EXTRA_TEXT, testReport())
+                }
+                try { startActivity(Intent.createChooser(send, "Enviar relatório")) } catch (e: Exception) { Toast.makeText(this@MainActivity, "Nenhum app para compartilhar: $e", Toast.LENGTH_LONG).show() }
+            }
+        }
+        val saveReport = Button(this).apply {
+            text = "Salvar relatório na pasta do jogo"
+            setOnClickListener {
+                val f = File(dataDir, "mugen-report.txt")
+                val msg = try { f.writeText(testReport(), Charsets.UTF_8); "Salvo em ${f.absolutePath}" } catch (e: Exception) { "Não consegui salvar: $e" }
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
         report = TextView(this).apply {
             setTextIsSelectable(true)
             setPadding(24, 24, 24, 24)
@@ -140,6 +161,8 @@ class MainActivity : Activity() {
             renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
         }
 
+        root.addView(shareReport)
+        root.addView(saveReport)
         root.addView(copy)
         root.addView(errorButton)
         root.addView(sdlButton)
@@ -160,6 +183,39 @@ class MainActivity : Activity() {
     private fun fullReport() =
         "$deviceInfo\n\n$glInfo\n\n--- libmugen.so ---\n$nativeInfo\n\n--- data directory (D-005) ---\n$dataDir\n" +
             "Copy the M.U.G.E.N 1.1b1 files here (data, chars, stages, sound, font...).\n\n$platformInfo\n\n--- P3b SDL probe ---\n$sdlInfo\n\n--- P3b engine: tail of mugen.log (self-test or engine) ---\n$engineInfo"
+
+    /** P12 M12.4 (D-067): the text a tester sends back. Plays no part in the game. */
+    private fun testReport(): String {
+        val sb = StringBuilder()
+        val ver = try { packageManager.getPackageInfo(packageName, 0).let { "${it.versionName} (${if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode else 0})" } } catch (e: Exception) { "?" }
+        sb.appendLine("=== MugenA: relatório de teste ===")
+        sb.appendLine("App: $packageName $ver, ${if (BuildConfig.MUGEN_DIAG) "diagnóstico" else "release"}")
+        sb.appendLine(deviceInfo)
+        // the GL driver, without the long extension list
+        sb.appendLine(glInfo.lines().filter { !it.startsWith("GL_EXTENSIONS") }.joinToString("\n"))
+        sb.appendLine("Pasta do jogo: $dataDir")
+        val cfgText = VideoCfg.read(VideoCfg.file(File(dataDir)))
+        if (cfgText == null) {
+            sb.appendLine("mugen.cfg: não consegui ler")
+        } else {
+            sb.appendLine("mugen.cfg: RenderMode=${VideoCfg.get(cfgText, "Video", "RenderMode")} GameWidth=${VideoCfg.get(cfgText, "Config", "GameWidth")} " +
+                "GameHeight=${VideoCfg.get(cfgText, "Config", "GameHeight")} VulkanValidation=${VideoCfg.get(cfgText, "Video", "VulkanValidation")}")
+        }
+        val log = File(dataDir, "mugen.log")
+        if (!log.exists()) {
+            sb.appendLine("\nmugen.log: não existe (o jogo ainda não foi iniciado nesta pasta)")
+        } else {
+            val lines = try { log.readLines(Charsets.ISO_8859_1) } catch (e: Exception) { listOf("mugen.log ilegível: $e") }
+            val key = Regex("(vulkan:|gles:|android:|perf2:|failed|fall|crash|ANR|mugen-wd)", RegexOption.IGNORE_CASE)
+            sb.appendLine("\n--- linhas importantes do mugen.log (as últimas 30) ---")
+            lines.filter { key.containsMatchIn(it) }.takeLast(30).forEach { sb.appendLine(it.take(400)) }
+            sb.appendLine("\n--- fim do mugen.log (últimas 40 linhas) ---")
+            lines.takeLast(40).forEach { sb.appendLine(it.take(400)) }
+        }
+        sb.appendLine("\n--- o que você fez (preencha) ---")
+        sb.appendLine("Renderizador usado: ____   Personagens/cenário: ____   Fps percebido: ____   Travou/fechou: ____   Som: ____   Toque/controle: ____")
+        return sb.toString()
+    }
 
     override fun onResume() {
         super.onResume()
