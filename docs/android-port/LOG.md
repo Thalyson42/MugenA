@@ -2,6 +2,9 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-06 · P13b · foco de áudio descartado (D-069) (conversa P12 #1)
+Estado: o dono escolheu o escopo do P13b (botões extras e macro, gamepad nas opções, vídeo/resolução no menu Options) e, depois de o foco de áudio estar escrito, pediu para dispensá-lo; o commit e548877 foi revertido. Nada do foco de áudio está no app.
+
 ### 2026-12-06 · P13 · escopo e menu em anel (D-068) (conversa P12 #1)
 Estado: o dono criou `android/title-ring-video` (menu em anel + MP4, CI verde); mesclado em `android/p13-pos-port`. Duas mudanças dele em `src/title.c` estavam sem `#if` e mudavam o Windows: agora só Android. Escopo da P13: P13a `BLASTBufferQueue`, P13b melhorias da lista 06 (a escolher), P13c menu em anel (verificar no aparelho).
 **Como testar:** CI verde no push; no aparelho, o título mostra o anel (esquerda/direita move, Start confirma); clipes `data/title-ring/arcade.mp4` etc. tocam em loop.
