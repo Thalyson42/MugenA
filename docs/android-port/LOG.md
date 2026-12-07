@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-07 · P13a · aviso BLASTBufferQueue: chave de medição (D-075) (conversa P12 #1)
+Estado: **escrito, não verificado.** O padrão do swapchain NÃO mudou (FIFO, mínimo+1 imagens, 2 quadros em voo). Foi adicionado só um arquivo opcional `vk-tune.txt` na pasta do jogo para medir no aparelho; sem o arquivo, nada muda.
+**Como testar:** D-075. Arquivo: src/render/vk_core.c, docs.
+
 ### 2026-12-07 · P13b · botões extras e macros do toque (D-074) (conversa P12 #1)
 Estado: **escrito, não verificado** (CI do M12/P13 anteriores verde). Até 6 botões extras no overlay (cada um aperta várias ações juntas: macro), editados em Touch Config, movidos no modo de edição do layout. Com isso o P13b tem todos os itens escritos; falta o teste do dono.
 **Como testar:** D-074. Arquivos: InputPrefs.kt, TouchOverlay.kt, ControlsActivity.kt, docs.
