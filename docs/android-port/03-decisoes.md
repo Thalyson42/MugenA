@@ -521,3 +521,5 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Resultado das medições (Samsung SM-A065M, Mali-G52, 1 partida por teste):** padrão antigo (5 imagens, FIFO) 71 avisos; `images=2` (6 imagens) 395; MAILBOX com 4 pedidas (5 criadas) 0 avisos mas 1250 × `NO_BUFFER_AVAILABLE`; **`images=0` (4 imagens, FIFO) 0 avisos e 0 erros**, em ~9 min de logcat. O compositor aceita no máximo 4 buffers adquiridos (`max:2 + 2`), então imagens a mais só pioram.
 **Decisão final:** no Android o padrão passa a ser o **número mínimo de imagens do driver (nunca menos de 3)**, em FIFO; `vk-tune.txt` continua como ajuste de medição. Fora do Android nada muda.
 **Não verificado:** compilação no CI; outros aparelhos (com mínimo 2 pede 3).
+
+**Correção (2026-12-07, achado do dono no aparelho):** "Adicionar botão extra" criava o botão (com A) antes da caixa de edição, então Cancelar ou Salvar vazio deixavam um botão "A". Agora a caixa abre com nada marcado e o botão só é criado ao Salvar com pelo menos uma ação (sem ação: aviso "Marque pelo menos uma ação" e a caixa continua aberta); Cancelar não cria nada. Editar um botão existente não mudou. (D-074)

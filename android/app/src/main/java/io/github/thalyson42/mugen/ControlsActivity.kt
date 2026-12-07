@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 
 /**
  * P10 (D-040): own Kotlin settings screen (the engine's title/keybind screens are drawn by the engine, are touch-hostile
@@ -100,9 +101,11 @@ class ControlsActivity : Activity() {
         extraAdd = Button(this).apply {
             text = "Adicionar botão extra"
             setOnClickListener {
-                val k = InputPrefs.addExtra()
-                refreshExtras()
-                if (k >= 0) editExtra(k)
+                if (InputPrefs.extraCount >= InputPrefs.MAX_EXTRA) {
+                    Toast.makeText(this@ControlsActivity, "Máximo de ${InputPrefs.MAX_EXTRA} botões extras", Toast.LENGTH_SHORT).show()
+                } else {
+                    editExtra(-1)   /* nothing is created until the dialog is saved with at least one action */
+                }
             }
         }
         col.addView(extraAdd)
@@ -158,40 +161,52 @@ class ControlsActivity : Activity() {
 
     /** Dialog of one extra button: which actions it presses, its name and its size. */
     private fun editExtra(k: Int) {
+        val isNew = k < 0
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 24, 40, 0) }
         val checks = ArrayList<CheckBox>()
         for (a in 0 until InputPrefs.EXTRA_ACTS) {
-            val cb = CheckBox(this).apply { text = Act.NAMES[a]; isChecked = (InputPrefs.exMask[k] and (1 shl a)) != 0 }
+            val cb = CheckBox(this).apply { text = Act.NAMES[a]; isChecked = !isNew && (InputPrefs.exMask[k] and (1 shl a)) != 0 }
             checks.add(cb)
             box.addView(cb)
         }
         val name = EditText(this).apply {
             hint = "Nome (vazio = automático; até 4 letras)"
-            setText(InputPrefs.exLabel[k])
+            setText(if (isNew) "" else InputPrefs.exLabel[k])
             filters = arrayOf(InputFilter.LengthFilter(4))
         }
         box.addView(name)
         box.addView(TextView(this).apply { text = "Tamanho"; setPadding(0, 16, 0, 0) })
         val size = SeekBar(this).apply {
             max = 100
-            progress = ((InputPrefs.exScale[k] - 0.6f) / 1.0f * 100).toInt()
+            progress = (((if (isNew) 1f else InputPrefs.exScale[k]) - 0.6f) * 100).toInt()
         }
         box.addView(size)
-        AlertDialog.Builder(this)
-            .setTitle("Botão extra ${k + 1}")
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(if (isNew) "Novo botão extra" else "Botão extra ${k + 1}")
             .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Salvar") { _, _ ->
+            .setPositiveButton("Salvar", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 var m = 0
                 for (i in checks.indices) if (checks[i].isChecked) m = m or (1 shl i)
-                if (m == 0) m = 1 shl Act.A
-                InputPrefs.exMask[k] = m
-                InputPrefs.exLabel[k] = name.text.toString().trim()
-                InputPrefs.exScale[k] = 0.6f + size.progress / 100f
-                InputPrefs.save()
+                if (m == 0) {
+                    Toast.makeText(this, "Marque pelo menos uma ação", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val idx = if (isNew) InputPrefs.addExtra() else k
+                if (idx >= 0) {
+                    InputPrefs.exMask[idx] = m
+                    InputPrefs.exLabel[idx] = name.text.toString().trim()
+                    InputPrefs.exScale[idx] = 0.6f + size.progress / 100f
+                    InputPrefs.save()
+                }
                 refreshExtras()
+                dlg.dismiss()
             }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        }
+        dlg.show()
     }
 
     private fun listener(f: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {

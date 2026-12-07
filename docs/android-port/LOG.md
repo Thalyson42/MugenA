@@ -2,6 +2,11 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-07 · P13b · correção do "Adicionar botão extra" (D-074) (conversa P12 #1)
+Estado: **escrito, não verificado.** Teste do dono: Video Config, sem Load/Save, menu de 13 itens, Joystick Config, Touch Config e menu em anel estão OK. Bug: Cancelar/Salvar vazio criava um botão "A". Agora só cria ao Salvar com ação marcada. Falta testar: Sobre/relatório e RAM.
+**Como testar:** Touch Config > Adicionar botão extra > Cancelar: nada novo; Salvar sem marcar: aviso; marcar A e B > Salvar: cria "A+B".
+**Arquivo:** ControlsActivity.kt.
+
 ### 2026-12-07 · P13a · aviso BLASTBufferQueue: chave de medição (D-075) (conversa P12 #1)
 Estado: **medido no aparelho; padrão trocado, CI pendente.** Com `images=0` (4 imagens, FIFO) o aviso foi de 71 para 0. O padrão no Android agora é o mínimo de imagens do driver (nunca menos de 3); `vk-tune.txt` fica como ajuste.
 **Como testar:** D-075. Arquivo: src/render/vk_core.c, docs.
