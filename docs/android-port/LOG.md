@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-07 · P13b · botões extras e macros do toque (D-074) (conversa P12 #1)
+Estado: **escrito, não verificado** (CI do M12/P13 anteriores verde). Até 6 botões extras no overlay (cada um aperta várias ações juntas: macro), editados em Touch Config, movidos no modo de edição do layout. Com isso o P13b tem todos os itens escritos; falta o teste do dono.
+**Como testar:** D-074. Arquivos: InputPrefs.kt, TouchOverlay.kt, ControlsActivity.kt, docs.
+
 ### 2026-12-06 · P13b · Touch Config e Controles por modo (D-073) (conversa P12 #1)
 Estado: **escrito, não verificado.** A tela Controles agora tem três modos: tudo (tela inicial), só toque (novo item "Touch Config" em Options) e só gamepad ("Joystick Config"). O dono viu o Joystick Config abrir tudo misturado e pediu a separação.
 **Como testar:** D-073. Arquivos: ControlsActivity.kt, Native.kt, mugen_android_stub.c, src/title.c, src/title.h, docs.

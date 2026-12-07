@@ -44,6 +44,7 @@ class TouchOverlay(context: Context) : View(context) {
         const val OWN_TOGGLE = 4
         const val OWN_PLAYER = 5
         const val OWN_DRAG = 6        // edit mode: dragging layout group dragGroup[id]
+        const val EXTRA_BASE = 100    // hitButton / hitGroup result for extra button k: EXTRA_BASE + k (P13b, D-074)
         const val MAX_POINTERS = 32
         const val LONG_PRESS_MS = 650L
     }
@@ -81,6 +82,13 @@ class TouchOverlay(context: Context) : View(context) {
     private var playerX = 0f
     private var unit = 0f
     private val arrows = Array(4) { Path() }
+
+    // extra buttons / macros (P13b, D-074): centre and radius in pixels, whether a finger is on it
+    private val exCx = FloatArray(InputPrefs.MAX_EXTRA)
+    private val exCy = FloatArray(InputPrefs.MAX_EXTRA)
+    private val exR = FloatArray(InputPrefs.MAX_EXTRA)
+    private val exWant = BooleanArray(InputPrefs.MAX_EXTRA)
+    private val exDown = BooleanArray(InputPrefs.MAX_EXTRA)
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFFFFFFF.toInt() }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFFFFFFF.toInt() }
@@ -154,6 +162,16 @@ class TouchOverlay(context: Context) : View(context) {
             btnY[c] = faceY + faceStep / 2f
             btnX[3 + c] = faceX + (c - 1) * faceStep
             btnY[3 + c] = faceY - faceStep / 2f
+        }
+
+        // extra buttons: rows of three above the X Y Z row, each moved by its own offset
+        for (k in 0 until InputPrefs.extraCount) {
+            val r = btnR * InputPrefs.exScale[k]
+            val hx = faceX + ((k % 3) - 1) * faceStep
+            val hy = faceY - faceStep * (1.5f + (k / 3))
+            exR[k] = r
+            exCx[k] = clampX(hx + InputPrefs.exOffX[k] * w, r)
+            exCy[k] = clampY(hy + InputPrefs.exOffY[k] * h, r)
         }
 
         toggleR = 0.045f * u
@@ -240,6 +258,21 @@ class TouchOverlay(context: Context) : View(context) {
             canvas.drawText(LABELS[i], btnX[i], btnY[i] + textDy, textPaint)
         }
 
+        // extra buttons and macros
+        for (k in 0 until InputPrefs.extraCount) {
+            fillPaint.alpha = a(if (exDown[k]) 130 else 34)
+            canvas.drawCircle(exCx[k], exCy[k], exR[k], fillPaint)
+            canvas.drawCircle(exCx[k], exCy[k], exR[k], ringPaint)
+            val t = InputPrefs.extraText(k)
+            val base = 0.07f * unit * InputPrefs.scale
+            textPaint.textSize = base
+            val tw = textPaint.measureText(t)
+            val maxW = exR[k] * 1.7f
+            if (tw > maxW) textPaint.textSize = base * maxW / tw
+            val fmx = textPaint.fontMetrics
+            canvas.drawText(t, exCx[k], exCy[k] - (fmx.ascent + fmx.descent) / 2f, textPaint)
+        }
+
         // Start, Esc
         val rad = escRect.height() / 2f
         textPaint.textSize = 0.045f * unit * InputPrefs.scale
@@ -263,6 +296,7 @@ class TouchOverlay(context: Context) : View(context) {
             canvas.drawRoundRect(fl, ft, fr, fb, btnR, btnR, editPaint)
             canvas.drawRoundRect(escRect, rad, rad, editPaint)
             canvas.drawRoundRect(startRect, rad, rad, editPaint)
+            for (k in 0 until InputPrefs.extraCount) canvas.drawCircle(exCx[k], exCy[k], exR[k] * 1.1f, editPaint)
             textPaint.textSize = 0.05f * unit
             textPaint.alpha = 230
             canvas.drawText("Layout: drag the groups; tap the round button to save", width / 2f, height * 0.5f, textPaint)
@@ -295,6 +329,16 @@ class TouchOverlay(context: Context) : View(context) {
 
     /** Which input (Act.A..Act.Z, Act.START, Act.ESC) is under the point, or -1. */
     private fun hitButton(x: Float, y: Float): Int {
+        var bestEx = -1
+        var bestExD = Float.MAX_VALUE
+        for (k in 0 until InputPrefs.extraCount) {
+            val d = hypot(x - exCx[k], y - exCy[k])
+            if (d <= exR[k] * 1.25f && d < bestExD) {
+                bestExD = d
+                bestEx = k
+            }
+        }
+        if (bestEx >= 0) return EXTRA_BASE + bestEx
         var best = -1
         var bestD = btnR * 1.25f
         for (i in 0 until 6) {
@@ -315,6 +359,7 @@ class TouchOverlay(context: Context) : View(context) {
     private fun hitGroup(x: Float, y: Float): Int {
         if (hypot(x - homeDpadX, y - homeDpadY) <= dpadR * 1.2f) return InputPrefs.G_DPAD
         val k = hitButton(x, y)
+        if (k >= EXTRA_BASE) return k           // an extra button is its own group
         if (k == Act.START) return InputPrefs.G_START
         if (k == Act.ESC) return InputPrefs.G_ESC
         if (abs(x - faceX) <= faceStep + btnR * 1.2f && abs(y - faceY) <= faceStep / 2f + btnR * 1.2f) return InputPrefs.G_FACE
@@ -463,8 +508,14 @@ class TouchOverlay(context: Context) : View(context) {
             val dy = e.getY(i) - lastY[id]
             lastX[id] = e.getX(i)
             lastY[id] = e.getY(i)
-            InputPrefs.offX[g] = (InputPrefs.offX[g] + dx / width).coerceIn(-1f, 1f)
-            InputPrefs.offY[g] = (InputPrefs.offY[g] + dy / height).coerceIn(-1f, 1f)
+            if (g >= EXTRA_BASE) {
+                val x = g - EXTRA_BASE
+                InputPrefs.exOffX[x] = (InputPrefs.exOffX[x] + dx / width).coerceIn(-1f, 1f)
+                InputPrefs.exOffY[x] = (InputPrefs.exOffY[x] + dy / height).coerceIn(-1f, 1f)
+            } else {
+                InputPrefs.offX[g] = (InputPrefs.offX[g] + dx / width).coerceIn(-1f, 1f)
+                InputPrefs.offY[g] = (InputPrefs.offY[g] + dy / height).coerceIn(-1f, 1f)
+            }
             moved = true
         }
         if (moved) {
@@ -476,6 +527,7 @@ class TouchOverlay(context: Context) : View(context) {
     /** Recomputes the wanted keys from every finger still down (except `skip`, the one that just went up). */
     private fun rebuild(e: MotionEvent, skip: Int) {
         java.util.Arrays.fill(want, false)
+        java.util.Arrays.fill(exWant, false)
         if (shown && !editing) {
             for (i in 0 until e.pointerCount) {
                 if (i == skip) continue
@@ -487,7 +539,16 @@ class TouchOverlay(context: Context) : View(context) {
                     OWN_DPAD -> applyDpad(x, y)
                     OWN_BUTTON -> {
                         val k = hitButton(x, y)
-                        if (k >= 0) want[k] = true
+                        if (k >= EXTRA_BASE) {
+                            // an extra button / macro: all its actions at once
+                            val x2 = k - EXTRA_BASE
+                            exWant[x2] = true
+                            for (b in 0 until InputPrefs.EXTRA_ACTS) {
+                                if ((InputPrefs.exMask[x2] and (1 shl b)) != 0) want[b] = true
+                            }
+                        } else if (k >= 0) {
+                            want[k] = true
+                        }
                     }
                 }
             }
@@ -513,6 +574,12 @@ class TouchOverlay(context: Context) : View(context) {
     private fun apply() {
         var changed = false
         var buzz = false
+        for (k in 0 until InputPrefs.MAX_EXTRA) {
+            if (exDown[k] != exWant[k]) {
+                exDown[k] = exWant[k]
+                changed = true
+            }
+        }
         val keys = KeyMap.keys[InputPrefs.overlayPlayer]
         for (i in 0 until Act.COUNT) {
             if (held[i] && !want[i]) {
@@ -539,6 +606,7 @@ class TouchOverlay(context: Context) : View(context) {
         removeCallbacks(longPress)
         java.util.Arrays.fill(owner, OWN_NONE)
         java.util.Arrays.fill(want, false)
+        java.util.Arrays.fill(exWant, false)
         apply()
         if (dpadX != homeDpadX || dpadY != homeDpadY) {
             dpadX = homeDpadX

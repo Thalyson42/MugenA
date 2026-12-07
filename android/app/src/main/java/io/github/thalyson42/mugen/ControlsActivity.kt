@@ -1,6 +1,9 @@
 package io.github.thalyson42.mugen
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.text.InputFilter
+import android.widget.EditText
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -32,6 +35,8 @@ class ControlsActivity : Activity() {
     private var waiting = -1                      // Act.* being remapped, or -1
     private val padButtons = arrayOfNulls<Button>(Act.COUNT)
     private var info: TextView? = null
+    private var extraBox: LinearLayout? = null
+    private var extraAdd: Button? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,7 +92,21 @@ class ControlsActivity : Activity() {
             text = "Restaurar posição dos controles"
             setOnClickListener { InputPrefs.resetLayout(); InputPrefs.save(); text = "Posição restaurada" }
         })
-        label("Dica: na partida, segure o botão redondo (canto superior esquerdo) para mover os controles.")
+        label("Dica: na partida, segure o botão redondo (canto superior esquerdo) para mover os controles (inclusive os botões extras).")
+
+        label("Botões extras e macros: um botão que aperta várias ações de uma vez (por exemplo A+B, ou ↓+C)")
+        extraBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(extraBox)
+        extraAdd = Button(this).apply {
+            text = "Adicionar botão extra"
+            setOnClickListener {
+                val k = InputPrefs.addExtra()
+                refreshExtras()
+                if (k >= 0) editExtra(k)
+            }
+        }
+        col.addView(extraAdd)
+        refreshExtras()
         }
 
         if (showPad) {
@@ -117,6 +136,62 @@ class ControlsActivity : Activity() {
             if (err != null) android.widget.Toast.makeText(this, err, android.widget.Toast.LENGTH_LONG).show()
             else android.widget.Toast.makeText(this, "Pasta salva. Volte à tela inicial para jogar.", android.widget.Toast.LENGTH_LONG).show()
         }
+    }
+
+    /** Rebuilds the list of extra buttons (P13b, D-074). */
+    private fun refreshExtras() {
+        val box = extraBox ?: return
+        box.removeAllViews()
+        for (k in 0 until InputPrefs.extraCount) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(TextView(this).apply {
+                text = "Botão ${k + 1}: " + InputPrefs.extraText(k)
+                textSize = 16f
+                setPadding(0, 16, 16, 16)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Button(this).apply { text = "Editar"; setOnClickListener { editExtra(k) } })
+            row.addView(Button(this).apply { text = "Remover"; setOnClickListener { InputPrefs.removeExtra(k); refreshExtras() } })
+            box.addView(row)
+        }
+        extraAdd?.isEnabled = InputPrefs.extraCount < InputPrefs.MAX_EXTRA
+    }
+
+    /** Dialog of one extra button: which actions it presses, its name and its size. */
+    private fun editExtra(k: Int) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 24, 40, 0) }
+        val checks = ArrayList<CheckBox>()
+        for (a in 0 until InputPrefs.EXTRA_ACTS) {
+            val cb = CheckBox(this).apply { text = Act.NAMES[a]; isChecked = (InputPrefs.exMask[k] and (1 shl a)) != 0 }
+            checks.add(cb)
+            box.addView(cb)
+        }
+        val name = EditText(this).apply {
+            hint = "Nome (vazio = automático; até 4 letras)"
+            setText(InputPrefs.exLabel[k])
+            filters = arrayOf(InputFilter.LengthFilter(4))
+        }
+        box.addView(name)
+        box.addView(TextView(this).apply { text = "Tamanho"; setPadding(0, 16, 0, 0) })
+        val size = SeekBar(this).apply {
+            max = 100
+            progress = ((InputPrefs.exScale[k] - 0.6f) / 1.0f * 100).toInt()
+        }
+        box.addView(size)
+        AlertDialog.Builder(this)
+            .setTitle("Botão extra ${k + 1}")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Salvar") { _, _ ->
+                var m = 0
+                for (i in checks.indices) if (checks[i].isChecked) m = m or (1 shl i)
+                if (m == 0) m = 1 shl Act.A
+                InputPrefs.exMask[k] = m
+                InputPrefs.exLabel[k] = name.text.toString().trim()
+                InputPrefs.exScale[k] = 0.6f + size.progress / 100f
+                InputPrefs.save()
+                refreshExtras()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun listener(f: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
