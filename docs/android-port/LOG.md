@@ -3,7 +3,7 @@
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
 ### 2026-12-07 · P13a · aviso BLASTBufferQueue: chave de medição (D-075) (conversa P12 #1)
-Estado: **escrito, não verificado.** O padrão do swapchain NÃO mudou (FIFO, mínimo+1 imagens, 2 quadros em voo). Foi adicionado só um arquivo opcional `vk-tune.txt` na pasta do jogo para medir no aparelho; sem o arquivo, nada muda.
+Estado: **medido no aparelho; padrão trocado, CI pendente.** Com `images=0` (4 imagens, FIFO) o aviso foi de 71 para 0. O padrão no Android agora é o mínimo de imagens do driver (nunca menos de 3); `vk-tune.txt` fica como ajuste.
 **Como testar:** D-075. Arquivo: src/render/vk_core.c, docs.
 
 ### 2026-12-07 · P13b · botões extras e macros do toque (D-074) (conversa P12 #1)

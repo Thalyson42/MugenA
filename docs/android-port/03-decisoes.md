@@ -513,8 +513,11 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Como testar:** Options > Touch Config > Adicionar botão extra; marcar A e B; Salvar; jogar: o botão "A+B" aparece acima do bloco X Y Z e aperta os dois; segurar o botão redondo e arrastar; voltar à tela: Remover; reabrir o app: os botões continuam.
 **Não verificado:** compilação no CI e uso no aparelho.
 
-## D-075 · P13a: aviso `BLASTBufferQueue ... Already acquired max` — medir antes de mudar (P13a) — ABERTA (2026-12-07)
+## D-075 · P13a: aviso `BLASTBufferQueue ... Already acquired max` — medir antes de mudar (P13a) — DECIDIDA (2026-12-07)
 **Contexto:** o logcat mostra `Can't acquire next buffer. Already acquired max` (1127 vezes no release, 4185 no diag) sem efeito visível. O swapchain pede `minImageCount + 1`, modo FIFO, 2 quadros em voo; o aviso vem do lado do compositor (todos os buffers pedidos já estão em uso), então mais imagens ou outro modo podem silenciá-lo, ao custo de latência/memória. Sem medir, mudar o padrão seria chute.
 **Decisão:** nenhum padrão muda. Só Android, `MUGEN-UNLEASHED`: se existir `vk-tune.txt` na pasta de trabalho do jogo, `CreateSwapchain` lê `images=N` (0 a 3 imagens acima do mínimo) e `present=mailbox|immediate` (só se o aparelho lista o modo) e registra "vulkan: vk-tune.txt active (min, max, asking)" no mugen.log, junto com a linha de swapchain já existente.
 **Como testar (aparelho, APK diag):** (1) sem o arquivo: jogar 1 min, contar `BLASTBufferQueue` no logcat (linha de base); (2) `images=2` (e depois `images=0`, `present=mailbox`): repetir, conferir no mugen.log a linha do swapchain e comparar a contagem do aviso e o `perf` (tempo de quadro); (3) com o melhor valor, trocar o padrão em outra decisão e apagar a chave se não for útil.
 **Não verificado:** compilação no CI e todas as medições.
+**Resultado das medições (Samsung SM-A065M, Mali-G52, 1 partida por teste):** padrão antigo (5 imagens, FIFO) 71 avisos; `images=2` (6 imagens) 395; MAILBOX com 4 pedidas (5 criadas) 0 avisos mas 1250 × `NO_BUFFER_AVAILABLE`; **`images=0` (4 imagens, FIFO) 0 avisos e 0 erros**, em ~9 min de logcat. O compositor aceita no máximo 4 buffers adquiridos (`max:2 + 2`), então imagens a mais só pioram.
+**Decisão final:** no Android o padrão passa a ser o **número mínimo de imagens do driver (nunca menos de 3)**, em FIFO; `vk-tune.txt` continua como ajuste de medição. Fora do Android nada muda.
+**Não verificado:** compilação no CI; outros aparelhos (com mínimo 2 pede 3).

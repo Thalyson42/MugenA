@@ -917,8 +917,11 @@ static int CreateSwapchain(void)
     ci.surface = V.surface;
     ci.minImageCount = caps.minImageCount + 1;
 #if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (P13a, D-075): the compositor lets the app hold at most 4 buffers (BLASTBufferQueue "max:2 + 2"); the
+     * minimum (4 on the Mali-G52 test device, measured: 0 warnings against 71) and never fewer than 3 images. */
+    ci.minImageCount = caps.minImageCount < 3 ? 3 : caps.minImageCount;
     /* MUGEN-UNLEASHED (P13a, D-075): measurement switch. Optional text file "vk-tune.txt" in the working folder with
-     * "images=N" (extra images over the minimum, 0..3) and/or "present=fifo|mailbox|immediate". Absent = unchanged default. */
+     * "images=N" (images over the minimum, 0..3; default now 0 = the minimum) and/or "present=fifo|mailbox|immediate". Absent = unchanged default. */
     {
         FILE *tf = fopen("vk-tune.txt", "r");
         char line[64];
