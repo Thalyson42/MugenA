@@ -26,11 +26,13 @@ class MugenActivity : SDLActivity() {
     private val deviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) {
             Log.i("mugen-input", "input device added: " + GamepadInput.describe())
+            overlay?.post { overlay?.setPadPresent(Native.padCount() > 0) }
         }
 
         override fun onInputDeviceRemoved(deviceId: Int) {
             GamepadInput.onDeviceRemoved(deviceId)      // frees the slot and releases its keys
             Log.i("mugen-input", "input device removed id=$deviceId")
+            overlay?.post { overlay?.setPadPresent(Native.padCount() > 0) }
         }
 
         override fun onInputDeviceChanged(deviceId: Int) {}
@@ -59,7 +61,9 @@ class MugenActivity : SDLActivity() {
             }
         }
         InputPrefs.load(this)
-        KeyMap.refresh(GameFolder.current(this), true)
+        val gameFolder = GameFolder.current(this)
+        KeyMap.refresh(gameFolder, true)
+        MenuVideo.setGameFolder(gameFolder)
         super.onCreate(savedInstanceState)
         // P11 (D-043): the screen stays on while playing; the picture may extend into the notch/cutout area (landscape)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -127,9 +131,11 @@ class MugenActivity : SDLActivity() {
         val o = TouchOverlay(this)
         root.addView(o, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay = o
+        o.setPadPresent(Native.padCount() > 0)      // a pad already connected when the game opens: no touch controls
     }
 
     override fun onPause() {
+        MenuVideo.setForeground(false)
         Log.i("mugen-life", "onPause")
         overlay?.releaseAll()       // nothing stays pressed in the background
         GamepadInput.releaseAll()
@@ -148,6 +154,7 @@ class MugenActivity : SDLActivity() {
 
     override fun onResume() {
         super.onResume()
+        MenuVideo.setForeground(true)
         Log.i("mugen-life", "onResume rss=${rssMiB()}")
         Native.activity = this      // the engine's error dialog (Native.showError) has to appear over this activity
         InputPrefs.load(this)       // the controls screen may have changed them

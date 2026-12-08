@@ -12,6 +12,7 @@
 #include <zlib.h>
 
 #include "platform/platform.h"
+#include "title_video.h"
 
 #define TAG "mugen"
 
@@ -20,6 +21,8 @@ extern int P3a_SelfTest(char *report, size_t cap, const char *altDir);
 static JavaVM *g_vm;
 static jclass g_nativeClass;        /* global reference to io.github.thalyson42.mugen.Native */
 static jmethodID g_showError;       /* static void showError(String title, String text) */
+static jmethodID g_padCount;        /* static int padCount(): gamepads connected (P13b, D-072) */
+static jmethodID g_openControls;    /* static void openControls(int mode): the app's Controls screen over the game (P13b, D-072, D-073) */
 
 /* Versions of the statically linked libraries, one per line, shown by the diagnostic app. */
 JNIEXPORT jstring JNICALL
@@ -161,6 +164,47 @@ Java_io_github_thalyson42_mugen_Native_setStartMode(JNIEnv *env, jclass cls, jin
     Mugen_SetStartMode((int)mode);
 }
 
+/* The JNIEnv of the calling thread (the engine thread is already attached by SDL); NULL when there is none. */
+static JNIEnv *CurrentEnv(void)
+{
+    JNIEnv *env = NULL;
+
+    if (g_vm == NULL || (*g_vm)->GetEnv(g_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) {
+        return NULL;
+    }
+    return env;
+}
+
+/* P13b (D-072): how many gamepads Android reports (Options screen: "Joystick" rows and "Joystick Config"). 0 when unknown. */
+int Mugen_AndroidPadCount(void)
+{
+    JNIEnv *env = CurrentEnv();
+    int n = 0;
+
+    if (env != NULL && g_nativeClass != NULL && g_padCount != NULL) {
+        n = (int)(*env)->CallStaticIntMethod(env, g_nativeClass, g_padCount);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            n = 0;
+        }
+    }
+    return n;
+}
+
+/* P13b (D-072, D-073): opens the app's Controls screen over the game; the game stops until it is closed.
+ * mode: 1 = only the touch controls, 2 = only the gamepad. */
+void Mugen_AndroidOpenControls(int mode)
+{
+    JNIEnv *env = CurrentEnv();
+
+    if (env != NULL && g_nativeClass != NULL && g_openControls != NULL) {
+        (*env)->CallStaticVoidMethod(env, g_nativeClass, g_openControls, (jint)mode);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+        }
+    }
+}
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
 {
     JNIEnv *env = NULL;
@@ -173,11 +217,19 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
         if (c != NULL) {
             g_nativeClass = (*env)->NewGlobalRef(env, c);
             g_showError = (*env)->GetStaticMethodID(env, c, "showError", "(Ljava/lang/String;Ljava/lang/String;)V");
+            g_padCount = (*env)->GetStaticMethodID(env, c, "padCount", "()I");
+            g_openControls = (*env)->GetStaticMethodID(env, c, "openControls", "(I)V");
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env);
+            }
             (*env)->DeleteLocalRef(env, c);
         }
         if (g_showError == NULL) {
             (*env)->ExceptionClear(env);
         }
+    }
+    if (env != NULL) {
+        TitleVideo_Bind(env, vm);
     }
     __android_log_print(ANDROID_LOG_INFO, TAG, "libmugen.so loaded (P3a)");
     return JNI_VERSION_1_6;

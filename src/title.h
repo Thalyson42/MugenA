@@ -86,6 +86,9 @@ typedef struct TitleState {
     float box_progress;             /* 0x106C 0 hidden .. 1 shown */
     int box_shown;                  /* 0x1070 */
     int box_y_target;               /* 0x1074 */
+#if defined(MUGEN_PLATFORM_ANDROID)
+    struct TitleRing *ring;
+#endif
 } TitleState;
 MUGEN_ASSERT_OFFSET(TitleState, show_info, 0x002C);
 MUGEN_ASSERT_OFFSET(TitleState, box_w, 0x0044);
@@ -101,6 +104,14 @@ enum {
     OPTIONS_MENU_MAIN = 0,
     OPTIONS_MENU_TEAM = 1,
     OPTIONS_MENU_INPUT = 2
+#if defined(MUGEN_PLATFORM_ANDROID)
+    ,
+    OPTIONS_MENU_VIDEO = 3,         /* MUGEN-UNLEASHED (D-070): renderer and resolution */
+    OPTIONS_MENU_COUNT = 4
+#else
+    ,
+    OPTIONS_MENU_COUNT = 3
+#endif
 };
 
 /* Items of the main options menu (index into GameVars.difficulty...). */
@@ -113,11 +124,25 @@ enum {
     OPTIONS_WAV_VOLUME = 5,
     OPTIONS_BGM_VOLUME = 6,
     OPTIONS_INPUT_CONFIG = 7,
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-070, D-071, D-073): "Touch Config" follows "Input Config", and "Video Config" takes the place of
+     * "Load/Save" (the options are loaded when the game opens and saved when the screen is left). The menu has no Load/Save
+     * item, so OPTIONS_LOAD_SAVE (-1) never matches a cursor position. Options_Value() maps the items back to their GameVars
+     * slots: "Touch Config" has none, "Video Config" uses the old Load/Save one, which nothing reads. */
+    OPTIONS_TOUCH_CONFIG = 8,
+    OPTIONS_TEAM_CONFIG = 9,
+    OPTIONS_VIDEO_CONFIG = 10,
+    OPTIONS_LOAD_SAVE = -1,
+    OPTIONS_DEFAULTS = 11,
+    OPTIONS_RETURN = 12,
+    OPTIONS_MAIN_COUNT = 13
+#else
     OPTIONS_TEAM_CONFIG = 8,
     OPTIONS_LOAD_SAVE = 9,
     OPTIONS_DEFAULTS = 10,
     OPTIONS_RETURN = 11,
     OPTIONS_MAIN_COUNT = 12
+#endif
 };
 
 typedef struct OptionsState {
@@ -152,15 +177,20 @@ typedef struct OptionsState {
     const char *main_items[OPTIONS_MAIN_COUNT]; /* 0x7C */
     const char *input_items[5];     /* 0xAC */
     const char *team_items[4];      /* 0xC0 */
-    const char **menus[3];          /* 0xD0 item names by OPTIONS_MENU_* */
+    const char **menus[OPTIONS_MENU_COUNT];     /* 0xD0 item names by OPTIONS_MENU_* */
+#if defined(MUGEN_PLATFORM_ANDROID)
+    const char *video_items[3];     /* MUGEN-UNLEASHED (D-070) */
+#endif
 } OptionsState;
 MUGEN_ASSERT_OFFSET(OptionsState, skip_draw, 0x34);
 MUGEN_ASSERT_OFFSET(OptionsState, item_count, 0x58);
 MUGEN_ASSERT_OFFSET(OptionsState, main_cursor1, 0x70);
 MUGEN_ASSERT_OFFSET(OptionsState, main_items, 0x7C);
+#if !defined(MUGEN_PLATFORM_ANDROID)    /* the Android state has one more main item and a video menu at the end (D-070, D-073) */
 MUGEN_ASSERT_OFFSET(OptionsState, input_items, 0xAC);
 MUGEN_ASSERT_OFFSET(OptionsState, team_items, 0xC0);
 MUGEN_ASSERT_SIZE(OptionsState, 0xDC);
+#endif
 
 /* ---- training menu (pause screen of training mode) ---- */
 
@@ -180,3 +210,13 @@ typedef void (MUGEN_CDECL *GfxLineFn)(float x1, float y1, float x2, float y2, un
 typedef void (MUGEN_CDECL *GfxPixelFn)(int x, int y, unsigned int color);
 
 #endif /* MUGEN_TITLE_H */
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+/* MUGEN-UNLEASHED (D-070): what Options > Video Config shows; written to mugen.cfg by Options_Save when changed (config.c). */
+extern int g_androidVideoRenderer;      /* 0 System, 1 GLES, 2 Vulkan */
+extern int g_androidVideoRes;           /* 0 960x540, 1 1280x720, 2 1600x900, -1 another size set in the file */
+extern int g_androidVideoDirty;
+void Options_VideoRead(void);
+const char *Options_VideoRendererName(int renderer);
+void Options_VideoResolution(int res, int *w, int *h);
+#endif

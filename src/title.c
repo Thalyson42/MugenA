@@ -16,6 +16,9 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "title_ring.h"
+#endif
 
 /* Gameflow states returned by Title_Run / Options_Run (see Gameflow_Run). */
 #define GAMEFLOW_TITLE      4
@@ -133,8 +136,13 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
         screen->fade_out = 1;
         screen->fade_ticks = 0;
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-068): with every item hidden the original never ends (quirk kept on the other platforms). */
+    while (count > 0 && st->items[st->item] == NULL) {
+#else
     /* Quirk: with every item hidden this never ends. */
     while (st->items[st->item] == NULL) {
+#endif
         st->item++;
         if (st->item >= TITLE_ITEM_COUNT) {
             st->item = 0;
@@ -167,6 +175,18 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
         st->show_info = g->first_run;
     }
     screen->bg = g->title_bg;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (count > 0) {
+        st->ring = TitleRing_Create(st);
+        if (st->ring != NULL) {
+            screen->bg = NULL;
+            /* The first-run F1 prompt cannot be dismissed with the default touch controls. */
+            st->show_info = 0;
+        } else {
+            Log_Printf("MugenA: title ring art unavailable, using motif menu.\n");
+        }
+    }
+#endif
     screen->scale = (float)g->motif_scale;
     screen->bgm = &g->title_bgm;
     g->fade.type = FADE_PALETTE;
@@ -184,6 +204,9 @@ int Title_End(ScreenLoop *screen, TitleState *st)
 
     g->game_mode = st->item;
     g->game_mode_side = st->chosen_side - 1;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    TitleRing_Free(st->ring);
+#endif
     memset(st, 0, sizeof(*st));
     Log_Printf("End of mode select loop\n");
     return 1;
@@ -197,7 +220,12 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     int key = screen->key;
     int chosen = 0;
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-068): the ring menu also needs the fade out to run on its first tick. */
+    if (screen->fade_out && screen->fade_ticks >= 0) {
+#else
     if (screen->fade_out && screen->fade_ticks > 0) {
+#endif
         /* escape skips the fade out */
         if (key == SDLK_ESCAPE || g_quitRequested) {
             screen->fade_out = 1;
@@ -206,20 +234,38 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         return 1;
     }
     if (!st->box_shown && !st->chosen) {
-        if (screen->input & SCREEN_IN_UP) {
+        int previous = screen->input & SCREEN_IN_UP;
+        int next = screen->input & SCREEN_IN_DOWN;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        if (st->ring != NULL && (screen->input & (SCREEN_IN_LEFT | SCREEN_IN_RIGHT))) {
+            previous = screen->input & SCREEN_IN_LEFT;
+            next = screen->input & SCREEN_IN_RIGHT;
+        }
+#endif
+        if (previous) {
             do {
                 if (--st->item < 0) {
                     st->item = TITLE_ITEM_COUNT - 1;
                 }
             } while (st->items[st->item] == NULL);
+#if defined(MUGEN_PLATFORM_ANDROID)
+            if (st->ring != NULL) {
+                TitleRing_Move(st->ring, -1);
+            }
+#endif
             Title_PlaySnd(ti->move_snd);
         }
-        if (screen->input & SCREEN_IN_DOWN) {
+        if (next) {
             do {
                 if (++st->item >= TITLE_ITEM_COUNT) {
                     st->item = 0;
                 }
             } while (st->items[st->item] == NULL);
+#if defined(MUGEN_PLATFORM_ANDROID)
+            if (st->ring != NULL) {
+                TitleRing_Move(st->ring, 1);
+            }
+#endif
             Title_PlaySnd(ti->move_snd);
         }
         if (screen->input & TITLE_IN_BUTTONS) {
@@ -283,6 +329,11 @@ int Title_Tick(ScreenLoop *screen, TitleState *st)
     int i, cur, target;
     float dist;
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (st->ring != NULL && !g_game->defocus_paused) {
+        TitleRing_Tick(st->ring);
+    }
+#endif
     if (st->item >= 0) {
         for (i = 0; i <= st->item; i++) {
             if (st->items[i] != NULL) {
@@ -418,6 +469,16 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
         return 1;
     }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (st->ring != NULL) {
+        TitleRing_Draw(st->ring, st);
+        if (st->box_moving) {
+            Title_DrawInfoBox(st);
+        }
+        return 1;
+    }
+#endif
+
     /* the menu, clipped to its window; items slide out sideways while the info box shows */
     {
         int y2 = (int)(((ti->window_visible_items - 1) * ti->item_spacing[1] + ti->window_margins_y[1] + ti->pos_y) *
@@ -536,8 +597,29 @@ int Title_Run(void)
 /* Value of main menu item n (GameVars.difficulty, life, ... option_item10). */
 static int *Options_Value(GameVars *g, int n)
 {
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-070, D-073): the Android menu has "Touch Config" (no GameVars slot) after "Input Config"; the items after
+     * it are one place down; "Video Config" uses the slot of the old "Load/Save" item, which nothing changes. */
+    static int s_touch_none;
+    if (n == OPTIONS_TOUCH_CONFIG) {
+        s_touch_none = 0;
+        return &s_touch_none;
+    }
+    if (n > OPTIONS_TOUCH_CONFIG) {
+        n--;
+    }
+#endif
     return (int *)((char *)g + offsetof(GameVars, difficulty)) + n;
 }
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+extern int Mugen_AndroidPadCount(void);          /* mugen_android_stub.c: gamepads Android reports */
+extern void Mugen_AndroidOpenControls(int mode); /* the app's Controls screen over the game: 1 = touch only, 2 = gamepad only */
+/* MUGEN-UNLEASHED (D-072): gamepads connected, refreshed while the Options screen is open. On Android the pads are turned into keys
+ * by the app (D-040) and the engine's own joystick support is never used, so use_joystick[] stays 0; the Input Config menu looks
+ * at this instead. */
+static int s_android_pads;
+#endif
 
 /* Value of item n of the input menu for a side (item 1: joystick type). */
 static int *Options_InputValue(GameVars *g, int side, int n)
@@ -601,7 +683,13 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->main_items[OPTIONS_BGM_VOLUME] = "BGM Volume";
     st->main_items[OPTIONS_INPUT_CONFIG] = "Input Config";
     st->main_items[OPTIONS_TEAM_CONFIG] = "Team Mode Config";
+#if defined(MUGEN_PLATFORM_ANDROID)
+    st->main_items[OPTIONS_TOUCH_CONFIG] = "Touch Config";
+    st->main_items[OPTIONS_VIDEO_CONFIG] = "Video Config";
+#endif
+#if !defined(MUGEN_PLATFORM_ANDROID)
     st->main_items[OPTIONS_LOAD_SAVE] = "Load/Save";
+#endif
     st->main_items[OPTIONS_RETURN] = "Return to Main Menu";
     st->main_items[OPTIONS_DEFAULTS] = "Default Values";
     g->option_save = 0;
@@ -617,6 +705,15 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->menus[OPTIONS_MENU_MAIN] = st->main_items;
     st->menus[OPTIONS_MENU_INPUT] = st->input_items;
     st->menus[OPTIONS_MENU_TEAM] = st->team_items;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    s_android_pads = Mugen_AndroidPadCount();
+    /* MUGEN-UNLEASHED (D-070): renderer and resolution, read from the file each time the screen opens */
+    st->video_items[0] = "Renderer";
+    st->video_items[1] = "Resolution";
+    st->video_items[2] = "Return to Options";
+    st->menus[OPTIONS_MENU_VIDEO] = st->video_items;
+    Options_VideoRead();
+#endif
     screen->bg = g->option_bg;
     screen->scale = (float)g->motif_scale;
     screen->bgm = NULL;
@@ -631,6 +728,10 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
 /* 0x00429F60 */
 int Options_End(ScreenLoop *screen, OptionsState *st)
 {
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-071): the changes are saved when the screen is left (there is no Load/Save item); mugen.cfg is read when the game opens. */
+    Options_Save();
+#endif
     memset(st, 0, sizeof(*st));
     Log_Printf("End of options screen loop\n");
     return 1;
@@ -808,6 +909,15 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     int *cursor = st->cursor;
     int left, right, prompt, v;
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+    {
+        static int s_pad_poll;
+        if (++s_pad_poll >= 30) {       /* a pad connected or removed while the screen is open */
+            s_pad_poll = 0;
+            s_android_pads = Mugen_AndroidPadCount();
+        }
+    }
+#endif
     if (st->lock_frames > 0) {
         screen->key = 0;
         screen->input2 = 0;
@@ -820,7 +930,11 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     case OPTIONS_MENU_MAIN:
         st->row_h = st->line_gap + st->line_h;
         st->item_count = OPTIONS_MAIN_COUNT;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        st->box_h = st->line_h + st->row_h * 15;    /* 13 items and 2 gaps ("Touch Config" is new, "Video Config" replaces "Load/Save") */
+#else
         st->box_h = st->line_h + st->row_h * 14;
+#endif
         st->columns = 1;
         st->box_w = st->char_w * 26;
         st->value_x = st->box_w;
@@ -833,6 +947,16 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->box_w = st->char_w * 32;
         st->value_x = st->box_w;
         break;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    case OPTIONS_MENU_VIDEO:
+        st->item_count = 3;
+        st->row_h = st->line_gap + st->line_h;
+        st->box_h = st->line_h + st->row_h * 5;     /* 3 items, the gap before "Return", the note in the gap */
+        st->columns = 1;
+        st->box_w = st->char_w * 32;
+        st->value_x = st->box_w;
+        break;
+#endif
     case OPTIONS_MENU_INPUT:
         st->box_w = st->char_w * 40;
         st->box_h = st->line_h + (st->line_gap + st->line_h) * 8;
@@ -924,6 +1048,18 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             Title_PlaySnd(oi->done_snd);
             Options_EnterMenu(st, OPTIONS_MENU_TEAM);
             break;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        case OPTIONS_VIDEO_CONFIG:
+            Title_PlaySnd(oi->done_snd);
+            Options_EnterMenu(st, OPTIONS_MENU_VIDEO);
+            break;
+        case OPTIONS_TOUCH_CONFIG:
+            /* MUGEN-UNLEASHED (D-073): only the touch controls, in the app's Controls screen over the game */
+            Title_PlaySnd(oi->done_snd);
+            Mugen_AndroidOpenControls(1);
+            st->accept = 0;
+            break;
+#endif
         case OPTIONS_LOAD_SAVE:
             Title_PlaySnd(oi->done_snd);
             if (*Options_Value(g_game, cursor[side]) == 0) {
@@ -991,9 +1127,17 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             st->accept = 0;
             break;
         case 2:
+#if defined(MUGEN_PLATFORM_ANDROID)
+            /* MUGEN-UNLEASHED (D-072): the pad buttons are remapped in the app's Controls screen, opened over the game */
+            if (s_android_pads > 0) {
+                Title_PlaySnd(oi->done_snd);
+                Mugen_AndroidOpenControls(2);       /* only the gamepad (D-073) */
+            }
+#else
             if (g_game->use_joystick[0] || g_game->use_joystick[1]) {
                 Options_RunKeyConfig(screen, oi, 1);
             }
+#endif
             st->accept = 0;
             break;
         case 3:
@@ -1008,6 +1152,59 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         }
         break;
     }
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+    case OPTIONS_MENU_VIDEO: {
+        /* MUGEN-UNLEASHED (D-070): left/right change the renderer or the resolution; they are saved with the other options when
+         * the Options screen is left (D-071) and apply at the next start of the app. */
+        int item = cursor[side];
+        if (item == 0) {
+            int r = g_androidVideoRenderer;
+            if (left && r > 0) {
+                r--;
+            }
+            if (right && r < 2) {
+                r++;
+            }
+            if (r != g_androidVideoRenderer) {
+                g_androidVideoRenderer = r;
+                g_androidVideoDirty = 1;
+            }
+        } else if (item == 1) {
+            int r = g_androidVideoRes;
+            if (r < 0) {
+                if (left || right) {
+                    r = 1;      /* a size the menu does not offer: the first move picks the middle preset */
+                }
+            } else {
+                if (left && r > 0) {
+                    r--;
+                }
+                if (right && r < 2) {
+                    r++;
+                }
+            }
+            if (r != g_androidVideoRes) {
+                g_androidVideoRes = r;
+                g_androidVideoDirty = 1;
+            }
+        }
+        if (key == SDLK_ESCAPE || g_quitRequested) {
+            cursor[side] = 2;
+            st->accept = 1;
+        }
+        if (!st->accept) {
+            break;
+        }
+        if (cursor[side] == 2) {
+            Title_PlaySnd(oi->cancel_snd);
+            Options_ReturnToMain(st);
+        } else {
+            st->accept = 0;
+        }
+        break;
+    }
+#endif
 
     case OPTIONS_MENU_TEAM: {
         int item = cursor[side];
@@ -1147,6 +1344,11 @@ static const char *Options_Hint(int menu, int col, int item)
     } else if (menu == OPTIONS_MENU_TEAM && item == 3) {
         return "(Esc)";
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    else if (menu == OPTIONS_MENU_VIDEO && item == 2) {
+        return "(Esc)";
+    }
+#endif
     return NULL;
 }
 
@@ -1155,11 +1357,19 @@ static int Options_HasGap(int menu, int item)
 {
     switch (menu) {
     case OPTIONS_MENU_MAIN:
+#if defined(MUGEN_PLATFORM_ANDROID)
+        return item == OPTIONS_RETURN || item == OPTIONS_VIDEO_CONFIG;
+#else
         return item == OPTIONS_RETURN || item == OPTIONS_LOAD_SAVE;
+#endif
     case OPTIONS_MENU_INPUT:
         return item == 0 || item == 3 || item == 1;
     case OPTIONS_MENU_TEAM:
         return item == 3;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    case OPTIONS_MENU_VIDEO:
+        return item == 2;
+#endif
     }
     return 0;
 }
@@ -1219,6 +1429,10 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
         Font_DrawText("PLAYER 2", font, box_w * 3 / 4 + box_x, y, FONT_ALIGN_CENTER, 0, 0x100, 0x80, 0x80);
     } else if (menu == OPTIONS_MENU_TEAM) {
         title = "TEAM MODE CONFIG";
+#if defined(MUGEN_PLATFORM_ANDROID)
+    } else if (menu == OPTIONS_MENU_VIDEO) {
+        title = "VIDEO CONFIG";
+#endif
     }
     oi->title.text_ptr = (intptr_t)title;
     if (oi->title.type != SYSELEM_NONE) {
@@ -1257,7 +1471,11 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                 r = 0xF8;
                 gr = b = 0x100;
             }
+#if defined(MUGEN_PLATFORM_ANDROID)
+            if (menu == OPTIONS_MENU_INPUT && i == 2 && s_android_pads == 0) {
+#else
             if (menu == OPTIONS_MENU_INPUT && i == 2 && !g_game->use_joystick[0] && !g_game->use_joystick[1]) {
+#endif
                 /* "Joystick Config" without a joystick */
                 gr = b = 0x80;
                 r = 0x90;
@@ -1271,10 +1489,28 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                 if (i == 1) {
                     Options_JoystickText(v, text);
                 }
+#if defined(MUGEN_PLATFORM_ANDROID)
+                if (s_android_pads <= col && v != 0) {      /* no gamepad for this player */
+#else
                 if (!g_game->use_joystick[col] && v != 0) {
+#endif
                     gr = b = 0x80;
                     r = 0x90;
                 }
+#if defined(MUGEN_PLATFORM_ANDROID)
+            } else if (menu == OPTIONS_MENU_VIDEO) {
+                if (i == 0) {
+                    strcpy(text, Options_VideoRendererName(g_androidVideoRenderer));
+                } else if (i == 1) {
+                    if (g_androidVideoRes < 0) {
+                        strcpy(text, "Custom");
+                    } else {
+                        int w, h;
+                        Options_VideoResolution(g_androidVideoRes, &w, &h);
+                        sprintf(text, "%ix%i", w, h);
+                    }
+                }
+#endif
             } else if (menu == OPTIONS_MENU_TEAM) {
                 int v = *Options_TeamValue(g_game, i);
                 if (i == 0) {
@@ -1299,6 +1535,13 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
             break;
         }
     }
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (menu == OPTIONS_MENU_VIDEO) {
+        /* the note sits in the blank row before "Return to Options" */
+        Font_DrawText("Restart the app to apply", font, box_x + box_w / 2, 2 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+    }
+#endif
 
     /* prompt: "Reset default values?" or "Options Loaded/Saved" */
     if (st->prompt) {

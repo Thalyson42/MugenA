@@ -44,7 +44,7 @@ volte à tela inicial.
 |---|---|
 | **Jogar** | inicia o motor (só habilita com uma pasta de jogo válida) |
 | **Escolher pasta do M.U.G.E.N** | aponta a pasta do jogo |
-| **Controles** | tamanho, opacidade e vibração dos botões na tela, direcional fixo ou flutuante, botão de P1/P2, editar o layout (arrastar grupos) e restaurar o padrão; teclas e gamepad |
+| **Controles** | tamanho e opacidade dos botões na tela, botões extras e macros, botão de P1/P2, editar o layout (arrastar grupos) e restaurar o padrão; teclas e gamepad |
 | **Vídeo** | escolhe o renderer (`System`, `GLES`, `Vulkan`) e a resolução interna do jogo (960x540, 1280x720, 1600x900); grava em `data/mugen.cfg` sem mexer no resto do arquivo |
 
 A resolução é **interna**: a imagem é esticada para a tela inteira. Ela muda a nitidez e o custo de

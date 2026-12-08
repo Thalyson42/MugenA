@@ -521,6 +521,94 @@ int Config_Load(void)
     return 1;
 }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+/* MUGEN-UNLEASHED (D-070): the Video Config menu of the Options screen. Same keys and presets as the app's Video screen (VideoCfg.kt). */
+int g_androidVideoRenderer;
+int g_androidVideoRes = 1;
+int g_androidVideoDirty;
+static const int s_androidResW[3] = { 960, 1280, 1600 };
+static const int s_androidResH[3] = { 540, 720, 900 };
+
+const char *Options_VideoRendererName(int renderer)
+{
+    return renderer == 2 ? "Vulkan" : renderer == 1 ? "GLES" : "System";
+}
+
+void Options_VideoResolution(int res, int *w, int *h)
+{
+    if (res < 0 || res > 2) {
+        res = 1;
+    }
+    *w = s_androidResW[res];
+    *h = s_androidResH[res];
+}
+
+/* Reads the renderer and the game size from an open mugen.cfg (the file's values, not the running ones). */
+static void Options_VideoReadIni(Ini *ini)
+{
+    const char *value;
+    int w = 0, h = 0, i;
+
+    g_androidVideoRenderer = 0;
+    if (Ini_SelectGroup(ini, "Video") != -1 && (value = Ini_GetValue(ini, "RenderMode")) != NULL) {
+        if (_stricmp(value, "gles") == 0) {
+            g_androidVideoRenderer = 1;
+        } else if (_stricmp(value, "vulkan") == 0 || _stricmp(value, "vulkanscreen") == 0) {
+            g_androidVideoRenderer = 2;
+        }
+    }
+    g_androidVideoRes = -1;
+    if (Ini_SelectGroup(ini, "Config") != -1) {
+        Ini_GetInt(ini, "gamewidth", &w);
+        Ini_GetInt(ini, "gameheight", &h);
+    }
+    for (i = 0; i < 3; i++) {
+        if (w == s_androidResW[i] && h == s_androidResH[i]) {
+            g_androidVideoRes = i;
+        }
+    }
+    g_androidVideoDirty = 0;
+}
+
+/* Opens the Video Config menu: shows what the file says. */
+void Options_VideoRead(void)
+{
+    Stream *s = Stream_OpenFile(CONFIG_PATH, "rt");
+    Ini *ini = NULL;
+
+    if (s != NULL) {
+        ini = Ini_Parse(s, INI_MODE_READ);
+        Stream_Close(s);
+    }
+    if (ini != NULL) {
+        Options_VideoReadIni(ini);
+        Ini_Free(ini);
+    }
+}
+
+/* Options_Save: writes the video choices, but only after the user changed them (an unknown value of the file is left alone). */
+static void Options_VideoWrite(Ini *ini)
+{
+    int w, h;
+
+    if (!g_androidVideoDirty) {
+        return;
+    }
+    Options_VideoResolution(g_androidVideoRes, &w, &h);
+    if (Ini_SelectGroup(ini, "Video") != -1) {
+        Ini_SetValuef(ini, "RenderMode", "%s", Options_VideoRendererName(g_androidVideoRenderer));
+        Ini_SetValuef(ini, "Width", "%i", w);
+        Ini_SetValuef(ini, "Height", "%i", h);
+    }
+    if (Ini_SelectGroup(ini, "Config") != -1) {
+        Ini_SetValuef(ini, "GameWidth", "%i", w);
+        Ini_SetValuef(ini, "GameHeight", "%i", h);
+    }
+    g_androidVideoDirty = 0;
+    Log_Printf("android: video config saved: %s %ix%i (applies at the next start).\n", Options_VideoRendererName(g_androidVideoRenderer), w, h);
+}
+#endif
+
 /* 0x0045F100: option defaults; the volume percentages come from the configured volumes. */
 void Options_SetDefaults(void)
 {
@@ -533,6 +621,11 @@ void Options_SetDefaults(void)
     g->master_volume_pct = (int)(g->master_volume + 0.5);
     g->wav_volume_pct = (int)(g->wav_volume + 0.5);
     g->bgm_volume_pct = (int)(g->bgm_volume + 0.5);
+#if defined(MUGEN_PLATFORM_ANDROID)
+    g_androidVideoRenderer = 0;     /* System, 1280x720 (written to the file by "Save") */
+    g_androidVideoRes = 1;
+    g_androidVideoDirty = 1;
+#endif
 }
 
 /* Options menu encoding of a volume: 101 for 100%, -1 for 0%. */
@@ -631,6 +724,9 @@ void Options_Load(void)
     g = g_game;
     Config_FillUnassigned(g->joy_keys[0], JOY_NONE);
     Config_FillUnassigned(g->joy_keys[1], JOY_NONE);
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Options_VideoReadIni(ini);
+#endif
     Ini_Free(ini);
     Input_InitPads();
     if (!Input_Remap()) {
@@ -704,6 +800,9 @@ void Options_Save(void)
     Options_SaveKeys(ini, "p2 keys", g_game->keys[1], KEY_NONE);
     Options_SaveKeys(ini, "p1 joystick", g_game->joy_keys[0], JOY_NONE);
     Options_SaveKeys(ini, "p2 joystick", g_game->joy_keys[1], JOY_NONE);
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Options_VideoWrite(ini);
+#endif
     if (!Ini_Save(ini, CONFIG_PATH)) {
         Error_Fatal("Error saving %s\n", CONFIG_PATH);
     }

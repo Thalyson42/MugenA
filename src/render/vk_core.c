@@ -916,6 +916,34 @@ static int CreateSwapchain(void)
     ci.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     ci.surface = V.surface;
     ci.minImageCount = caps.minImageCount + 1;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (P13a, D-075): the compositor lets the app hold at most 4 buffers (BLASTBufferQueue "max:2 + 2"); the
+     * minimum (4 on the Mali-G52 test device, measured: 0 warnings against 71) and never fewer than 3 images. */
+    ci.minImageCount = caps.minImageCount < 3 ? 3 : caps.minImageCount;
+    /* MUGEN-UNLEASHED (P13a, D-075): measurement switch. Optional text file "vk-tune.txt" in the working folder with
+     * "images=N" (images over the minimum, 0..3; default now 0 = the minimum) and/or "present=fifo|mailbox|immediate". Absent = unchanged default. */
+    {
+        FILE *tf = fopen("vk-tune.txt", "r");
+        char line[64];
+
+        if (tf != NULL) {
+            while (fgets(line, sizeof(line), tf) != NULL) {
+                int n;
+
+                if (sscanf(line, "images=%d", &n) == 1 && n >= 0 && n <= 3) {
+                    ci.minImageCount = caps.minImageCount + (uint32_t)n;
+                } else if (strncmp(line, "present=mailbox", 15) == 0) {
+                    for (i = 0; i < nModes; i++) { if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) { mode = modes[i]; } }
+                } else if (strncmp(line, "present=immediate", 17) == 0) {
+                    for (i = 0; i < nModes; i++) { if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) { mode = modes[i]; } }
+                }
+            }
+            fclose(tf);
+            Log_Printf("vulkan: vk-tune.txt active (min %u max %u, asking %u). ", (unsigned)caps.minImageCount,
+                       (unsigned)caps.maxImageCount, (unsigned)ci.minImageCount);
+        }
+    }
+#endif
     if (caps.maxImageCount > 0 && ci.minImageCount > caps.maxImageCount) {
         ci.minImageCount = caps.maxImageCount;
     }

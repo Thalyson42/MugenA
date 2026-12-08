@@ -128,13 +128,16 @@ existente sem alterar `cmdinput.c`; gamepad (SDL joystick/GameController) e tecl
 **Pronto quando:** instalação limpa → escolher pasta → jogar, sem terminal.
 
 ## P12 — QA, desempenho e release  **(Marco M4)**
-**Estado:** EM ANDAMENTO (D-064). Só arm64-v8a. Marcos: M12.1 release sem diagnósticos + APK de diagnóstico manual (verificado); M12.2 release assinado (D-065, escrito; falta a chave do dono); M12.3 licenças e "Sobre" (D-066, escrito); M12.4 relatório de teste e checklist (D-067, escrito) e release.
+**Estado:** **CONCLUÍDA** e mesclada em `android/main` (PR #10, 2026-12-05). Só arm64-v8a, só APK assinado. Marcos: M12.1 release sem diagnósticos + APK de diagnóstico manual (D-064, verificado no A065M); M12.2 release assinado (D-065, `android-v0.1.0` instalada); M12.3 licenças e "Sobre" (D-066, só CI); M12.4 relatório de teste e checklist (D-067, só CI). Sobra: ver "Abertos" no PR (aviso BLASTBufferQueue, tela "Sobre" e relatório ainda não vistos no aparelho, matriz de aparelhos só o A065M).
 **Tarefas:** matriz de dispositivos (GPU Adreno/Mali/PowerVR, Android versões), perfil de CPU/GPU, correção de vazamentos/ANRs,
 assinatura de APK/AAB, CI de release, README de usuário, licenças de terceiros (LGPL, D-006).
 **Obrigatório antes do release:** remover os diagnósticos temporários listados em `05-diagnosticos-a-remover.md` (watchdogs `mugen-wd`/`mugen-ui`, `spritediag`, log de quadro, passos de simbolização, rótulo "(diag)").
 **Levar:** `LOG.md`, resultados de teste, `android/*`, `.github/workflows/*`.
 **Pronto quando:** APK/AAB assinado em release do GitHub com notas e checklist de testes aprovado.
 
-## P13 — Alterações pós-port  *(reservada)*
-Escopo a definir. Regras: marcar no código como mudança do unleashed (`/* MUGEN-UNLEASHED: ... */`), manter flag de
+## P13 — Alterações pós-port  *(EM ANDAMENTO, D-068)*
+Escopo (2026-12-06): **P13a** aviso `BLASTBufferQueue ... Already acquired max` (swapchain do Vulkan: número de imagens e modo de apresentação; D-075: medido, padrão = mínimo de imagens, aviso 71→0);
+**P13b** (escolhido pelo dono em 2026-12-06): botões extras e macro (itens 3 e 4 da lista `06-melhorias-futuras.md`; D-074, escrito: até 6 botões que apertam várias ações juntas), gamepad nas opções do jogo (item 6, D-072/D-073, escrito: "Joystick Config" ativo com controle e abre a tela Controles só com o gamepad; novo "Touch Config" em Options com só o toque) e mudança de renderer/resolução no menu Options do motor (novo, D-070/D-071, escrito; o Load/Save do menu foi trocado por salvamento automático ao sair de Options); o foco de áudio (item 1) foi tentado e **descartado pelo dono** (D-069); **P13c** menu em anel + vídeos MP4 do título (feito pelo dono no branch
+`android/title-ring-video`, mesclado aqui; falta verificar no aparelho e documentar). Branch: `android/p13-pos-port`.
+Regras: marcar no código como mudança do unleashed (`/* MUGEN-UNLEASHED: ... */`), manter flag de
 "modo fiel ao original", registrar em `03-decisoes.md`. Quando o escopo existir, quebre em `P13a`, `P13b`…

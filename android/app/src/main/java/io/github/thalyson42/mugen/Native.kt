@@ -40,6 +40,33 @@ object Native {
     @JvmStatic
     external fun setStartMode(mode: Int)
 
+    /** P13b (D-072): gamepads connected now; the engine thread asks for it (Options > Input Config). */
+    @JvmStatic
+    fun padCount(): Int {
+        var n = 0
+        for (id in android.view.InputDevice.getDeviceIds()) {
+            val d = android.view.InputDevice.getDevice(id) ?: continue
+            if (!d.isVirtual && GamepadInput.isPad(d.sources)) n++
+        }
+        return n
+    }
+
+    /**
+     * P13b (D-072, D-073): the engine's Options open the app's Controls screen over the game: [mode] 1 = only the touch controls
+     * ("Touch Config"), 2 = only the gamepad ("Joystick Config"), see [ControlsActivity].
+     */
+    @JvmStatic
+    fun openControls(mode: Int) {
+        val act = activity ?: return
+        act.runOnUiThread {
+            try {
+                act.startActivity(android.content.Intent(act, ControlsActivity::class.java).putExtra(ControlsActivity.EXTRA_MODE, mode))
+            } catch (e: Exception) {
+                android.util.Log.w("mugen-input", "cannot open the controls screen: $e")
+            }
+        }
+    }
+
     /** Raises the engine's error screen with a sample text. Call it off the UI thread: it waits for the dialog. */
     @JvmStatic
     external fun testError()
