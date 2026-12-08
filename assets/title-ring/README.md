@@ -47,3 +47,14 @@ Coloque os clipes em `data/title-ring/` dentro da pasta de jogo escolhida no lau
 | `exit.mp4` | Exit |
 
 Use nomes em minúsculas conforme a tabela. Para maior compatibilidade, use H.264 com cor SDR e formato YUV 4:2:0 de 8 bits. O menu preserva a proporção do vídeo. A opção selecionada usa até 384 pixels no lado maior e cerca de 24 quadros por segundo. As demais usam até 192 pixels e cerca de 12 quadros por segundo. A quantidade de vídeos que podem rodar juntos depende dos decodificadores e do desempenho do aparelho. A versão com renderização por software usa uma paleta de 252 cores.
+
+## Tema na pasta do jogo (como um motif)
+
+Ao abrir o menu, o motor grava `data/title-ring/title-ring.sff` (a mesma arte embutida) e um `README.txt` na pasta do jogo, se ainda não existirem. A arte é lida desse arquivo, procurado como qualquer arquivo de motif: na pasta do motif, depois em `data/`, depois na raiz. Edite o `.sff` à vontade; se ele sumir ou estiver inválido, vale a cópia embutida. Para outra arte ou para desligar o anel, adicione ao `system.def` do motif:
+
+```
+[Title Ring]
+enabled = 1        ; 0 = a tela inicial do próprio motif (fundo e menu dele)
+spr = title-ring/title-ring.sff
+```
+

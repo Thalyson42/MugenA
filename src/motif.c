@@ -17,6 +17,9 @@
  *   clearing their pointers; System_ReloadMotif does not check VictoryBG to
  *   decide whether the backgrounds need reloading.
  */
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "title_ring.h"
+#endif
 #include "platform/platform.h"
 #include <SDL_ttf.h>
 #include "mugen.h"
@@ -337,6 +340,15 @@ int System_LoadMotif(void)
     }
     load_title_info(ini, &g->title_info);
     Log_Printf("OK\n");
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* MUGEN-UNLEASHED (D-077): the optional [Title Ring] group (the ring is the title menu of the Android port) */
+    g_titleRingEnabled = 1;
+    g_titleRingSpr[0] = '\0';
+    if (Ini_SelectGroup(ini, "title ring") != -1) {
+        Ini_GetIntDef(ini, "enabled", &g_titleRingEnabled, 1);
+        Ini_GetString(ini, "spr", g_titleRingSpr, sizeof(g_titleRingSpr));
+    }
+#endif
 
     Log_Printf("  Load [Option Info]...");
     if (Ini_SelectGroup(ini, "option info") == -1) {

@@ -3,6 +3,9 @@
 #include "title_video.h"
 #include "title_ring_art.h"
 
+#include <stdio.h>
+#include <sys/stat.h>
+
 #define RING_TURN 6.28318530718f
 #define RING_SEGMENTS 48
 
@@ -40,18 +43,92 @@ typedef struct RingPoint {
     float perspective;
 } RingPoint;
 
-TitleRing *TitleRing_Create(const TitleState *title)
+/* MUGEN-UNLEASHED (D-077): [Title Ring] of the active motif's system.def, read by motif.c.
+ *   enabled = 1|0        0 = the motif's own title menu (background, menu graphics) instead of the ring
+ *   spr = file.sff       the ring art, looked up like any motif file: the motif's folder, data/, the game folder */
+int g_titleRingEnabled = 1;
+char g_titleRingSpr[0x200] = "";
+
+#define RING_THEME_DIR "data/title-ring"
+#define RING_THEME_FILE "title-ring/title-ring.sff"
+#define RING_THEME_README \
+    "MugenA - title ring theme\n" \
+    "\n" \
+    "title-ring.sff is the art of the title ring (this file is only created when it is missing, so edits are kept;\n" \
+    "delete it to get the original back). Sprites, as (group, number): (0,0) background, (0,1) logo,\n" \
+    "(1,0..10) the 11 icons, (2,n) optional illustrations that replace the icon n. Index 0 is transparent.\n" \
+    "MP4 loops (optional): arcade.mp4, versus.mp4, team-arcade.mp4, team-versus.mp4, team-coop.mp4, survival.mp4,\n" \
+    "survival-coop.mp4, training.mp4, watch.mp4, options.mp4 in this folder.\n" \
+    "To use another file or turn the ring off, add to the [Title Ring] group of your motif's system.def:\n" \
+    "  [Title Ring]\n" \
+    "  enabled = 1        ; 0 = the motif's own title menu\n" \
+    "  spr = title-ring/title-ring.sff\n"
+
+/* Writes the default theme into the game folder, like a motif's files, only when it is not there yet. */
+static void InstallDefaultTheme(void)
+{
+    static int done = 0;
+    FILE *f;
+
+    if (done) {
+        return;
+    }
+    done = 1;
+    mkdir("data", 0777);
+    mkdir(RING_THEME_DIR, 0777);
+    if (!File_Exists(RING_THEME_DIR "/title-ring.sff")) {
+        f = fopen(RING_THEME_DIR "/title-ring.sff", "wb");
+        if (f != NULL) {
+            fwrite(title_ring_art, 1, sizeof(title_ring_art), f);
+            fclose(f);
+            Log_Printf("MugenA: installed the default title ring theme in %s. ", RING_THEME_DIR);
+        }
+    }
+    if (!File_Exists(RING_THEME_DIR "/README.txt")) {
+        f = fopen(RING_THEME_DIR "/README.txt", "wb");
+        if (f != NULL) {
+            fputs(RING_THEME_README, f);
+            fclose(f);
+        }
+    }
+}
+
+/* The art file of the motif ([Title Ring] spr, default title-ring/title-ring.sff): its folder, then data/, then the root. */
+static SpriteSet *LoadThemeArt(void)
+{
+    const char *name = g_titleRingSpr[0] != '\0' ? g_titleRingSpr : RING_THEME_FILE;
+    char path[0x400];
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        if (i == 0) {
+            snprintf(path, sizeof(path), "%s%s", g_game->motif_dir, name);
+        } else if (i == 1) {
+            snprintf(path, sizeof(path), "data/%s", name);
+        } else {
+            snprintf(path, sizeof(path), "%s", name);
+        }
+        if (File_Exists(path)) {
+            SpriteSet *art = Sff_Load(path);
+
+            if (art == NULL) {
+                Log_Printf("MugenA: title ring art %s could not be read; using the built-in one. ", path);
+            }
+            return art;
+        }
+    }
+    return NULL;
+}
+
+/* Builds the ring around [art] (taken over: freed with the ring, or here when the ring cannot be built). */
+static TitleRing *BuildRing(const TitleState *title, SpriteSet *art)
 {
     TitleRing *ring = calloc(1, sizeof(*ring));
     if (ring == NULL) {
+        SpriteSet_Free(art);
         return NULL;
     }
-
-    Stream *art = Stream_OpenMemory((void *)title_ring_art, (int)sizeof(title_ring_art));
-    if (art != NULL) {
-        ring->art = Sff_LoadStream(art);
-        Stream_Close(art);
-    }
+    ring->art = art;
     if (ring->art == NULL) {
         TitleRing_Free(ring);
         return NULL;
@@ -101,6 +178,29 @@ TitleRing *TitleRing_Create(const TitleState *title)
         }
         ring->count++;
     }
+    return ring;
+}
+
+TitleRing *TitleRing_Create(const TitleState *title)
+{
+    TitleRing *ring;
+    Stream *mem;
+
+    if (!g_titleRingEnabled) {
+        Log_Printf("MugenA: title ring off ([Title Ring] enabled = 0), using the motif menu. ");
+        return NULL;
+    }
+    InstallDefaultTheme();
+    ring = BuildRing(title, LoadThemeArt());
+    if (ring != NULL) {
+        return ring;
+    }
+    mem = Stream_OpenMemory((void *)title_ring_art, (int)sizeof(title_ring_art));
+    if (mem == NULL) {
+        return NULL;
+    }
+    ring = BuildRing(title, Sff_LoadStream(mem));
+    Stream_Close(mem);
     return ring;
 }
 

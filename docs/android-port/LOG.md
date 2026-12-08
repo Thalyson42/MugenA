@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-08 · P13c · tema do anel como arquivos na pasta do jogo (D-077) (conversa P12 #1)
+Estado: **escrito, não verificado.** O motor grava `data/title-ring/title-ring.sff` e `README.txt` na pasta do jogo (se faltarem) e lê a arte de lá; o `system.def` do motif pode ter `[Title Ring]` com `enabled` e `spr`. Arquivos: src/title_ring.c, src/title_ring.h, src/motif.c, docs.
+**Como testar:** D-077.
+
 ### 2026-12-08 · P13b · sem vibração; toque some com controle (D-076) (conversa P12 #1)
 Estado: **escrito, não verificado.** O dono confirmou os botões extras. Pedidos: sem vibração nos botões; os controles de toque se escondem com gamepad conectado e voltam sem ele; explicação do "comandam o jogador 2".
 Complemento: vibração removida por completo e direcional flutuante removido (pedido do dono).
