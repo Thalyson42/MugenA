@@ -18,7 +18,7 @@ import android.widget.Toast
 
 /**
  * P10 (D-040): own Kotlin settings screen (the engine's title/keybind screens are drawn by the engine, are touch-hostile
- * and know nothing about pads). Size, opacity, haptics, floating d-pad, layout reset, gamepad remapping (press the
+ * and know nothing about pads). Size, opacity, layout reset, gamepad remapping (press the
  * wanted pad button) and the list of connected devices. Keyboards are configured in the engine's own key screen
  * (mugen.cfg), which [KeyMap] follows.
  *
@@ -76,10 +76,6 @@ class ControlsActivity : Activity() {
             max = 100
             progress = ((InputPrefs.opacity - 0.3f) / 2.2f * 100).toInt()
             setOnSeekBarChangeListener(listener { InputPrefs.opacity = 0.3f + it / 100f * 2.2f; InputPrefs.save() })
-        })
-        col.addView(CheckBox(this).apply {
-            text = "Direcional flutuante (aparece onde o polegar toca)"; isChecked = InputPrefs.floatingPad
-            setOnCheckedChangeListener { _, v -> InputPrefs.floatingPad = v; InputPrefs.save() }
         })
         col.addView(CheckBox(this).apply {
             text = "Toque comanda o jogador 2 (em vez do 1)"; isChecked = InputPrefs.overlayPlayer == 1

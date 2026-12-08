@@ -8,7 +8,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
 import android.util.Log
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
@@ -28,7 +27,7 @@ import kotlin.math.min
  * fingers on the screen and sends the difference, so multitouch (walk + attack) and sliding between buttons work, and
  * [releaseAll] (pause, focus loss, cancel, resize, detach) cannot leave a key stuck.
  *
- * P10 additions: size / opacity / haptics / floating d-pad from [InputPrefs]; P1/P2 button; always visible at start;
+ * P10 additions: size / opacity from [InputPrefs]; P1/P2 button; always visible at start;
  * edit mode (long press on the round show/hide button): drag the d-pad, the A..Z block, Start and Esc, tap the round
  * button again to save.
  */
@@ -392,16 +391,8 @@ class TouchOverlay(context: Context) : View(context) {
             return
         }
         val inDpadZone = hypot(x - homeDpadX, y - homeDpadY) <= dpadR * 1.45f
-        val inFloatZone = InputPrefs.floatingPad && x < width * 0.45f && y > height * 0.2f && hitButton(x, y) < 0
         owner[id] = when {
             !heldDpad() && inDpadZone -> OWN_DPAD
-            !heldDpad() && inFloatZone -> {
-                // floating d-pad: it appears under the thumb (kept inside the screen)
-                dpadX = clampX(x, dpadR)
-                dpadY = clampY(y, dpadR)
-                buildArrows()
-                OWN_DPAD
-            }
             hitButton(x, y) >= 0 -> OWN_BUTTON
             else -> OWN_INERT
         }
@@ -422,13 +413,6 @@ class TouchOverlay(context: Context) : View(context) {
                 InputPrefs.overlayPlayer = 1 - InputPrefs.overlayPlayer
                 InputPrefs.save()
                 Log.i(TAG, "overlay drives player " + (InputPrefs.overlayPlayer + 1))
-                invalidate()
-            }
-            OWN_DPAD -> if (InputPrefs.floatingPad) {
-                // the floating pad goes back to its place when the thumb leaves
-                dpadX = homeDpadX
-                dpadY = homeDpadY
-                buildArrows()
                 invalidate()
             }
         }
@@ -455,7 +439,6 @@ class TouchOverlay(context: Context) : View(context) {
         editing = v
         if (v) {
             shown = true
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         } else {
             InputPrefs.save()
         }

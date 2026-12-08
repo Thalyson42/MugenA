@@ -4,6 +4,7 @@ Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no 
 
 ### 2026-12-08 · P13b · sem vibração; toque some com controle (D-076) (conversa P12 #1)
 Estado: **escrito, não verificado.** O dono confirmou os botões extras. Pedidos: sem vibração nos botões; os controles de toque se escondem com gamepad conectado e voltam sem ele; explicação do "comandam o jogador 2".
+Complemento: vibração removida por completo e direcional flutuante removido (pedido do dono).
 **Como testar:** D-076. Arquivos: TouchOverlay.kt, MugenActivity.kt, ControlsActivity.kt, InputPrefs.kt.
 
 ### 2026-12-07 · P13b · correção do "Adicionar botão extra" (D-074) (conversa P12 #1)
