@@ -84,6 +84,7 @@
 #include "pngio.h"
 #include "spritecodec.h"
 #include "model.h"
+#include "showcase.h"
 
 #include "symbols.h"
 

@@ -23,7 +23,11 @@ enum {
     TITLE_ITEM_WATCH = 8,
     TITLE_ITEM_OPTIONS = 9,
     TITLE_ITEM_EXIT = 10,
-    TITLE_ITEM_COUNT = 11
+    TITLE_ITEM_COUNT = 11,
+    /* MUGEN-UNLEASHED: showcase (P13). Not in system.def's list: its text comes from the showcase module and the
+     * item is shown between "Watch" and "Options" (title_order in title.c). */
+    TITLE_ITEM_SHOWCASE = 11,
+    TITLE_MENU_COUNT = 12
 };
 
 /* [Title Info] (0x1E8 bytes at GameVars + 0x182C). */
@@ -65,8 +69,8 @@ MUGEN_ASSERT_SIZE(OptionInfo, 0xCC);
 /* ---- title screen state (0x1078 bytes, calloc'ed by Title_Setup) ---- */
 
 typedef struct TitleState {
-    const char *items[TITLE_ITEM_COUNT];    /* 0x0000 TitleInfo.item_names, NULL when empty */
-    int show_info;                  /* 0x002C toggle the info box once (first run) */
+    const char *items[TITLE_MENU_COUNT];    /* 0x0000 TitleInfo.item_names, NULL when empty (+ the showcase item, last) */
+    int show_info;                  /* 0x0030 toggle the info box once (first run); +4 from here: the showcase item */
     int item;                       /* 0x0030 TITLE_ITEM_* under the cursor */
     int chosen;                     /* 0x0034 an item was chosen (or exit / demo) */
     int chosen_side;                /* 0x0038 side that chose it + 1 */
@@ -87,12 +91,12 @@ typedef struct TitleState {
     int box_shown;                  /* 0x1070 */
     int box_y_target;               /* 0x1074 */
 } TitleState;
-MUGEN_ASSERT_OFFSET(TitleState, show_info, 0x002C);
-MUGEN_ASSERT_OFFSET(TitleState, box_w, 0x0044);
-MUGEN_ASSERT_OFFSET(TitleState, text, 0x004C);
-MUGEN_ASSERT_OFFSET(TitleState, box_x, 0x104C);
-MUGEN_ASSERT_OFFSET(TitleState, box_progress, 0x106C);
-MUGEN_ASSERT_SIZE(TitleState, 0x1078);
+MUGEN_ASSERT_OFFSET(TitleState, show_info, 0x0030);
+MUGEN_ASSERT_OFFSET(TitleState, box_w, 0x0048);
+MUGEN_ASSERT_OFFSET(TitleState, text, 0x0050);
+MUGEN_ASSERT_OFFSET(TitleState, box_x, 0x1050);
+MUGEN_ASSERT_OFFSET(TitleState, box_progress, 0x1070);
+MUGEN_ASSERT_SIZE(TitleState, 0x107C);
 
 /* ---- options screen state (0xDC bytes, calloc'ed by Options_Setup) ---- */
 

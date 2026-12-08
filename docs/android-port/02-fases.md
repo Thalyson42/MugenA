@@ -135,6 +135,6 @@ assinatura de APK/AAB, CI de release, README de usuário, licenças de terceiros
 **Levar:** `LOG.md`, resultados de teste, `android/*`, `.github/workflows/*`.
 **Pronto quando:** APK/AAB assinado em release do GitHub com notas e checklist de testes aprovado.
 
-## P13 — Alterações pós-port  *(reservada)*
-Escopo a definir. Regras: marcar no código como mudança do unleashed (`/* MUGEN-UNLEASHED: ... */`), manter flag de
+## P13 — Alterações pós-port  *(em andamento: P13 = Showcase, ver `07-showcase.md`)*
+Escopo a definir (o primeiro item é o Showcase, fases S1 a S6 em `07-showcase.md`). Regras: marcar no código como mudança do unleashed (`/* MUGEN-UNLEASHED: ... */`), manter flag de
 "modo fiel ao original", registrar em `03-decisoes.md`. Quando o escopo existir, quebre em `P13a`, `P13b`…

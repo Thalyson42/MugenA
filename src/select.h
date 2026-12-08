@@ -288,7 +288,9 @@ enum {
     GAME_MODE_SURVIVAL = 5,
     GAME_MODE_SURVIVAL_COOP = 6,
     GAME_MODE_TRAINING = 7,
-    GAME_MODE_WATCH = 8
+    GAME_MODE_WATCH = 8,
+    /* MUGEN-UNLEASHED: showcase (P13). 9 and 10 are the options and exit items of the title menu. */
+    GAME_MODE_SHOWCASE = 11
 };
 
 /* CharselStep.type */

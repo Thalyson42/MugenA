@@ -785,6 +785,7 @@ int Round_Tick(ScreenLoop *screen)
         }
         Input_SetFlipped(&p->input, flip);
     }
+    Showcase_Tick();            /* MUGEN-UNLEASHED: showcase: both fighters out of the players' and the AI's hands */
     /* the input codes of the frame go to the human players */
     for (;;) {
         IntArray *q = &g->key_codes;

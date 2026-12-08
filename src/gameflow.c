@@ -430,6 +430,7 @@ int Match_Update(ScreenLoop *screen, void *state)
     if (Training_HandleKey(screen->key_code)) {
         g_game->defocus_paused = 0;
     }
+    Showcase_HandleKey(screen->key_code);       /* MUGEN-UNLEASHED: showcase */
     g = g_game;
     if (g->demo_mode != 0) {
         if ((key != 0 && !(key & 0x200) && key != 0x12E) || (pad != 0 && !(pad & 0x100))) {

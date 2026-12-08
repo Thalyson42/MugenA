@@ -119,6 +119,10 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
             st->items[i] = NULL;
         }
     }
+    st->items[TITLE_ITEM_SHOWCASE] = Showcase_TitleName();     /* MUGEN-UNLEASHED: showcase */
+    if (st->items[TITLE_ITEM_SHOWCASE] != NULL) {
+        count++;
+    }
     if (count == 0) {
         /* no menu: run the demo, or quit */
         g = g_game;
@@ -136,7 +140,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
     /* Quirk: with every item hidden this never ends. */
     while (st->items[st->item] == NULL) {
         st->item++;
-        if (st->item >= TITLE_ITEM_COUNT) {
+        if (st->item >= TITLE_MENU_COUNT) {
             st->item = 0;
         }
     }
@@ -189,6 +193,34 @@ int Title_End(ScreenLoop *screen, TitleState *st)
     return 1;
 }
 
+/*
+ * MUGEN-UNLEASHED: showcase (P13). The order the items are shown and walked in: the original one, with the
+ * showcase item before "Options". The item numbers (the game modes) do not change.
+ */
+static const int title_order[TITLE_MENU_COUNT] = {
+    TITLE_ITEM_ARCADE, TITLE_ITEM_VERSUS, TITLE_ITEM_TEAM_ARCADE, TITLE_ITEM_TEAM_VERSUS, TITLE_ITEM_TEAM_COOP,
+    TITLE_ITEM_SURVIVAL, TITLE_ITEM_SURVIVAL_COOP, TITLE_ITEM_TRAINING, TITLE_ITEM_WATCH, TITLE_ITEM_SHOWCASE,
+    TITLE_ITEM_OPTIONS, TITLE_ITEM_EXIT
+};
+
+/* The next shown item after `item` in the menu order (dir 1) or the previous one (dir -1), wrapping around. */
+static int Title_StepItem(const TitleState *st, int item, int dir)
+{
+    int pos = 0;
+    int n;
+
+    while (pos < TITLE_MENU_COUNT - 1 && title_order[pos] != item) {
+        pos++;
+    }
+    for (n = 0; n < TITLE_MENU_COUNT; n++) {
+        pos = (pos + dir + TITLE_MENU_COUNT) % TITLE_MENU_COUNT;
+        if (st->items[title_order[pos]] != NULL) {
+            return title_order[pos];
+        }
+    }
+    return item;
+}
+
 /* 0x00428DD0 */
 int Title_Update(ScreenLoop *screen, TitleState *st)
 {
@@ -207,19 +239,11 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     }
     if (!st->box_shown && !st->chosen) {
         if (screen->input & SCREEN_IN_UP) {
-            do {
-                if (--st->item < 0) {
-                    st->item = TITLE_ITEM_COUNT - 1;
-                }
-            } while (st->items[st->item] == NULL);
+            st->item = Title_StepItem(st, st->item, -1);
             Title_PlaySnd(ti->move_snd);
         }
         if (screen->input & SCREEN_IN_DOWN) {
-            do {
-                if (++st->item >= TITLE_ITEM_COUNT) {
-                    st->item = 0;
-                }
-            } while (st->items[st->item] == NULL);
+            st->item = Title_StepItem(st, st->item, 1);
             Title_PlaySnd(ti->move_snd);
         }
         if (screen->input & TITLE_IN_BUTTONS) {
@@ -284,9 +308,12 @@ int Title_Tick(ScreenLoop *screen, TitleState *st)
     float dist;
 
     if (st->item >= 0) {
-        for (i = 0; i <= st->item; i++) {
-            if (st->items[i] != NULL) {
+        for (i = 0; i < TITLE_MENU_COUNT; i++) {
+            if (st->items[title_order[i]] != NULL) {
                 rows++;
+            }
+            if (title_order[i] == st->item) {
+                break;
             }
         }
     }
@@ -412,7 +439,7 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     const TitleInfo *ti = &g->title_info;
     int ticks = screen->ticks;
     int row = 0;
-    int i, y_bar;
+    int i, k, y_bar;
 
     if (g->skip_draw) {
         return 1;
@@ -425,9 +452,11 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
         int y1 = (int)((ti->pos_y - ti->window_margins_y[0]) * g->motif_scale);
         Gfx_SetClipRect(0, y1, g_targetWidth, y2);
     }
-    for (i = 0; i < TITLE_ITEM_COUNT; i++) {
-        const char *name = st->items[i];
+    for (k = 0; k < TITLE_MENU_COUNT; k++) {
+        const char *name;
         float x0, away;
+        i = title_order[k];
+        name = st->items[i];
         int x, y;
         if (name == NULL) {
             continue;

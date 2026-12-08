@@ -71,6 +71,14 @@ static void load_title_info(Ini *ini, TitleInfo *ti)
             strcpy(ti->item_names[i], title_item_defaults[i]);
         }
     }
+    /* MUGEN-UNLEASHED: showcase (P13) */
+    if (Ini_GetValue(ini, "menu.itemname.showcase") != NULL) {
+        char name[0x20];
+        Ini_ReadString(ini, "menu.itemname.showcase", sizeof(name) - 1, name);
+        Showcase_SetTitleName(name);
+    } else {
+        Showcase_SetTitleName(NULL);
+    }
     Ini_Scanf(ini, "menu.window.margins.y", "%i,%i", &ti->window_margins_y[0], &ti->window_margins_y[1]);
     Ini_GetInt(ini, "menu.window.visibleitems", &ti->window_visible_items);
     Ini_GetInt(ini, "menu.boxcursor.visible", &ti->boxcursor_visible);

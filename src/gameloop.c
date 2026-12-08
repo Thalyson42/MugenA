@@ -82,7 +82,7 @@ int Game_LoopInit(ScreenLoop *screen)
     }
     g->training_value = 0;
     g->training_cursor = 0;
-    g->training_menu = g->team_variant == 3 && g->screen_kind == 4;
+    g->training_menu = g->team_variant == 3 && g->screen_kind == 4 && !Showcase_IsActive();   /* MUGEN-UNLEASHED: showcase */
     g_gfxPrePresent = Game_PrePresent;
     Log_Printf("Game loop init\n");
     return 1;
@@ -1073,6 +1073,8 @@ void Game_PrePresent(SpriteSet *set, int sprite)
         }
         g = g_game;
     }
+    Showcase_Draw();            /* MUGEN-UNLEASHED: showcase (only draws in a showcase fight) */
+    g = g_game;
     if (g->debug != 0 && (g->demo_mode == 0 || g->demo_debuginfo != 0)) {
         Debug_Draw(g->match_loaded != 0 ? g->debug_player : 0);
         Console_Draw();

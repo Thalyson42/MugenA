@@ -789,3 +789,9 @@ Pendente: confirmar D-001..D-006; criar branch android/main e commitar estes doc
 - O dono pediu para NÃO continuar investigando os traços agora. Retomar só quando houver entrada por toque (P10) e for possível navegar menus/lutas. O que já se sabe está nos blocos acima (traços de luta = sombreamento do sprite, não é defeito; traços pretos do menu = pixels do fundo, detector de runs 0000 em `mugen_spritediag.c`, relatório lista o sprite/índice/flags). Quando retomar: rodar 30 s no menu e mandar o log `spritediag`.
 - Desempenho: a MEDIÇÃO está concluída (baseline 20–34 fps no menu/intro/demo; UpdateRect ~11,7 ms/quadro). A OTIMIZAÇÃO (RGB565 direto para textura GLES + acelerar o desenho por software) é a fase P5 e ainda não foi feita; remedir com lutas reais quando houver controles.
 - Próximo passo escolhido pelo dono: áudio real (P4 / D-003).
+
+## 2026-12-07 · P13 #1 (Showcase S1)
+- Projeto do modo Showcase escrito em `07-showcase.md` (leitura de `round.c`, `playerinput.c`, `cmdinput.c`, `select.c`, `title.c`, `matchload.c` e do kfm720). Decisões do dono: item no menu do título; o alvo reage.
+- S1 implementada na branch `android/p13-showcase`: `src/showcase.c/.h` (modo, silêncio de entrada, painel), item no título, hooks em `select`, `round`, `gameflow`, `gameloop`, `motif`. D-068.
+- Verificado: `gcc -fsyntax-only` com as flags do Android nos arquivos alterados. **Não verificado:** build NDK/MSVC, execução no A065M.
+- Próximo: o dono testa S1 no aparelho (título → Showcase → luta); depois S2 (varredura do CNS + teclas sintetizadas).

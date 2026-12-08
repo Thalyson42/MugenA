@@ -1636,6 +1636,7 @@ void Charsel_SetupMode(CharselState *st, int mode, int side)
     g->arcade_side = 0;
     g->survival_side = 0;
     g->team_variant = 0;
+    Showcase_SetActive(0);              /* MUGEN-UNLEASHED: showcase */
     switch (mode) {
     case GAME_MODE_ARCADE:
         Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SINGLE, 1);
@@ -1722,6 +1723,16 @@ void Charsel_SetupMode(CharselState *st, int mode, int side)
         sc->steps[4].type = CHARSEL_STEP_DONE;
         sc->count = 5;
         g->team_variant = 3;
+        break;
+    case GAME_MODE_SHOWCASE:
+        /* MUGEN-UNLEASHED: showcase (P13): the select script of training mode, then the showcase on top of it. */
+        Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SINGLE, 1);
+        Charsel_SetStep(sc, 2, CHARSEL_STEP_CHARS, 1 - side, TEAM_SINGLE, 1);
+        sc->steps[3].type = CHARSEL_STEP_STAGE;
+        sc->steps[4].type = CHARSEL_STEP_DONE;
+        sc->count = 5;
+        g->team_variant = 3;
+        Showcase_SetActive(1);
         break;
     case GAME_MODE_WATCH:
         Charsel_SetMenuStep(sc, 1, side, MENU_ALL, 0);

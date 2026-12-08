@@ -37,7 +37,7 @@ Depois do port, haverá uma segunda etapa de **alterações/novos recursos** (fa
 | P10 | Entrada e controles de toque | **CONCLUÍDO** (confirmado no A065M em 2026-11-30: toque, layout, gamepad Bluetooth com hot-plug e toque juntos; D-040) | `android/p3b-sdl` | — | toque, gamepad, teclado, tela de controles |
 | P11 | App shell, dados do jogo, ciclo de vida | **CONCLUÍDA** (M11.1 a M11.4 verificados no A065M: tela Vídeo D-061, ciclo de vida D-062, cfg D-063, instalação limpa; escala fora do escopo; falta o PR) | `android/p11-shell` | conversa P9/P11 | |
 | P12 | QA, desempenho e release | **EM ANDAMENTO** (M12.1: release sem diagnósticos + APK de diagnóstico manual, D-064, verificado no A065M; M12.2 release assinado escrito (D-065), falta a chave do dono e rodar o workflow) | `android/p12-release` | — | **Marco M4** |
-| P13 | Alterações pós-port | reservada | — | — | escopo a definir pelo dono |
+| P13 | Alterações pós-port: Showcase | **EM ANDAMENTO** (S1 escrita, não testada no aparelho; S2 a S6 por fazer) | `android/p13-showcase` | conversa P13 #1 | projeto em `07-showcase.md`; D-068 |
 
 Estados: `não iniciada` · `EM ANDAMENTO` · `BLOQUEADA (motivo)` · `CONCLUÍDA` · `reservada`.
 
@@ -49,6 +49,7 @@ Estados: `não iniciada` · `EM ANDAMENTO` · `BLOQUEADA (motivo)` · `CONCLUÍD
 | `02-fases.md` | cada fase: objetivo, tarefas, **arquivos a levar para a conversa**, critério de pronto |
 | `03-decisoes.md` | registro de decisões (ADR) e perguntas em aberto |
 | `05-diagnosticos-a-remover.md` | **lista dos diagnósticos temporários** (watchdogs, spritediag, passos de CI…) a remover antes do release, com tag `REMOVER-NO-RELEASE` no código |
+| `07-showcase.md` | projeto do modo Showcase (P13) |
 | `06-melhorias-futuras.md` | **melhorias opcionais para depois do projeto finalizado** (foco de áudio em ligação, MIDI/MOD…) |
 | `04-modelos-de-conversa.md` | prompt de abertura, bloco de handoff de fechamento, checklist de troca de conta |
 | `LOG.md` | (criar na P1) diário curto: uma entrada por conversa |

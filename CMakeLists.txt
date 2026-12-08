@@ -98,6 +98,7 @@ set(MUGEN_SOURCES
   src/sctrl.c
   src/sdlmain.c
   src/select.c
+  src/showcase.c
   src/sff.c
   src/softblend.c
   src/softrender.c
