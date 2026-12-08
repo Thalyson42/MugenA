@@ -78,15 +78,11 @@ class ControlsActivity : Activity() {
             setOnSeekBarChangeListener(listener { InputPrefs.opacity = 0.3f + it / 100f * 2.2f; InputPrefs.save() })
         })
         col.addView(CheckBox(this).apply {
-            text = "Vibração ao tocar nos botões"; isChecked = InputPrefs.haptics
-            setOnCheckedChangeListener { _, v -> InputPrefs.haptics = v; InputPrefs.save() }
-        })
-        col.addView(CheckBox(this).apply {
             text = "Direcional flutuante (aparece onde o polegar toca)"; isChecked = InputPrefs.floatingPad
             setOnCheckedChangeListener { _, v -> InputPrefs.floatingPad = v; InputPrefs.save() }
         })
         col.addView(CheckBox(this).apply {
-            text = "Controles de toque comandam o jogador 2"; isChecked = InputPrefs.overlayPlayer == 1
+            text = "Toque comanda o jogador 2 (em vez do 1)"; isChecked = InputPrefs.overlayPlayer == 1
             setOnCheckedChangeListener { _, v -> InputPrefs.overlayPlayer = if (v) 1 else 0; InputPrefs.save() }
         })
         col.addView(Button(this).apply {

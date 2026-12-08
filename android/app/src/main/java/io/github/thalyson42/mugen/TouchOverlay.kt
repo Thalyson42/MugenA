@@ -436,6 +436,13 @@ class TouchOverlay(context: Context) : View(context) {
         dragGroup[id] = -1
     }
 
+    /** A gamepad is connected: the touch controls hide (the round button still brings them back); gone: they show again. */
+    fun setPadPresent(present: Boolean) {
+        if (editing) return
+        if (shown == !present) return
+        setShown(!present)
+    }
+
     private fun setShown(v: Boolean) {
         shown = v
         releaseAll()
@@ -573,7 +580,6 @@ class TouchOverlay(context: Context) : View(context) {
     /** Sends the difference between `want` and `held` (releases first, so left->right never has both down). */
     private fun apply() {
         var changed = false
-        var buzz = false
         for (k in 0 until InputPrefs.MAX_EXTRA) {
             if (exDown[k] != exWant[k]) {
                 exDown[k] = exWant[k]
@@ -594,10 +600,8 @@ class TouchOverlay(context: Context) : View(context) {
                 changed = true
                 heldCode[i] = keys[i]
                 KeyInjector.press(keys[i])
-                if (i >= Act.A) buzz = true
             }
         }
-        if (buzz && InputPrefs.haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         if (changed) invalidate()
     }
 

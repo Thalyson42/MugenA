@@ -26,7 +26,6 @@ object InputPrefs {
 
     var scale = 1.0f            // size of the controls, 0.6 .. 1.6
     var opacity = 1.0f          // 0.3 .. 2.5 (1.0 = the P10-min look)
-    var haptics = true
     var floatingPad = false     // the d-pad appears where the left thumb lands
     var overlayPlayer = 0       // which player the overlay controls (0 = P1, 1 = P2)
     /** Offsets of the layout groups from their default place, as a fraction of the screen width / height. */
@@ -100,7 +99,6 @@ object InputPrefs {
         sp = p
         scale = p.getFloat("scale", 1.0f).coerceIn(0.6f, 1.6f)
         opacity = p.getFloat("opacity", 1.0f).coerceIn(0.3f, 2.5f)
-        haptics = p.getBoolean("haptics", true)
         floatingPad = p.getBoolean("floating", false)
         overlayPlayer = p.getInt("player", 0).coerceIn(0, 1)
         for (g in 0 until GROUPS) {
@@ -122,7 +120,7 @@ object InputPrefs {
 
     fun save() {
         val e = (sp ?: return).edit()
-        e.putFloat("scale", scale).putFloat("opacity", opacity).putBoolean("haptics", haptics)
+        e.putFloat("scale", scale).putFloat("opacity", opacity)
             .putBoolean("floating", floatingPad).putInt("player", overlayPlayer)
         for (g in 0 until GROUPS) e.putFloat("offx$g", offX[g]).putFloat("offy$g", offY[g])
         for (i in Act.A until Act.COUNT) e.putInt("pad$i", padMap[i])

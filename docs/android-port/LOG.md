@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-08 · P13b · sem vibração; toque some com controle (D-076) (conversa P12 #1)
+Estado: **escrito, não verificado.** O dono confirmou os botões extras. Pedidos: sem vibração nos botões; os controles de toque se escondem com gamepad conectado e voltam sem ele; explicação do "comandam o jogador 2".
+**Como testar:** D-076. Arquivos: TouchOverlay.kt, MugenActivity.kt, ControlsActivity.kt, InputPrefs.kt.
+
 ### 2026-12-07 · P13b · correção do "Adicionar botão extra" (D-074) (conversa P12 #1)
 Estado: **escrito, não verificado.** Teste do dono: Video Config, sem Load/Save, menu de 13 itens, Joystick Config, Touch Config e menu em anel estão OK. Bug: Cancelar/Salvar vazio criava um botão "A". Agora só cria ao Salvar com ação marcada. Falta testar: Sobre/relatório e RAM.
 **Como testar:** Touch Config > Adicionar botão extra > Cancelar: nada novo; Salvar sem marcar: aviso; marcar A e B > Salvar: cria "A+B".

@@ -523,3 +523,10 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Não verificado:** compilação no CI; outros aparelhos (com mínimo 2 pede 3).
 
 **Correção (2026-12-07, achado do dono no aparelho):** "Adicionar botão extra" criava o botão (com A) antes da caixa de edição, então Cancelar ou Salvar vazio deixavam um botão "A". Agora a caixa abre com nada marcado e o botão só é criado ao Salvar com pelo menos uma ação (sem ação: aviso "Marque pelo menos uma ação" e a caixa continua aberta); Cancelar não cria nada. Editar um botão existente não mudou. (D-074)
+
+## D-076 · P13b: sem vibração nos botões; toque some com gamepad conectado (P13b) — DECIDIDA (2026-12-08)
+**Contexto:** pedidos do dono depois de testar: tirar a vibração ao tocar nos botões; esconder os controles de toque quando um controle é conectado e mostrá-los quando é desconectado; e saber o que "comandam o jogador 2" faz.
+**Decisão:** (1) a vibração dos botões saiu (o `InputPrefs.haptics`, a caixa em Controles e o `performHapticFeedback` ao apertar); resta só a vibração curta ao entrar no modo de edição do layout; (2) `TouchOverlay.setPadPresent(bool)`: com um gamepad (não virtual, `Native.padCount() > 0`) o overlay se esconde, sem soltar nada preso; sem gamepad, aparece; é chamado ao abrir o jogo e nos eventos de dispositivo adicionado/removido; o botão redondo continua mostrando/escondendo à mão (vale até o próximo evento de conexão); em modo de edição nada muda; (3) o rótulo ficou "Toque comanda o jogador 2 (em vez do 1)": o que ele faz é escolher **qual jogador recebe as teclas do toque** (as do `[P1 Keys]` ou do `[P2 Keys]` do mugen.cfg); o botão "P1/P2" do overlay faz o mesmo; não afeta o gamepad, que usa o slot do próprio controle.
+**Como testar:** abrir o jogo com o controle ligado: sem botões na tela, só o redondo; desconectar: os botões voltam; conectar de novo: somem; Controles não tem mais "Vibração".
+**Não verificado:** compilação no CI e uso no aparelho (se o evento de remoção já tira o controle da lista).
+

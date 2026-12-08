@@ -26,11 +26,13 @@ class MugenActivity : SDLActivity() {
     private val deviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) {
             Log.i("mugen-input", "input device added: " + GamepadInput.describe())
+            overlay?.post { overlay?.setPadPresent(Native.padCount() > 0) }
         }
 
         override fun onInputDeviceRemoved(deviceId: Int) {
             GamepadInput.onDeviceRemoved(deviceId)      // frees the slot and releases its keys
             Log.i("mugen-input", "input device removed id=$deviceId")
+            overlay?.post { overlay?.setPadPresent(Native.padCount() > 0) }
         }
 
         override fun onInputDeviceChanged(deviceId: Int) {}
@@ -129,6 +131,7 @@ class MugenActivity : SDLActivity() {
         val o = TouchOverlay(this)
         root.addView(o, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay = o
+        o.setPadPresent(Native.padCount() > 0)      // a pad already connected when the game opens: no touch controls
     }
 
     override fun onPause() {
