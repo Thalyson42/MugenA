@@ -1523,57 +1523,62 @@ void Trigger_Eval(Player *p, const Trigger *t)
     g = g_game;
     if (g->game_type_m == 0) {
         e1 = e2 = NULL;
-        if (target->team_side == 1) {
-            e1 = g->players[2];
-            e2 = g->players[4];
-        } else if (target->team_side == 2) {
-            e1 = g->players[1];
-            e2 = g->players[3];
-        }
-        p2 = target->enemy;
-        if (e1 != NULL && e2 != NULL) {
-            if (p2 == e1) {
-                p4 = e2;
-            } else if (p2 == e2) {
-                p4 = e1;
-            } else {
-                d = fabs(Player_DistX(target, e1));
-                p4 = fabs(Player_DistX(target, e2)) > d ? e2 : e1;
-            }
-        } else if (p2 != NULL) {
-            p4 = e1;
-            if (p2->helper == 1) {
-                if (p2->root == e1) {
-                    p4 = e2;
+        if (Players_ExtendedLayout()) {
+            /*
+             * MUGEN-UNLEASHED (P16, D-081): matches with P5..P8. P4 is the nearest enemy that is neither P2 nor
+             * the root of a helper P2 (for two enemies this is the original "other enemy").
+             */
+            int n;
+
+            p2 = target->enemy;
+            for (n = 0; target->team_side != 0 && n < MUGEN_TEAM_MAX_SLOTS; n++) {
+                Player *e = Player_GetNearEnemy(target, n);
+                if (e == NULL) {
+                    break;
                 }
-            } else if (p2 == e1) {
-                p4 = e2;
-            }
-        }
-        if (target->helper == 1) {
-            if (root != NULL) {
-                idx = root->index + 2;
-                if (idx > 4) {
-                    idx -= 4;
+                if (e == p2 || (p2 != NULL && p2->helper == 1 && p2->root == e)) {
+                    continue;
                 }
-                p3 = g->players[idx];
-            } else if (target->team_side == 1) {
-                p3 = g->players[1];
-                if (p3 == NULL) {
-                    p3 = g->players[3];
-                }
-            } else if (target->team_side == 2) {
-                p3 = g->players[2];
-                if (p3 == NULL) {
-                    p3 = g->players[4];
-                }
+                p4 = e;
+                break;
             }
         } else {
-            idx = target->index + 2;
-            if (idx > 4) {
-                idx -= 4;
+            if (target->team_side == 1) {
+                e1 = g->players[2];
+                e2 = g->players[4];
+            } else if (target->team_side == 2) {
+                e1 = g->players[1];
+                e2 = g->players[3];
             }
-            p3 = g->players[idx];
+            p2 = target->enemy;
+            if (e1 != NULL && e2 != NULL) {
+                if (p2 == e1) {
+                    p4 = e2;
+                } else if (p2 == e2) {
+                    p4 = e1;
+                } else {
+                    d = fabs(Player_DistX(target, e1));
+                    p4 = fabs(Player_DistX(target, e2)) > d ? e2 : e1;
+                }
+            } else if (p2 != NULL) {
+                p4 = e1;
+                if (p2->helper == 1) {
+                    if (p2->root == e1) {
+                        p4 = e2;
+                    }
+                } else if (p2 == e1) {
+                    p4 = e2;
+                }
+            }
+        }
+        /* the partner: the next player of the team (P1 -> P3 -> P5 -> P7 -> P1), the same as before for 2 per team */
+        if (target->helper == 1 && root == NULL) {
+            int k, base = target->team_side == 2 ? 2 : 1;
+            for (k = 0; k < MUGEN_TEAM_MAX_SLOTS && target->team_side != 0 && p3 == NULL; k++) {
+                p3 = g->players[base + 2 * k];
+            }
+        } else {
+            p3 = Player_GetNextTeammate(target);
         }
         if (target->team_side == 1) {
             leader = g->players[1];

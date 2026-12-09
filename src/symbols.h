@@ -896,6 +896,10 @@ extern ExprValue g_exprStackValue[128]; /* 0x00505500 */
 /* 0x00434090 */ Player *MUGEN_CDECL Player_GetEnemy(Player *p, int n);
 /* 0x00434100 */ int MUGEN_CDECL Player_CountEnemies(Player *p);
 /* 0x00434160 */ Player *MUGEN_CDECL Player_GetNearEnemy(Player *p, int n);
+/* MUGEN-UNLEASHED (P16, D-081): relations of the expanded simul (up to 4 main players per team) */
+Player *MUGEN_CDECL Player_GetNextTeammate(const Player *p);
+int MUGEN_CDECL Player_HasSimulPartner(const Player *p);
+int MUGEN_CDECL Players_ExtendedLayout(void);
 /* 0x00434250 */ Player *MUGEN_CDECL Player_GetActive(int index);
 /* 0x00434280 */ Player *MUGEN_CDECL Player_FindById(int id);
 /* 0x004342a0 */ int MUGEN_CDECL Player_FindIndexById(int id);
