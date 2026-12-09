@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-09 · P15 · FreeType e repositório no About do motor (D-079) (conversa P12 #1)
+Estado: **escrito, não verificado.** O About ganhou a linha do FreeType e `github.com/Thalyson42/MugenA`. Arquivo: src/title.c. Branch `android/p15-pasta-jogo`.
+**Como testar:** Options > About: as 19 linhas cabem na tela e na largura da caixa.
+
 ### 2026-12-09 · P15 · tela inicial do app só na primeira abertura (D-080) (conversa P12 #1)
 Estado: **escrito, não verificado.** `LauncherActivity` fecha ao iniciar o jogo (Esc no título fecha o app) e perde os botões Controles, Vídeo e Sobre. Aviso de licença (FreeType) na D-080. Branch `android/p15-pasta-jogo`.
 **Como testar:** D-080.

@@ -913,9 +913,9 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     case OPTIONS_MENU_ABOUT:
         st->item_count = 1;
         st->row_h = st->line_gap + st->line_h;
-        st->box_h = st->line_h + st->row_h * 12;
+        st->box_h = st->line_h + st->row_h * 19;
         st->columns = 1;
-        st->box_w = st->char_w * 40;
+        st->box_w = st->char_w * 42;
         st->value_x = st->box_w;
         break;
     case OPTIONS_MENU_VIDEO:
@@ -1438,7 +1438,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
 
 #if defined(MUGEN_PLATFORM_ANDROID)
     if (menu == OPTIONS_MENU_ABOUT) {
-        /* MUGEN-UNLEASHED (D-079): the text of the app's About screen (without the FreeType line), already broken into lines */
+        /* MUGEN-UNLEASHED (D-079): the text of the app's About screen, already broken into lines */
         static const char *const lines[] = {
             "Android port of mugen-unleashed, a C",
             "reconstruction of the M.U.G.E.N 1.1",
@@ -1448,7 +1448,14 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
             "your own copy of M.U.G.E.N.",
             "M.U.G.E.N is a trademark of Elecbyte;",
             "this project is not affiliated with or",
-            "endorsed by it."
+            "endorsed by it.",
+            "",
+            "Portions of this software are copyright",
+            "(c) 2026 The FreeType Project",
+            "(www.freetype.org). All rights reserved.",
+            "",
+            "Source code:",
+            "github.com/Thalyson42/MugenA"
         };
         char head[0x60];
         int k;
@@ -1458,7 +1465,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
         for (k = 0; k < (int)(sizeof(lines) / sizeof(lines[0])); k++) {
             Font_DrawText(lines[k], font, box_x + box_w / 2, box_y + line_h / 2 + row_h * (k + 2), FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
         }
-        Font_DrawText("(Esc)", font, box_x + box_w / 2, box_y + line_h / 2 + row_h * 11, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+        Font_DrawText("(Esc)", font, box_x + box_w / 2, box_y + line_h / 2 + row_h * 18, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
         return 1;
     }
 #endif
