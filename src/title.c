@@ -540,11 +540,13 @@ static int *Options_Value(GameVars *g, int n)
     /* MUGEN-UNLEASHED (D-070, D-073): the Android menu has "Touch Config" (no GameVars slot) after "Input Config"; the items after
      * it are one place down; "Video Config" uses the slot of the old "Load/Save" item, which nothing changes. */
     static int s_touch_none;
-    if (n == OPTIONS_TOUCH_CONFIG || n == OPTIONS_GAME_FOLDER) {     /* D-078: "Choose Game Folder" has no slot either */
+    if (n == OPTIONS_TOUCH_CONFIG || n == OPTIONS_GAME_FOLDER || n == OPTIONS_ABOUT) {     /* D-078, D-079: no slot either */
         s_touch_none = 0;
         return &s_touch_none;
     }
-    if (n > OPTIONS_GAME_FOLDER) {
+    if (n > OPTIONS_ABOUT) {
+        n -= 3;
+    } else if (n > OPTIONS_GAME_FOLDER) {
         n -= 2;
     } else if (n > OPTIONS_TOUCH_CONFIG) {
         n--;
@@ -556,6 +558,7 @@ static int *Options_Value(GameVars *g, int n)
 #if defined(MUGEN_PLATFORM_ANDROID)
 extern int Mugen_AndroidPadCount(void);          /* mugen_android_stub.c: gamepads Android reports */
 extern void Mugen_AndroidOpenControls(int mode); /* the app's Controls screen over the game: 1 = touch only, 2 = gamepad only */
+extern const char *Mugen_AndroidVersionName(void); /* D-079: the app's version name, for the About screen */
 extern void Mugen_AndroidChooseGameFolder(void); /* D-078: the system folder picker; when a folder is chosen the app restarts */
 /* MUGEN-UNLEASHED (D-072): gamepads connected, refreshed while the Options screen is open. On Android the pads are turned into keys
  * by the app (D-040) and the engine's own joystick support is never used, so use_joystick[] stays 0; the Input Config menu looks
@@ -629,6 +632,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->main_items[OPTIONS_TOUCH_CONFIG] = "Touch Config";
     st->main_items[OPTIONS_VIDEO_CONFIG] = "Video Config";
     st->main_items[OPTIONS_GAME_FOLDER] = "Choose Game Folder";
+    st->main_items[OPTIONS_ABOUT] = "About";
 #endif
 #if !defined(MUGEN_PLATFORM_ANDROID)
     st->main_items[OPTIONS_LOAD_SAVE] = "Load/Save";
@@ -655,6 +659,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->video_items[1] = "Resolution";
     st->video_items[2] = "Return to Options";
     st->menus[OPTIONS_MENU_VIDEO] = st->video_items;
+    st->menus[OPTIONS_MENU_ABOUT] = st->main_items;     /* never listed: the About screen draws its own text */
     Options_VideoRead();
 #endif
     screen->bg = g->option_bg;
@@ -888,7 +893,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->row_h = st->line_gap + st->line_h;
         st->item_count = OPTIONS_MAIN_COUNT;
 #if defined(MUGEN_PLATFORM_ANDROID)
-        st->box_h = st->line_h + st->row_h * 16;    /* 14 items and 2 gaps ("Touch Config" and "Choose Game Folder" are new, "Video Config" replaces "Load/Save") */
+        st->box_h = st->line_h + st->row_h * 17;    /* 15 items and 2 gaps ("Touch Config", "Choose Game Folder" and "About" are new, "Video Config" replaces "Load/Save") */
 #else
         st->box_h = st->line_h + st->row_h * 14;
 #endif
@@ -905,6 +910,14 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->value_x = st->box_w;
         break;
 #if defined(MUGEN_PLATFORM_ANDROID)
+    case OPTIONS_MENU_ABOUT:
+        st->item_count = 1;
+        st->row_h = st->line_gap + st->line_h;
+        st->box_h = st->line_h + st->row_h * 19;
+        st->columns = 1;
+        st->box_w = st->char_w * 42;
+        st->value_x = st->box_w;
+        break;
     case OPTIONS_MENU_VIDEO:
         st->item_count = 3;
         st->row_h = st->line_gap + st->line_h;
@@ -1016,6 +1029,11 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             Mugen_AndroidOpenControls(1);
             st->accept = 0;
             break;
+        case OPTIONS_ABOUT:
+            /* MUGEN-UNLEASHED (D-079) */
+            Title_PlaySnd(oi->done_snd);
+            Options_EnterMenu(st, OPTIONS_MENU_ABOUT);
+            break;
         case OPTIONS_GAME_FOLDER:
             /* MUGEN-UNLEASHED (D-078): asks first, because choosing a folder restarts the app */
             Title_PlaySnd(oi->done_snd);
@@ -1118,6 +1136,17 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     }
 
 #if defined(MUGEN_PLATFORM_ANDROID)
+    case OPTIONS_MENU_ABOUT:
+        /* MUGEN-UNLEASHED (D-079): any button or Esc goes back */
+        if (key == SDLK_ESCAPE || g_quitRequested) {
+            st->accept = 1;
+        }
+        if (st->accept) {
+            Title_PlaySnd(oi->cancel_snd);
+            Options_ReturnToMain(st);
+        }
+        break;
+
     case OPTIONS_MENU_VIDEO: {
         /* MUGEN-UNLEASHED (D-070): left/right change the renderer or the resolution; they are saved with the other options when
          * the Options screen is left (D-071) and apply at the next start of the app. */
@@ -1396,6 +1425,8 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     } else if (menu == OPTIONS_MENU_VIDEO) {
         title = "VIDEO CONFIG";
+    } else if (menu == OPTIONS_MENU_ABOUT) {
+        title = "ABOUT";
 #endif
     }
     oi->title.text_ptr = (intptr_t)title;
@@ -1404,6 +1435,40 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
     } else {
         Font_DrawText(title, font, g_targetWidth / 2, box_y - 30, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
     }
+
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (menu == OPTIONS_MENU_ABOUT) {
+        /* MUGEN-UNLEASHED (D-079): the text of the app's About screen, already broken into lines */
+        static const char *const lines[] = {
+            "Android port of mugen-unleashed, a C",
+            "reconstruction of the M.U.G.E.N 1.1",
+            "Beta 1 engine (arm64-v8a).",
+            "",
+            "The app includes no game data: you use",
+            "your own copy of M.U.G.E.N.",
+            "M.U.G.E.N is a trademark of Elecbyte;",
+            "this project is not affiliated with or",
+            "endorsed by it.",
+            "",
+            "Portions of this software are copyright",
+            "(c) 2026 The FreeType Project",
+            "(www.freetype.org). All rights reserved.",
+            "",
+            "Source code:",
+            "github.com/Thalyson42/MugenA"
+        };
+        char head[0x60];
+        int k;
+
+        snprintf(head, sizeof(head), "MugenA %s", Mugen_AndroidVersionName());
+        Font_DrawText(head, font, box_x + box_w / 2, box_y + line_h / 2, FONT_ALIGN_CENTER, 0, 0xB0, 0xE0, 0x100);
+        for (k = 0; k < (int)(sizeof(lines) / sizeof(lines[0])); k++) {
+            Font_DrawText(lines[k], font, box_x + box_w / 2, box_y + line_h / 2 + row_h * (k + 2), FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+        }
+        Font_DrawText("(Esc)", font, box_x + box_w / 2, box_y + line_h / 2 + row_h * 18, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+        return 1;
+    }
+#endif
 
     /* items: one column, or one per player in the input menu */
     for (col = 0;;) {

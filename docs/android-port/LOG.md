@@ -2,6 +2,18 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-09 · P15 · FreeType e repositório no About do motor (D-079) (conversa P12 #1)
+Estado: **escrito, não verificado.** O About ganhou a linha do FreeType e `github.com/Thalyson42/MugenA`. Arquivo: src/title.c. Branch `android/p15-pasta-jogo`.
+**Como testar:** Options > About: as 19 linhas cabem na tela e na largura da caixa.
+
+### 2026-12-09 · P15 · tela inicial do app só na primeira abertura (D-080) (conversa P12 #1)
+Estado: **escrito, não verificado.** `LauncherActivity` fecha ao iniciar o jogo (Esc no título fecha o app) e perde os botões Controles, Vídeo e Sobre. Aviso de licença (FreeType) na D-080. Branch `android/p15-pasta-jogo`.
+**Como testar:** D-080.
+
+### 2026-12-09 · P15 · "About" no Options do motor (D-079) (conversa P12 #1)
+Estado: **escrito, não verificado.** Item "About" (em inglês, sem a linha do FreeType) antes de "Return to Main Menu"; a versão vem do app por JNI. Arquivos: src/title.c, src/title.h, mugen_android_stub.c, Native.kt. Branch `android/p15-pasta-jogo`.
+**Como testar:** D-079.
+
 ### 2026-12-08 · P15 · "Choose Game Folder" no Options do motor (D-078) (conversa P12 #1)
 Estado: **escrito, não verificado.** Novo item no menu Options; pergunta "The app needs to restart. Continue?"; Yes abre o seletor, pasta boa reinicia o app no jogo. Arquivos: src/title.c, src/title.h, mugen_android_stub.c, Native.kt, FolderPickActivity.kt, RestartActivity.kt, AndroidManifest.xml. Branch `android/p15-pasta-jogo`.
 **Como testar:** D-078.
