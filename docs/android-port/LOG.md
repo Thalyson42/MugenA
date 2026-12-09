@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-08 · P14 · menu em anel e vídeos MP4 removidos do app (D-077) (conversa P12 #1)
+Estado: **escrito, não verificado.** A pedido do dono, o anel e os MP4 (commit 3082ac8 e as guardas de `title.c` do d809349) saíram; o título é sempre o menu do motif. Ícone e o resto do P13 ficam. Branch `android/p14-sem-anel`.
+**Como testar:** CI verde; no aparelho o título mostra o menu e o fundo do motif.
+
 ### 2026-12-08 · P13b · sem vibração; toque some com controle (D-076) (conversa P12 #1)
 Estado: **escrito, não verificado.** O dono confirmou os botões extras. Pedidos: sem vibração nos botões; os controles de toque se escondem com gamepad conectado e voltam sem ele; explicação do "comandam o jogador 2".
 Complemento: vibração removida por completo e direcional flutuante removido (pedido do dono).

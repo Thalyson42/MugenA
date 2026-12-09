@@ -61,9 +61,7 @@ class MugenActivity : SDLActivity() {
             }
         }
         InputPrefs.load(this)
-        val gameFolder = GameFolder.current(this)
-        KeyMap.refresh(gameFolder, true)
-        MenuVideo.setGameFolder(gameFolder)
+        KeyMap.refresh(GameFolder.current(this), true)
         super.onCreate(savedInstanceState)
         // P11 (D-043): the screen stays on while playing; the picture may extend into the notch/cutout area (landscape)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -135,7 +133,6 @@ class MugenActivity : SDLActivity() {
     }
 
     override fun onPause() {
-        MenuVideo.setForeground(false)
         Log.i("mugen-life", "onPause")
         overlay?.releaseAll()       // nothing stays pressed in the background
         GamepadInput.releaseAll()
@@ -154,7 +151,6 @@ class MugenActivity : SDLActivity() {
 
     override fun onResume() {
         super.onResume()
-        MenuVideo.setForeground(true)
         Log.i("mugen-life", "onResume rss=${rssMiB()}")
         Native.activity = this      // the engine's error dialog (Native.showError) has to appear over this activity
         InputPrefs.load(this)       // the controls screen may have changed them
