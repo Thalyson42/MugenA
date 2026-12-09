@@ -607,6 +607,14 @@ void Lifebars_Tick(void)
     if (p4 != NULL) {
         Lifebar_TickLife(p4);
     }
+    {
+        int i;      /* MUGEN-UNLEASHED (P16): the life bars of P5..P8 */
+        for (i = 5; i <= MUGEN_MAIN_PLAYERS; i++) {
+            if (g->players[i] != NULL) {
+                Lifebar_TickLife(g->players[i]);
+            }
+        }
+    }
     if (p1 != NULL) {
         Lifebar_TickPower(p1);
     }
