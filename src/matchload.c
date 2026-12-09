@@ -1636,54 +1636,6 @@ void Round_Reset(void)
 }
 
 /*
- * MUGEN-UNLEASHED (P16, D-084): the start x (stage units) of every main player. P1..P4 take the stage values
- * ([PlayerInfo] p1startx..p4startx), as before. P5..P8 (only in 3 or 4 per team matches) stand next to their nearest
- * teammate, one step further from the centre, the step being the stage's own P3 - P1 / P4 - P2 distance (25 by
- * default). A spot outside the stage bounds, or too close to a teammate, is replaced by the next free spot towards
- * the centre; nothing is random.
- */
-static void Round_StartPositions(const Stage *st, double x[MUGEN_MAIN_PLAYERS + 1], double y[MUGEN_MAIN_PLAYERS + 1])
-{
-    int n, j;
-
-    for (n = 1; n <= 4; n++) {
-        x[n] = st->startx[n - 1];
-        y[n] = st->starty[n - 1];
-    }
-    for (n = 5; n <= MUGEN_MAIN_PLAYERS; n++) {
-        int side = (n - 1) & 1;                         /* 0: P1 P3 P5 P7, 1: P2 P4 P6 P8 */
-        double step = (double)(st->startx[side + 2] - st->startx[side]);
-        double cand;
-        int tries, bounded = st->leftbound < st->rightbound;     /* a stage without bounds is not clamped */
-
-        if (step == 0.0) {
-            step = side == 0 ? -25.0 : 25.0;            /* the stage default: away from the centre */
-        }
-        cand = x[n - 2] + step;
-        for (tries = 0;; tries++) {
-            int ok = !bounded || (cand >= st->leftbound && cand <= st->rightbound);
-            for (j = side + 1; j < n && ok; j += 2) {
-                if (fabs(cand - x[j]) < fabs(step) * 0.5) {
-                    ok = 0;
-                }
-            }
-            if (ok || tries >= 6) {
-                break;
-            }
-            /* towards the centre from the leader: P1 - step, P1 - 2 * step, ... */
-            cand = x[side + 1] - step * (tries + 1);
-        }
-        if (bounded && cand < st->leftbound) {
-            cand = st->leftbound;
-        } else if (bounded && cand > st->rightbound) {
-            cand = st->rightbound;
-        }
-        x[n] = cand;
-        y[n] = st->starty[side + 2];
-    }
-}
-
-/*
  * 0x004252D0: the main players stand still at the stage start positions, turned
  * to the stage facing (with the input flipped to match: by the side of the
  * enemy with [Input] InputDirMode 1, else by the facing). MUGEN-UNLEASHED (P16): P1..P8; P5..P8 face like
@@ -1712,7 +1664,8 @@ void Round_PlacePlayers(void)
         p->vel = v;
     }
     k = g_gameCoord[0];
-    Round_StartPositions(&g->stage, sx, sy);
+    Simul_StartPositions(g->stage.startx, g->stage.starty, g->stage.leftbound, g->stage.rightbound, sx, sy);
+    /* P5..P8 stand next to their nearest teammate (D-085); P1..P4 and 1v1 / 2v2 are the stage values, as before */
     for (i = 0; i < MUGEN_MAIN_PLAYERS; i++) {
         Player *p = g->players[i + 1];
         int facing;

@@ -172,7 +172,7 @@ MUGEN_ASSERT_SIZE(FightWinIcon, 0xEEC);
 #define FIGHT_LEVEL_SNDS 10
 
 /*
- * MUGEN-UNLEASHED (P16, D-085): the HUD of P5..P8 ([Simul Lifebar] / [Simul Face] / [Simul Name] p5..p8). Kept outside
+ * MUGEN-UNLEASHED (P16, D-086): the HUD of P5..P8 ([Simul Lifebar] / [Simul Face] / [Simul Name] p5..p8). Kept outside
  * FightDef so its layout is untouched. Screenpacks without p5..p8 keys get the P3 layout continued by the P3 - P1 step
  * (Fight_LoadSimulExt), so existing screenpacks keep working.
  */

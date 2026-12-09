@@ -1,7 +1,7 @@
 # P16 — Modo Simul expandido (até 4 por equipe, 8 lutadores)
 
 Branch: `android/p16-simul-expandido` (a partir de `android/main` @ 41511eb). **Não mesclar na `android/main` sem autorização do dono.**
-Decisões: D-080 a D-084 em `03-decisoes.md`. Este arquivo é a auditoria e o registro de etapas/testes.
+Decisões: D-081 a D-086 em `03-decisoes.md`. Este arquivo é a auditoria e o registro de etapas/testes.
 
 ## 0. O que a referência (Cyber's Workshop) realmente documenta
 
@@ -17,7 +17,7 @@ As duas páginas (`engine-patches-for-mugen-1xx`, `mugen-engine-patch-difference
 
 **Não documentado pelas páginas** (portanto decisão de projeto do MugenA, não "reprodução do patch"): chaves P5–P8 em
 `fight.def`/`system.def`, câmera para 8 lutadores, semântica de `Partner`/`EnemyNear` com mais de 2 jogadores por lado,
-limite de helpers, regras de KO/vitória para equipes de tamanhos diferentes. Tudo isso está marcado nos commits e em D-080..D-084.
+limite de helpers, regras de KO/vitória para equipes de tamanhos diferentes. Tudo isso está marcado nos commits e em D-081..D-086.
 Nenhum executável do patch foi analisado; o patch binário não é usado.
 
 ## 1. Auditoria (estado de `android/main`)

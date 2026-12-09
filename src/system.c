@@ -701,7 +701,7 @@ static void Fight_LoadName(Ini *ini, FightName *name, int i, char *key)
 }
 
 /*
- * MUGEN-UNLEASHED (P16, D-085): p5..p8 of the [Simul Lifebar], [Simul Face] and [Simul Name] groups. Each is read when
+ * MUGEN-UNLEASHED (P16, D-086): p5..p8 of the [Simul Lifebar], [Simul Face] and [Simul Name] groups. Each is read when
  * the screenpack has its "p<n>.pos"; otherwise it is the entry of the previous teammate of the side (P3 for P5, P5
  * for P7...) moved by the P3 - P1 (P4 - P2) step, so a screenpack made for four players still draws eight.
  * `what`: 0 lifebar, 1 face, 2 name; the ini group is already selected.

@@ -162,7 +162,7 @@ int Player_CountEnemies(Player *p)
 }
 
 /*
- * MUGEN-UNLEASHED (P16, D-081): 1 when a main player P5..P8 exists, i.e. the match is not a 1v1 / 2v2 one. The relations
+ * MUGEN-UNLEASHED (P16, D-082): 1 when a main player P5..P8 exists, i.e. the match is not a 1v1 / 2v2 one. The relations
  * of such matches (EnemyNear, P3Name / P4Name) are the generalised ones; 1v1 and 2v2 keep the original code paths.
  */
 int Players_ExtendedLayout(void)
@@ -208,13 +208,14 @@ Player *Player_GetNextTeammate(const Player *p)
     if (m->index < 1 || m->index > MUGEN_MAIN_PLAYERS) {
         return NULL;
     }
-    for (k = 1; k < MUGEN_TEAM_MAX_SLOTS; k++) {
-        int idx = (m->index - 1 + 2 * k) % MUGEN_MAIN_PLAYERS + 1;
-        if (g->players[idx] != NULL && g->players[idx] != m) {
-            return g->players[idx];
+    {
+        int present[MUGEN_MAIN_PLAYERS + 1], idx;
+        for (k = 0; k <= MUGEN_MAIN_PLAYERS; k++) {
+            present[k] = k >= 1 && g->players[k] != NULL;
         }
+        idx = Simul_NextTeammate(m->index, present);
+        return idx != 0 ? g->players[idx] : NULL;
     }
-    return NULL;
 }
 
 /* MUGEN-UNLEASHED (P16): p is one of the main players of a simul team that has another main player. */
@@ -259,22 +260,8 @@ Player *Player_GetNearEnemy(Player *p, int n)
             count++;
         }
     }
-    for (i = 0; i < count; i++) {
-        int nearer = 0;      /* candidates nearer than cand[i] */
-        for (j = 0; j < count; j++) {
-            if (j == i) {
-                continue;
-            }
-            /* j > i (higher index): nearer unless strictly farther; j < i: nearer only if strictly nearer */
-            if (j > i ? !(dist[j] > dist[i]) : (dist[j] < dist[i])) {
-                nearer++;
-            }
-        }
-        if (nearer == n) {
-            return cand[i];
-        }
-    }
-    return NULL;
+    i = Simul_NearestIndex(dist, count, n);
+    return i >= 0 ? cand[i] : NULL;
 }
 
 /* 0x00434250: players[index] if it is in the active range and active, else NULL. */

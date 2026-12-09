@@ -144,17 +144,15 @@ int Round_RunState(void)
             }
             /*
              * the computer partner of a human simul player does not count, unless Team.LoseOnKO.
-             * MUGEN-UNLEASHED (P16, D-083): with 3 or 4 characters, every computer character that comes after a
+             * MUGEN-UNLEASHED (P16, D-084): with 3 or 4 characters, every computer character that comes after a
              * human one is a partner (before: only the one right after the human, the same for two).
              */
-            if (m->mode == TEAM_SIMUL && k >= 1 && g->team_lose_on_ko == 0 && m->slots[k].ai != 0) {
-                int j, human_before = 0;
-                for (j = 0; j < k; j++) {
-                    if (m->slots[j].ai == 0) {
-                        human_before = 1;
-                    }
+            if (m->mode == TEAM_SIMUL && k >= 1) {
+                int ai[MUGEN_TEAM_MAX_SLOTS], j;
+                for (j = 0; j < MUGEN_TEAM_MAX_SLOTS; j++) {
+                    ai[j] = m->slots[j].ai;
                 }
-                if (human_before) {
+                if (!Simul_AiPartnerCounts(ai, k, g->team_lose_on_ko)) {
                     continue;
                 }
             }

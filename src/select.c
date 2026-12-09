@@ -2521,7 +2521,7 @@ void Charsel_StartChars(int side, CharselState *st, const CharselStep *step)
     if (step->mode == TEAM_SIMUL && step->count >= 2) {
         /*
          * simul_mode 0: the human plays the first character, the others are computer controlled; 2: all computer;
-         * 1 (co-op): the second human plays the second character. MUGEN-UNLEASHED (P16, D-083): with 3 or 4
+         * 1 (co-op): the second human plays the second character. MUGEN-UNLEASHED (P16, D-084): with 3 or 4
          * characters the ones past the second are always computer controlled, each by its own AI.
          */
         int n;
@@ -2592,7 +2592,7 @@ void TeamMenu_Init(int side, CharselState *st, const CharselStep *step)
         it->min = 2;
         it->mode = TEAM_SIMUL;
         it->name = "Simul";
-        it->max = MUGEN_TEAM_MAX_SLOTS;     /* MUGEN-UNLEASHED (P16, D-082): 2..4 characters, chosen like Turns (was 2..2) */
+        it->max = MUGEN_TEAM_MAX_SLOTS;     /* MUGEN-UNLEASHED (P16, D-083): 2..4 characters, chosen like Turns (was 2..2) */
     }
     if (flags & 4) {
         TeamMenuItem *it = &menu->items[n++];

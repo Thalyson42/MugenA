@@ -24,15 +24,7 @@ enum {
     KEY_COUNT = 13
 };
 
-/*
- * MUGEN-UNLEASHED (P16, D-080): the main players. Team side 0 plays P1, P3, P5, P7 and side 1 plays P2, P4, P6, P8
- * (TeamSlot.player = side + 1 + 2 * slot). The helpers follow the last main player.
- */
-#define MUGEN_TEAM_MAX_SLOTS    4                                   /* characters of one team member (simul) */
-#define MUGEN_MAIN_PLAYERS      (2 * MUGEN_TEAM_MAX_SLOTS)          /* P1..P8: players[1..8] */
-#define MUGEN_FIRST_HELPER      (MUGEN_MAIN_PLAYERS + 1)            /* players[9..]: helpers (was 5) */
-#define MUGEN_PLAYERS_ARRAY     65                                  /* GameVars.players[]: highest index 64 */
-#define MUGEN_HELPER_MAX_LIMIT  (MUGEN_PLAYERS_ARRAY - MUGEN_FIRST_HELPER)   /* 56: the HelperMax limit, unchanged */
+#include "simul_layout.h"   /* MUGEN-UNLEASHED (P16): MUGEN_MAIN_PLAYERS, MUGEN_FIRST_HELPER, ... */
 
 /* Key value meaning "unassigned" in keyboard (KEY_NONE) and joystick (JOY_NONE) maps. */
 #define KEY_NONE 0x200

@@ -1525,7 +1525,7 @@ void Trigger_Eval(Player *p, const Trigger *t)
         e1 = e2 = NULL;
         if (Players_ExtendedLayout()) {
             /*
-             * MUGEN-UNLEASHED (P16, D-081): matches with P5..P8. P4 is the nearest enemy that is neither P2 nor
+             * MUGEN-UNLEASHED (P16, D-082): matches with P5..P8. P4 is the nearest enemy that is neither P2 nor
              * the root of a helper P2 (for two enemies this is the original "other enemy").
              */
             int n;

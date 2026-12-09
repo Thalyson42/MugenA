@@ -276,7 +276,7 @@ static void Mt_DrawFace(const SysElem *elem, int layer, SpriteSet *sprites, Anim
 
 /* The life bars (simul, turns or single) of side `side`, and how many player slots they cover (by 2). */
 /*
- * MUGEN-UNLEASHED (P16, D-085): the loops over a side step by 2 player slots below `side + count`: 3 covers P1/P3
+ * MUGEN-UNLEASHED (P16, D-086): the loops over a side step by 2 player slots below `side + count`: 3 covers P1/P3
  * (P2/P4); 7 adds P5/P7 (P6/P8) when the side has them. The elements of P5..P8 live in g_fightSimulExt.
  */
 static int Mt_SimulSpan(int side)
