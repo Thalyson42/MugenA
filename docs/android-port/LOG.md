@@ -2,6 +2,10 @@
 
 Uma entrada por conversa (modelo em 04-modelos-de-conversa.md). Mais recente no topo.
 
+### 2026-12-08 · P15 · "Choose Game Folder" no Options do motor (D-078) (conversa P12 #1)
+Estado: **escrito, não verificado.** Novo item no menu Options; pergunta "The app needs to restart. Continue?"; Yes abre o seletor, pasta boa reinicia o app no jogo. Arquivos: src/title.c, src/title.h, mugen_android_stub.c, Native.kt, FolderPickActivity.kt, RestartActivity.kt, AndroidManifest.xml. Branch `android/p15-pasta-jogo`.
+**Como testar:** D-078.
+
 ### 2026-12-08 · P14 · menu em anel e vídeos MP4 removidos do app (D-077) (conversa P12 #1)
 Estado: **escrito, não verificado.** A pedido do dono, o anel e os MP4 (commit 3082ac8 e as guardas de `title.c` do d809349) saíram; o título é sempre o menu do motif. Ícone e o resto do P13 ficam. Branch `android/p14-sem-anel`.
 **Como testar:** CI verde; no aparelho o título mostra o menu e o fundo do motif.

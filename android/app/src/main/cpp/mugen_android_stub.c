@@ -21,6 +21,7 @@ static JavaVM *g_vm;
 static jclass g_nativeClass;        /* global reference to io.github.thalyson42.mugen.Native */
 static jmethodID g_showError;       /* static void showError(String title, String text) */
 static jmethodID g_padCount;        /* static int padCount(): gamepads connected (P13b, D-072) */
+static jmethodID g_chooseFolder;    /* static void chooseGameFolder(): "Choose Game Folder" of the Options menu (P15, D-078) */
 static jmethodID g_openControls;    /* static void openControls(int mode): the app's Controls screen over the game (P13b, D-072, D-073) */
 
 /* Versions of the statically linked libraries, one per line, shown by the diagnostic app. */
@@ -204,6 +205,19 @@ void Mugen_AndroidOpenControls(int mode)
     }
 }
 
+/* P15 (D-078): the folder picker over the game; the app restarts when a good folder is chosen. */
+void Mugen_AndroidChooseGameFolder(void)
+{
+    JNIEnv *env = CurrentEnv();
+
+    if (env != NULL && g_nativeClass != NULL && g_chooseFolder != NULL) {
+        (*env)->CallStaticVoidMethod(env, g_nativeClass, g_chooseFolder);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+        }
+    }
+}
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
 {
     JNIEnv *env = NULL;
@@ -218,6 +232,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
             g_showError = (*env)->GetStaticMethodID(env, c, "showError", "(Ljava/lang/String;Ljava/lang/String;)V");
             g_padCount = (*env)->GetStaticMethodID(env, c, "padCount", "()I");
             g_openControls = (*env)->GetStaticMethodID(env, c, "openControls", "(I)V");
+            g_chooseFolder = (*env)->GetStaticMethodID(env, c, "chooseGameFolder", "()V");
             if ((*env)->ExceptionCheck(env)) {
                 (*env)->ExceptionClear(env);
             }
