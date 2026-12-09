@@ -12,7 +12,6 @@
 #include <zlib.h>
 
 #include "platform/platform.h"
-#include "title_video.h"
 
 #define TAG "mugen"
 
@@ -227,9 +226,6 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
         if (g_showError == NULL) {
             (*env)->ExceptionClear(env);
         }
-    }
-    if (env != NULL) {
-        TitleVideo_Bind(env, vm);
     }
     __android_log_print(ANDROID_LOG_INFO, TAG, "libmugen.so loaded (P3a)");
     return JNI_VERSION_1_6;
