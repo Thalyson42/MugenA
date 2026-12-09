@@ -70,4 +70,22 @@ vars e `[Simul Lifebar]`.
 8. **Testes** (host, CI) e checklist do aparelho.
 
 ## 3. Registro de testes
-_(preenchido a cada etapa; "host" = rodado aqui/CI; "aparelho" = pendente no SM-A065M)_
+
+### Automatizados (rodados; CI verde no commit c70d105, run 48393708824)
+| Teste | Onde | Resultado |
+|---|---|---|
+| Compilação Android arm64-v8a (NDK r27, `assembleRelease`) + checagens do APK | CI | passou |
+| Sintaxe de todos os `src/*.c` (host x86-64, flags Android); só `model.c` não roda (header gerado) | aqui | passou |
+| `tests/simul` (1498 verificações): constantes e limite de helpers (56 slots, último = índice 64); números P1..P8 por lado; `EnemyNear` idêntico ao original para 2 inimigos e permutação válida para 1..4 (com empates); anel de parceiros para todos os tamanhos 1..4 nos dois lados; posições iniciais (stage padrão, limites apertados, sem limites, P3 sobre P1); regra de KO do parceiro IA; **as 16 combinações 1v1..4v4 (inclui 1v4, 2v4, 3v4 e os lados invertidos)**: sem identificador repetido, lados separados, parceiros e inimigos corretos | CI + aqui | passou |
+| Limites de arrays: `players[65]`/`hit_players[65]`/máscaras de paleta cobrem o índice 64; `player_chars[64]` protegido; leitura além de `CursorMember[4]` corrigida | revisão + `tests/simul` (constantes) | revisado, sem teste de execução do motor |
+
+### Ainda NÃO testado (precisa do aparelho SM-A065M ou de um host que rode o motor)
+O motor não roda neste ambiente (sem NDK/dispositivo), então o comportamento de partida real **não** foi exercitado:
+- Menu Simul (valor 2..4 por lado), todas as combinações em Versus/Arcade/Survival/Watch/Co-op; 1v1, 2v2, Turns e Single como regressão.
+- IA: o humano controla só o 1º, cada IA decide sozinha; co-op; Watch.
+- Triggers com personagem de teste: `Enemy`, `EnemyNear(n)`, `Partner`, `NumEnemy`, `NumPartner`, `PlayerID`, `PlayerIDExist`, `TeamSide`, `TeamMode`, `P2Dist`, `P2BodyDist`, `Target`, `Helper`, `P3Name`/`P4Name`, `PalFX`, `HitDef`, `TargetBind` em 3v3/4v4.
+- Helpers: criar HelperMax (56) helpers com 8 lutadores; sem conflito de ID.
+- Posicionamento e câmera com 8 lutadores (stages estreitos, zoom), sem sobreposição; 1v1/2v2 idênticos.
+- HUD: 8 barras/rostos/nomes com screenpack sem `p5..p8` (fallback) e com; tela Versus (4 nomes), vitória/continue/resultado.
+- Round: KO, Double KO, Time Over, equipes de tamanhos diferentes (`Team.1VS2Life`), persistência de variáveis, continuidade (Arcade/Survival).
+- Memória/desempenho: RAM e quadros/s com 8 personagens (cache não expulsa ativos por construção; nenhum recurso GPU novo é criado, então a destruição adiada do Vulkan não foi tocada), liberação após a partida; rodar as ferramentas de diagnóstico Vulkan já existentes (build diag) numa luta 4v4.
