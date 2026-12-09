@@ -47,6 +47,18 @@
             android:name=".VideoActivity"
             android:exported="false"
             android:label="Vídeo" />
+        <!-- P15 (D-078): "Choose Game Folder" of the engine's Options menu; no screen of its own, it opens the system folder picker over the game -->
+        <activity
+            android:name=".FolderPickActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|density" />
+        <!-- P15 (D-078): runs in its own process to kill the game's process and start the app again (as ProcessPhoenix does) -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".AboutActivity"
             android:exported="false"

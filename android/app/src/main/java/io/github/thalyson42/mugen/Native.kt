@@ -67,6 +67,19 @@ object Native {
         }
     }
 
+    /** P15 (D-078): the engine's "Choose Game Folder": the folder picker over the game; a good folder restarts the app. */
+    @JvmStatic
+    fun chooseGameFolder() {
+        val act = activity ?: return
+        act.runOnUiThread {
+            try {
+                act.startActivity(android.content.Intent(act, FolderPickActivity::class.java))
+            } catch (e: Exception) {
+                android.util.Log.w("mugen-input", "cannot open the folder picker: $e")
+            }
+        }
+    }
+
     /** Raises the engine's error screen with a sample text. Call it off the UI thread: it waits for the dialog. */
     @JvmStatic
     external fun testError()

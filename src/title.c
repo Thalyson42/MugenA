@@ -540,11 +540,13 @@ static int *Options_Value(GameVars *g, int n)
     /* MUGEN-UNLEASHED (D-070, D-073): the Android menu has "Touch Config" (no GameVars slot) after "Input Config"; the items after
      * it are one place down; "Video Config" uses the slot of the old "Load/Save" item, which nothing changes. */
     static int s_touch_none;
-    if (n == OPTIONS_TOUCH_CONFIG) {
+    if (n == OPTIONS_TOUCH_CONFIG || n == OPTIONS_GAME_FOLDER) {     /* D-078: "Choose Game Folder" has no slot either */
         s_touch_none = 0;
         return &s_touch_none;
     }
-    if (n > OPTIONS_TOUCH_CONFIG) {
+    if (n > OPTIONS_GAME_FOLDER) {
+        n -= 2;
+    } else if (n > OPTIONS_TOUCH_CONFIG) {
         n--;
     }
 #endif
@@ -554,6 +556,7 @@ static int *Options_Value(GameVars *g, int n)
 #if defined(MUGEN_PLATFORM_ANDROID)
 extern int Mugen_AndroidPadCount(void);          /* mugen_android_stub.c: gamepads Android reports */
 extern void Mugen_AndroidOpenControls(int mode); /* the app's Controls screen over the game: 1 = touch only, 2 = gamepad only */
+extern void Mugen_AndroidChooseGameFolder(void); /* D-078: the system folder picker; when a folder is chosen the app restarts */
 /* MUGEN-UNLEASHED (D-072): gamepads connected, refreshed while the Options screen is open. On Android the pads are turned into keys
  * by the app (D-040) and the engine's own joystick support is never used, so use_joystick[] stays 0; the Input Config menu looks
  * at this instead. */
@@ -625,6 +628,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     st->main_items[OPTIONS_TOUCH_CONFIG] = "Touch Config";
     st->main_items[OPTIONS_VIDEO_CONFIG] = "Video Config";
+    st->main_items[OPTIONS_GAME_FOLDER] = "Choose Game Folder";
 #endif
 #if !defined(MUGEN_PLATFORM_ANDROID)
     st->main_items[OPTIONS_LOAD_SAVE] = "Load/Save";
@@ -749,6 +753,20 @@ static int Options_ChangeMain(OptionsState *st, int item, int v, int left, int r
             st->prompt_done = 0;
         }
         break;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    case OPTIONS_GAME_FOLDER:
+        if (prompt == 1 && st->prompt_done) {
+            /* MUGEN-UNLEASHED (D-078): "The app needs to restart. Continue?" answered; Yes opens the folder picker. The options
+             * are saved first because the app restarts (the process ends) after a folder is chosen. */
+            st->prompt = 0;
+            st->prompt_done = 0;
+            if (st->prompt_yes == 1) {
+                Options_Save();
+                Mugen_AndroidChooseGameFolder();
+            }
+        }
+        break;
+#endif
     case OPTIONS_DEFAULTS:
         if (prompt == 1 && st->prompt_done) {
             /* Quirk: the slot's old value is written back after Options_SetDefaults. */
@@ -870,7 +888,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->row_h = st->line_gap + st->line_h;
         st->item_count = OPTIONS_MAIN_COUNT;
 #if defined(MUGEN_PLATFORM_ANDROID)
-        st->box_h = st->line_h + st->row_h * 15;    /* 13 items and 2 gaps ("Touch Config" is new, "Video Config" replaces "Load/Save") */
+        st->box_h = st->line_h + st->row_h * 16;    /* 14 items and 2 gaps ("Touch Config" and "Choose Game Folder" are new, "Video Config" replaces "Load/Save") */
 #else
         st->box_h = st->line_h + st->row_h * 14;
 #endif
@@ -996,6 +1014,13 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             /* MUGEN-UNLEASHED (D-073): only the touch controls, in the app's Controls screen over the game */
             Title_PlaySnd(oi->done_snd);
             Mugen_AndroidOpenControls(1);
+            st->accept = 0;
+            break;
+        case OPTIONS_GAME_FOLDER:
+            /* MUGEN-UNLEASHED (D-078): asks first, because choosing a folder restarts the app */
+            Title_PlaySnd(oi->done_snd);
+            st->prompt = 1;
+            st->prompt_yes = 0;
             st->accept = 0;
             break;
 #endif
@@ -1487,6 +1512,11 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
         GfxLineFn line = (GfxLineFn)g_gfxDrawLine;
         int pw = char_w * 32;
         int ph = line_h * 3;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        if (st->cursor[screen->input_side] == OPTIONS_GAME_FOLDER) {
+            pw = char_w * 48;               /* D-078: the longer question */
+        }
+#endif
         int px = (g_targetWidth - pw) / 2;
         int cy = box_h / 2 + box_y;
         int half = ph / 2;
@@ -1499,6 +1529,11 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
         line((float)(px + pw + 1), (float)cy, (float)(px + pw + 1), (float)(cy + ph), Video_MapRGB(0x38, 0x38, 0x60));
         g_gfxFillRect(px, cy, px + pw, cy + ph, Video_MapRGB(0x54, 0x54, 0x88));
         item = st->cursor[screen->input_side];
+#if defined(MUGEN_PLATFORM_ANDROID)
+        if (item == OPTIONS_GAME_FOLDER) {
+            item = OPTIONS_DEFAULTS;        /* the same Yes / No box, with its own question */
+        }
+#endif
         if (item == OPTIONS_DEFAULTS) {
             int no[3] = { 0x100, 0x100, 0x100 };
             int yes[3] = { 0x100, 0x100, 0x100 };
@@ -1511,6 +1546,11 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                 no[0] = no[1] = no[2] = 0xC0;
                 g_gfxFillRectColor(px - char_w + pw, ty - line_h, px - char_w * 4 + pw, ty + line_gap, last_color);
             }
+#if defined(MUGEN_PLATFORM_ANDROID)
+            if (st->cursor[screen->input_side] == OPTIONS_GAME_FOLDER) {
+                Font_DrawText("The app needs to restart. Continue?", font, char_w * 2 + px, ty, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x100);
+            } else
+#endif
             Font_DrawText("Reset default values?", font, char_w * 2 + px, ty, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x100);
             Font_DrawText("No", font, px - char_w * 6 + pw, ty, FONT_ALIGN_RIGHT, 0, no[0], no[1], no[2]);
             Font_DrawText("Yes", font, px - char_w * 2 + pw, ty, FONT_ALIGN_RIGHT, 0, yes[0], yes[1], yes[2]);
