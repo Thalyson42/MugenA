@@ -50,18 +50,6 @@ class LauncherActivity : Activity() {
                 startActivityForResult(GameFolder.pickIntent(), REQ_TREE)
             }
         })
-        col.addView(Button(this).apply {
-            text = "Controles"
-            setOnClickListener { startActivity(Intent(this@LauncherActivity, ControlsActivity::class.java)) }
-        })
-        col.addView(Button(this).apply {
-            text = "Vídeo"
-            setOnClickListener { startActivity(Intent(this@LauncherActivity, VideoActivity::class.java)) }
-        })
-        col.addView(Button(this).apply {
-            text = "Sobre"
-            setOnClickListener { startActivity(Intent(this@LauncherActivity, AboutActivity::class.java)) }
-        })
         if (BuildConfig.MUGEN_DIAG) {      // P12 (D-064): the diagnostic screen only exists in the diagnostic build
             col.addView(Button(this).apply {
                 text = "Diagnóstico"
@@ -105,6 +93,7 @@ class LauncherActivity : Activity() {
         }
         Native.setStartMode(0)      // MUGEN_START_ENGINE
         startActivity(Intent(this, MugenActivity::class.java))
+        finish()        // P15 (D-080): this screen is only for the first start / a missing folder; leaving the game (Esc on the title) closes the app
     }
 
     private fun askPermission() {

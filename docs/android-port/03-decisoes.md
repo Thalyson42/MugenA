@@ -549,3 +549,9 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **Como testar:** Options > About: o texto cabe na caixa, mostra a versão certa (ex.: 0.1.0-p12) e Esc/botão volta ao item "About".
 **Não verificado:** compilação no CI e uso no aparelho (o encaixe das linhas na largura da caixa).
 
+## D-080 · P15: a tela inicial do app só aparece na primeira abertura (P15) — DECIDIDA (2026-12-09)
+**Contexto:** Esc na tela de título do motor encerra o motor e voltava à tela do app (Jogar / Escolher pasta / Controles / Vídeo / Sobre). O dono quer essa tela só para a primeira abertura depois de instalar, sem "Controles", "Vídeo" e "Sobre" (tudo isso agora está no menu Options do motor: Touch Config, Joystick Config, Video Config, About; D-070, D-073, D-079).
+**Decisão:** (1) `LauncherActivity` chama `finish()` ao iniciar o jogo, então sair do jogo (Esc no título) fecha o app em vez de voltar a ela; ela só fica na tela quando o jogo não pode começar (primeira abertura, pasta sem jogo, falta de permissão), onde continuam "Jogar", "Escolher pasta do M.U.G.E.N", "Permitir acesso aos arquivos" (e "Diagnóstico" no APK diag); (2) os botões "Controles", "Vídeo" e "Sobre" saíram dela; `ControlsActivity` continua sendo aberta pelo motor (Options), e `VideoActivity` e `AboutActivity` ficam no código sem acesso. **Atenção (licença):** o crédito do FreeType estava só na tela "Sobre" do app (D-066); sem acesso a ela ele deixa de aparecer no app, e o texto das licenças só resta no repositório (`THIRD-PARTY-NOTICES.md`); resolver antes de distribuir (por exemplo, voltando a linha do FreeType ao "About" do motor).
+**Como testar:** abrir o app com a pasta pronta: vai direto ao jogo; Esc no título: o app fecha (não aparece a tela do app); reabrir: vai ao jogo; com uma pasta sem jogo, a tela inicial aparece só com os botões de pasta.
+**Não verificado:** compilação no CI e uso no aparelho.
+
