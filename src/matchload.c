@@ -795,7 +795,7 @@ void Stage_Unload(Stage *st)
 /* ------------------------------------------------------------------ the players */
 
 /*
- * 0x00423890: the helper slots: players 5 and up (at most 63), one per
+ * 0x00423890: the helper slots: players MUGEN_FIRST_HELPER (9, was 5) and up (at most 64), one per
  * [Config] HelperMax, created without character data or emptied when they
  * exist. A failure is fatal.
  */
@@ -807,11 +807,11 @@ void Helpers_Alloc(void)
     Log_Printf("  Allocating helpers...");
     g = g_game;
     for (k = 0; k < g->helper_slots; k++) {
-        int idx = 5 + k;
+        int idx = MUGEN_FIRST_HELPER + k;
         Player *p;
 
-        if (idx > 63) {
-            break;
+        if (idx >= MUGEN_PLAYERS_ARRAY) {
+            break;      /* never reached: HelperMax is limited to MUGEN_HELPER_MAX_LIMIT, so no helper slot is lost */
         }
         p = g->players[idx];
         if (p != NULL) {
@@ -1052,7 +1052,9 @@ void Players_Free(void)
             PlayerCache_Release(ci, serial);
         }
         g = g_game;
-        g->player_chars[i] = NULL;
+        if (i < (int)(sizeof(g->player_chars) / sizeof(g->player_chars[0]))) {
+            g->player_chars[i] = NULL;      /* only the main players have cached data; helpers share their parent's */
+        }
         g->players[i] = NULL;
     }
 }

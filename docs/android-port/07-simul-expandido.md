@@ -1,0 +1,73 @@
+# P16 — Modo Simul expandido (até 4 por equipe, 8 lutadores)
+
+Branch: `android/p16-simul-expandido` (a partir de `android/main` @ 41511eb). **Não mesclar na `android/main` sem autorização do dono.**
+Decisões: D-080 a D-084 em `03-decisoes.md`. Este arquivo é a auditoria e o registro de etapas/testes.
+
+## 0. O que a referência (Cyber's Workshop) realmente documenta
+
+As duas páginas (`engine-patches-for-mugen-1xx`, `mugen-engine-patch-differences`) descrevem só o essencial do patch "1.1b EX+":
+
+| Documentado | Onde está implementado aqui |
+|---|---|
+| Tamanho de equipe ajustável, até 4 por lado (4v2, 3v4…) | etapa 3 (menu Simul) |
+| Retratos/nomes na tela Versus (até 4 nomes, conforme a versão) | etapa 6 |
+| Em Simul que não é 2v2, os demais personagens têm o X perto do parceiro mais próximo (não aleatório) | etapa 4 |
+| IA de Simul refeita: o humano controla 1, os demais são IA | etapa 5 |
+| Correções de bugs/otimização, 4 GB (irrelevante em ARM64) | n/a |
+
+**Não documentado pelas páginas** (portanto decisão de projeto do MugenA, não "reprodução do patch"): chaves P5–P8 em
+`fight.def`/`system.def`, câmera para 8 lutadores, semântica de `Partner`/`EnemyNear` com mais de 2 jogadores por lado,
+limite de helpers, regras de KO/vitória para equipes de tamanhos diferentes. Tudo isso está marcado nos commits e em D-080..D-084.
+Nenhum executável do patch foi analisado; o patch binário não é usado.
+
+## 1. Auditoria (estado de `android/main`)
+
+### 1.1 Já suporta 4 por equipe (nada a mudar)
+- `TeamMember.slots[4]`, `TeamSel.members[4]`, `TeamSel.member_data[4][4]` (persistência por membro × slot), `CursorMember members[4]`,
+  `CharselCursor`, `Mt*`/versus `cells[2][4]`.
+- Número do jogador: `TeamSlot.player = side + 1 + 2*slot` → P1,P3,P5,P7 (lado 0) e P2,P4,P6,P8 (lado 1). **Coincide com a organização pedida.**
+- `team_side = (team != 0) + 1` (1/2) e o líder (`players[team_side]`, dono da barra de poder) continuam sendo P1/P2.
+- `Player_GetEnemy`, `Player_CountEnemies`, `Player_GetPartner`, `Player_CountPartners`, `Player_FindEnemy`, `Player_FindById`,
+  `Player_Unlink`, `Player_InEnemyGuardDist`, `Players_CheckHits` e o laço de `Round_*` percorrem `players_first..players_last`
+  (ou `1..player_slots`) e já são genéricos (`Enemy(n)`, `Partner(n)`, `NumEnemy`, `NumPartner`, `PlayerID`, `PlayerIDExist`, `TeamSide`).
+- `hit_pending[]`/`hit_ids[]` são alocados com `player_slots + 1` ints; canais de som `player_slots*canal + index + 1000`.
+- Cache de personagens (`PlayerCache_Load/Release`): personagem com `cache_count > 0` nunca é expulso; se não há como expulsar o cache
+  cresce. Dois slots com o mesmo personagem compartilham `CharData` (cache_count++), sem duplicar sprites; paletas distintas por `PalReserve_*`.
+
+### 1.2 Presume 2 jogadores por equipe / 4 jogadores principais (a mudar)
+| Item | Arquivo | Estado |
+|---|---|---|
+| Helpers começam no índice 5; `player_slots = helper_max + 4` | `helper.c`, `matchload.c:Helpers_Alloc`, `system.c:1314` | **conflito com P5–P8** → etapa 1 |
+| `Helpers_Alloc`: corte em `idx > 63`; `player_chars[64]` e `players[65]` | `matchload.c`, `game.h` | índice máx. 8+56=64 cabe em `players[65]`/`hit_players[65]`/`pal_groups`; `player_chars[64]` seria estourado em `Players_Free` → etapa 1 |
+| `Player_GetNearEnemy`: só 2 inimigos fixos (`players[2],[4]`) | `playerrel.c` | etapa 2 |
+| Contexto de trigger: `e1,e2,p3,p4` por `index+2` com `idx>4`; `Partner`/`P4` | `trigger.c:1524..1585` | etapa 2 |
+| `StateRunCtx.partner` por tabela 1↔3, 2↔4 | `statedef.c` | etapa 2 |
+| KO de parceiro: `playerpush=0`, `screenbound=0` só para 1..4 | `playerstate.c:635` | etapa 2 |
+| Menu Simul: um item com `min=max=2`; `target->count = 2` | `select.c:TeamMenu_Init`, `:935` | etapa 3 |
+| `step->count == 2` em `Charsel_StartChars` e `swap` (simul_mode) | `select.c:965,2517` | etapa 3 |
+| `TeamSel_Fill` com `AUTO_TEAM`, `Charsel_SetStep(..., 2)` (Arcade/Versus/Watch/Survival) | `select.c:1659..1707` | etapa 3 |
+| Posições iniciais: `Round_PlacePlayers` só P1..P4 (`startx[4]`, `facing[3]`) | `matchload.c:1641` | etapa 4 |
+| `override_ai/life/power[4]`, `cmdline.player[4]`, `load_ticks[5]` | `game.h`, `matchload.c` | ficam em P1..P4 (linha de comando); `load_ticks` já protegido por `n-1<4` |
+| `pos z` (pré-1.0) usa `startz[min(index-1,4)]` | `trigger.c:1700` | mantido (P5+ → `p1facing`, igual a hoje) |
+| Barras: `simul_lifebar[4]`, `simul_face`, `simul_name` (4 jogadores) e `Mt_SideBars` por `players[3+side]` | `fight.h`, `match.c`, `system.c` | etapa 6 |
+| Telas: continue/result/versus/win usam `players[1..4]` | `continue.c`, `result.c`, `versus.c` | etapa 6 |
+| Fila de pré-cache: 4 entradas (cabe: só pré-carrega o próximo membro) | `playerstate.c` | sem mudança |
+| `Match_CheckOver`/KO: loop por `match_members[t].count` | `round.c:125..165` | já genérico; regra "parceiro IA não conta" revisada na etapa 7 |
+| Câmera: loops `players_first..last` | `camera.c` | genérico; margem/zoom revisados na etapa 4 |
+
+### 1.3 Falsos positivos descartados
+Os `for (i = 1; i <= 4; i++)` de `ai.c` são teclas de direção, não jogadores; `i < 4` de `char.c:2226`/`system.c` são persist
+vars e `[Simul Lifebar]`.
+
+## 2. Etapas
+1. **Slots/helpers**: constantes `MUGEN_TEAM_MAX_SLOTS`, `MUGEN_MAIN_PLAYERS (8)`, `MUGEN_FIRST_HELPER (9)`; helpers de 9 a `helper_max+8`.
+2. **Relações**: `EnemyNear` com N inimigos, `Partner` com N parceiros (anel), contexto de trigger e `StateRunCtx`.
+3. **Menu e seleção**: Simul 2–4 por lado, independente por lado, assimétrico.
+4. **Posicionamento e câmera**.
+5. **IA/controle** (humano = 1º slot; demais IA; modos cooperativos).
+6. **HUD, Versus, vitória** (8 barras, fallback).
+7. **Regras de combate**, memória e encerramento.
+8. **Testes** (host, CI) e checklist do aparelho.
+
+## 3. Registro de testes
+_(preenchido a cada etapa; "host" = rodado aqui/CI; "aparelho" = pendente no SM-A065M)_

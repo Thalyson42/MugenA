@@ -187,8 +187,8 @@ int Config_Load(void)
     if (g_game->helper_max < 4) {
         g_game->helper_max = 4;
     }
-    if (g_game->helper_max > 56) {
-        g_game->helper_max = 56;
+    if (g_game->helper_max > MUGEN_HELPER_MAX_LIMIT) {
+        g_game->helper_max = MUGEN_HELPER_MAX_LIMIT;
     }
     Ini_GetInt(ini, "playerprojectilemax", &g_game->player_projectile_max);
     if (g_game->player_projectile_max < 5) {

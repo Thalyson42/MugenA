@@ -1311,7 +1311,7 @@ int GameVars_Init(void)
     g->unused_12378[2] = 0;
     g->unused_12378[3] = 0;
     g->unused_1216C = 4;
-    g->player_slots = g->helper_max + 4;
+    g->player_slots = g->helper_max + MUGEN_MAIN_PLAYERS;   /* MUGEN-UNLEASHED: P1..P8, then the helpers (was + 4) */
     g->player_sides[0] = 1;
     g->player_sides[1] = 2;
     now = time(NULL);
