@@ -657,11 +657,12 @@ static void Fight_LoadOldBg(Ini *ini, SysElem *e, char *key, char *spr_key, char
     }
 }
 
-/* p<n>.pos, .bg0..bg2, .bg, .face and .facing of player index i. */
-static void Fight_LoadFace(Ini *ini, FightFace *face, int i, char *key, char *spr_key, char *anim_key)
+FightSimulExt g_fightSimulExt;
+
+/* p<n>.pos, .bg0..bg2, .bg, .face and .facing of player index i, read as player number `player`. */
+static void Fight_LoadFaceN(Ini *ini, FightFace *face, int i, int player, char *key, char *spr_key, char *anim_key)
 {
     FightFacePlayer *p = &face->p[i];
-    int player = i + 1;
     int j;
 
     sprintf(key, "p%i.pos", player);
@@ -678,17 +679,116 @@ static void Fight_LoadFace(Ini *ini, FightFace *face, int i, char *key, char *sp
     Fight_ReadInt(ini, key, &face->facing[i]);
 }
 
-/* p<n>.pos, .bg and .name of player index i. */
-static void Fight_LoadName(Ini *ini, FightName *name, int i, char *key)
+static void Fight_LoadFace(Ini *ini, FightFace *face, int i, char *key, char *spr_key, char *anim_key)
 {
-    int player = i + 1;
+    Fight_LoadFaceN(ini, face, i, i + 1, key, spr_key, anim_key);
+}
 
+/* p<n>.pos, .bg and .name of player index i, read as player number `player`. */
+static void Fight_LoadNameN(Ini *ini, FightName *name, int i, int player, char *key)
+{
     sprintf(key, "p%i.pos", player);
     Ini_Scanf(ini, key, "%i,%i", &name->pos_x[i], &name->pos_y[i]);
     sprintf(key, "p%i.bg", player);
     SysElem_Read(&name->bg[i], key, ini);
     sprintf(key, "p%i.name", player);
     SysElem_Read(&name->name[i], key, ini);
+}
+
+static void Fight_LoadName(Ini *ini, FightName *name, int i, char *key)
+{
+    Fight_LoadNameN(ini, name, i, i + 1, key);
+}
+
+/*
+ * MUGEN-UNLEASHED (P16, D-085): p5..p8 of the [Simul Lifebar], [Simul Face] and [Simul Name] groups. Each is read when
+ * the screenpack has its "p<n>.pos"; otherwise it is the entry of the previous teammate of the side (P3 for P5, P5
+ * for P7...) moved by the P3 - P1 (P4 - P2) step, so a screenpack made for four players still draws eight.
+ * `what`: 0 lifebar, 1 face, 2 name; the ini group is already selected.
+ */
+/* A copied element gets its own serial number, as the draw list tells elements apart by it. */
+static void Fight_NewIds(SysElem *e, int n)
+{
+    int k;
+    for (k = 0; k < n; k++) {
+        e[k].id = g_sysElemSerial++;
+    }
+}
+
+static void Fight_LoadSimulExt(Ini *ini, FightDef *fd, int what, char *key, char *spr_key, char *anim_key)
+{
+    FightSimulExt *ex = &g_fightSimulExt;
+    int i;
+
+    if (what == 1) {
+        ex->face.facing[0] = ex->face.facing[2] = 1;
+        ex->face.facing[1] = ex->face.facing[3] = -1;
+    }
+    for (i = 0; i < 4; i++) {
+        int player = i + 5, side = i & 1;
+        int *px, *py, *prev_x, *prev_y, *base_x, *base_y, *lead_x, *lead_y;
+        char probe[16];
+
+        sprintf(probe, "p%i.pos", player);
+        if (what == 0) {
+            FightBar *prev = i < 2 ? &fd->simul_lifebar[side + 2] : &ex->lifebar[i - 2];
+            if (Ini_GetValue(ini, probe) != NULL) {
+                Fight_LoadBar(ini, &ex->lifebar[i], player, key);
+                continue;
+            }
+            ex->lifebar[i] = *prev;
+            Fight_NewIds(ex->lifebar[i].bg, 3);
+            Fight_NewIds(&ex->lifebar[i].mid, 1);
+            Fight_NewIds(&ex->lifebar[i].front, 1);
+            ex->lifebar[i].pos[0] = prev->pos[0] + fd->simul_lifebar[side + 2].pos[0] - fd->simul_lifebar[side].pos[0];
+            ex->lifebar[i].pos[1] = prev->pos[1] + fd->simul_lifebar[side + 2].pos[1] - fd->simul_lifebar[side].pos[1];
+            continue;
+        }
+        if (what == 1) {
+            FightFace *f = &fd->simul_face;
+            if (Ini_GetValue(ini, probe) != NULL) {
+                Fight_LoadFaceN(ini, &ex->face, i, player, key, spr_key, anim_key);
+                continue;
+            }
+            if (i < 2) {
+                prev_x = &f->pos_x[side + 2]; prev_y = &f->pos_y[side + 2];
+                ex->face.p[i] = f->p[side + 2];
+            } else {
+                prev_x = &ex->face.pos_x[i - 2]; prev_y = &ex->face.pos_y[i - 2];
+                ex->face.p[i] = ex->face.p[i - 2];
+            }
+            base_x = &f->pos_x[side + 2]; base_y = &f->pos_y[side + 2];
+            lead_x = &f->pos_x[side]; lead_y = &f->pos_y[side];
+            px = &ex->face.pos_x[i]; py = &ex->face.pos_y[i];
+            Fight_NewIds(ex->face.p[i].bg, 3);
+            Fight_NewIds(&ex->face.p[i].face, 1);
+            *px = *prev_x + *base_x - *lead_x;
+            *py = *prev_y + *base_y - *lead_y;
+            /* the facing of P3 / P4 */
+            ex->face.facing[i] = f->facing[side + 2];
+            continue;
+        }
+        {
+            FightName *n = &fd->simul_name;
+            if (Ini_GetValue(ini, probe) != NULL) {
+                Fight_LoadNameN(ini, &ex->name, i, player, key);
+                continue;
+            }
+            if (i < 2) {
+                prev_x = &n->pos_x[side + 2]; prev_y = &n->pos_y[side + 2];
+                ex->name.bg[i] = n->bg[side + 2];
+                ex->name.name[i] = n->name[side + 2];
+            } else {
+                prev_x = &ex->name.pos_x[i - 2]; prev_y = &ex->name.pos_y[i - 2];
+                ex->name.bg[i] = ex->name.bg[i - 2];
+                ex->name.name[i] = ex->name.name[i - 2];
+            }
+            Fight_NewIds(&ex->name.bg[i], 1);
+            Fight_NewIds(&ex->name.name[i], 1);
+            ex->name.pos_x[i] = *prev_x + n->pos_x[side + 2] - n->pos_x[side];
+            ex->name.pos_y[i] = *prev_y + n->pos_y[side + 2] - n->pos_y[side];
+        }
+    }
 }
 
 /* Copies the texts of a combo counter's font elements into its format strings. */
@@ -913,6 +1013,7 @@ int Fight_Load(const char *path)
     for (i = 0; i < 4; i++) {
         Fight_LoadBar(ini, &fd->simul_lifebar[i], i + 1, key);
     }
+    Fight_LoadSimulExt(ini, fd, 0, key, spr_key, anim_key);
     Log_Printf("[Powerbar]...");
     if (!Fight_SelectGroup(ini, "Powerbar", "Missing Powerbar info\n")) {
         return 0;
@@ -951,6 +1052,7 @@ int Fight_Load(const char *path)
     for (i = 0; i < 4; i++) {
         Fight_LoadFace(ini, &fd->simul_face, i, key, spr_key, anim_key);
     }
+    Fight_LoadSimulExt(ini, fd, 1, key, spr_key, anim_key);
     Log_Printf("[Turns Face]...");
     if (!Fight_SelectGroup(ini, "turns face", "Missing turns face info\n")) {
         return 0;
@@ -995,6 +1097,7 @@ int Fight_Load(const char *path)
     for (i = 0; i < 4; i++) {
         Fight_LoadName(ini, &fd->simul_name, i, key);
     }
+    Fight_LoadSimulExt(ini, fd, 2, key, spr_key, anim_key);
     Log_Printf("[Turns Name]...");
     if (!Fight_SelectGroup(ini, "turns name", "Missing turns name info\n")) {
         return 0;

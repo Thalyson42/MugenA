@@ -275,12 +275,43 @@ static void Mt_DrawFace(const SysElem *elem, int layer, SpriteSet *sprites, Anim
 }
 
 /* The life bars (simul, turns or single) of side `side`, and how many player slots they cover (by 2). */
+/*
+ * MUGEN-UNLEASHED (P16, D-085): the loops over a side step by 2 player slots below `side + count`: 3 covers P1/P3
+ * (P2/P4); 7 adds P5/P7 (P6/P8) when the side has them. The elements of P5..P8 live in g_fightSimulExt.
+ */
+static int Mt_SimulSpan(int side)
+{
+    GameVars *g = g_game;
+    return (g->players[5 + side] != NULL || g->players[7 + side] != NULL) ? 7 : 3;
+}
+
+static FightBar *Mt_BarAt(FightBar *bars, int i)
+{
+    return (bars == g_game->fight.simul_lifebar && i >= 4) ? &g_fightSimulExt.lifebar[i - 4] : &bars[i];
+}
+
+static void Mt_FaceAt(FightFace **faces, int *i)
+{
+    if (*faces == &g_game->fight.simul_face && *i >= 4) {
+        *faces = &g_fightSimulExt.face;
+        *i -= 4;
+    }
+}
+
+static void Mt_NameAt(FightName **names, int *i)
+{
+    if (*names == &g_game->fight.simul_name && *i >= 4) {
+        *names = &g_fightSimulExt.name;
+        *i -= 4;
+    }
+}
+
 static FightBar *Mt_SideBars(int side, int *count)
 {
     GameVars *g = g_game;
 
     if (g->players[3 + side] != NULL) {
-        *count = 3;
+        *count = Mt_SimulSpan(side);
         return g->fight.simul_lifebar;
     }
     *count = 1;
@@ -292,7 +323,7 @@ static FightFace *Mt_SideFaces(int side, int *count)
     GameVars *g = g_game;
 
     if (g->players[3 + side] != NULL) {
-        *count = 3;
+        *count = Mt_SimulSpan(side);
         return &g->fight.simul_face;
     }
     *count = 1;
@@ -304,7 +335,7 @@ static FightName *Mt_SideNames(int side, int *count)
     GameVars *g = g_game;
 
     if (g->players[3 + side] != NULL) {
-        *count = 3;
+        *count = Mt_SimulSpan(side);
         return &g->fight.simul_name;
     }
     *count = 1;
@@ -337,7 +368,10 @@ void Fight_DrawHud(int layer)
         for (side = 0; side < 2; side++) {
             FightBar *bars = Mt_SideBars(side, &n);
             for (i = side; i < side + n; i += 2) {
-                FightBar *bar = &bars[i];
+                FightBar *bar = Mt_BarAt(bars, i);
+                if (g->players[1 + i] == NULL) {
+                    continue;
+                }
                 SysElem_DrawFight(&bar->bg[k], layer, (float)bar->pos[0], (float)bar->pos[1]);
             }
             g = g_game;
@@ -347,7 +381,10 @@ void Fight_DrawHud(int layer)
     for (side = 0; side < 2; side++) {
         FightBar *bars = Mt_SideBars(side, &n);
         for (i = side; i < side + n; i += 2) {
-            FightBar *bar = &bars[i];
+            FightBar *bar = Mt_BarAt(bars, i);
+            if (g->players[1 + i] == NULL) {
+                continue;
+            }
             Lifebar_Draw(g->players[1 + i], bar, layer);
             g = g_game;
         }
@@ -394,9 +431,14 @@ void Fight_DrawHud(int layer)
     for (side = 0; side < 2; side++) {
         FightFace *faces = Mt_SideFaces(side, &n);
         for (i = side; i < side + n; i += 2) {
+            FightFace *f = faces;
+            int fi = i;
+            if (g->players[1 + i] == NULL) {
+                continue;
+            }
+            Mt_FaceAt(&f, &fi);
             for (k = 0; k < 3; k++) {
-                SysElem_DrawFight(&faces->p[i].bg[k], layer, (float)faces->pos_x[i],
-                                  (float)faces->pos_y[i]);
+                SysElem_DrawFight(&f->p[fi].bg[k], layer, (float)f->pos_x[fi], (float)f->pos_y[fi]);
             }
         }
         g = g_game;
@@ -406,11 +448,19 @@ void Fight_DrawHud(int layer)
         FightFace *faces = Mt_SideFaces(side, &n);
         for (i = n + side - 1; i >= 0; i -= 2) {
             Player *p = g->players[1 + i];
-            CharData *c = p->data;
-            float fx = (float)faces->pos_x[i];
-            float fy = (float)faces->pos_y[i];
-            float scale = (float)(g_gameCoord[0] / c->localcoord[0] / g->motif_scale);
-            Mt_DrawFace(&faces->p[i].face, layer, p->sprites, c->anim, fx, fy, scale);
+            CharData *c;
+            FightFace *f = faces;
+            int fi = i;
+            float fx, fy, scale;
+            if (p == NULL) {
+                continue;
+            }
+            c = p->data;
+            Mt_FaceAt(&f, &fi);
+            fx = (float)f->pos_x[fi];
+            fy = (float)f->pos_y[fi];
+            scale = (float)(g_gameCoord[0] / c->localcoord[0] / g->motif_scale);
+            Mt_DrawFace(&f->p[fi].face, layer, p->sprites, c->anim, fx, fy, scale);
             g = g_game;
         }
     }
@@ -460,16 +510,27 @@ void Fight_DrawHud(int layer)
     for (side = 0; side < 2; side++) {
         FightName *names = Mt_SideNames(side, &n);
         for (i = side; i < side + n; i += 2) {
-            SysElem_DrawFight(&names->bg[i], layer, (float)names->pos_x[i], (float)names->pos_y[i]);
+            FightName *nm = names;
+            int ni = i;
+            if (g->players[1 + i] == NULL) {
+                continue;
+            }
+            Mt_NameAt(&nm, &ni);
+            SysElem_DrawFight(&nm->bg[ni], layer, (float)nm->pos_x[ni], (float)nm->pos_y[ni]);
         }
         g = g_game;
     }
     for (side = 0; side < 2; side++) {
         FightName *names = Mt_SideNames(side, &n);
         for (i = side; i < side + n; i += 2) {
-            strncpy(names->name[i].text, g->players[1 + i]->data->displayname, 0x3F);
-            SysElem_DrawFight(&names->name[i], layer, (float)names->pos_x[i],
-                              (float)names->pos_y[i]);
+            FightName *nm = names;
+            int ni = i;
+            if (g->players[1 + i] == NULL) {
+                continue;
+            }
+            Mt_NameAt(&nm, &ni);
+            strncpy(nm->name[ni].text, g->players[1 + i]->data->displayname, 0x3F);
+            SysElem_DrawFight(&nm->name[ni], layer, (float)nm->pos_x[ni], (float)nm->pos_y[ni]);
             g = g_game;
         }
     }
