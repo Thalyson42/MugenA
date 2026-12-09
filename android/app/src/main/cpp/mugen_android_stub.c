@@ -21,6 +21,7 @@ static JavaVM *g_vm;
 static jclass g_nativeClass;        /* global reference to io.github.thalyson42.mugen.Native */
 static jmethodID g_showError;       /* static void showError(String title, String text) */
 static jmethodID g_padCount;        /* static int padCount(): gamepads connected (P13b, D-072) */
+static jmethodID g_versionName;     /* static String versionName(): the app's version, for the engine's About screen (D-079) */
 static jmethodID g_chooseFolder;    /* static void chooseGameFolder(): "Choose Game Folder" of the Options menu (P15, D-078) */
 static jmethodID g_openControls;    /* static void openControls(int mode): the app's Controls screen over the game (P13b, D-072, D-073) */
 
@@ -205,6 +206,32 @@ void Mugen_AndroidOpenControls(int mode)
     }
 }
 
+/* D-079: the app's version name ("0.1.0-p12"); "?" when unknown. The text stays valid (static buffer). */
+const char *Mugen_AndroidVersionName(void)
+{
+    static char name[48] = "?";
+    static int done;
+    JNIEnv *env = CurrentEnv();
+
+    if (!done && env != NULL && g_nativeClass != NULL && g_versionName != NULL) {
+        jstring js = (jstring)(*env)->CallStaticObjectMethod(env, g_nativeClass, g_versionName);
+
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+        } else if (js != NULL) {
+            const char *u = (*env)->GetStringUTFChars(env, js, NULL);
+
+            if (u != NULL) {
+                snprintf(name, sizeof name, "%s", u);
+                (*env)->ReleaseStringUTFChars(env, js, u);
+                done = 1;
+            }
+            (*env)->DeleteLocalRef(env, js);
+        }
+    }
+    return name;
+}
+
 /* P15 (D-078): the folder picker over the game; the app restarts when a good folder is chosen. */
 void Mugen_AndroidChooseGameFolder(void)
 {
@@ -233,6 +260,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
             g_padCount = (*env)->GetStaticMethodID(env, c, "padCount", "()I");
             g_openControls = (*env)->GetStaticMethodID(env, c, "openControls", "(I)V");
             g_chooseFolder = (*env)->GetStaticMethodID(env, c, "chooseGameFolder", "()V");
+            g_versionName = (*env)->GetStaticMethodID(env, c, "versionName", "()Ljava/lang/String;");
             if ((*env)->ExceptionCheck(env)) {
                 (*env)->ExceptionClear(env);
             }

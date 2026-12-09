@@ -67,6 +67,13 @@ object Native {
         }
     }
 
+    /** D-079: the app's version name, for the engine's About screen. */
+    @JvmStatic
+    fun versionName(): String {
+        val a = activity ?: return "?"
+        return try { a.packageManager.getPackageInfo(a.packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
+    }
+
     /** P15 (D-078): the engine's "Choose Game Folder": the folder picker over the game; a good folder restarts the app. */
     @JvmStatic
     fun chooseGameFolder() {

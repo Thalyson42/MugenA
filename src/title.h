@@ -104,7 +104,8 @@ enum {
 #if defined(MUGEN_PLATFORM_ANDROID)
     ,
     OPTIONS_MENU_VIDEO = 3,         /* MUGEN-UNLEASHED (D-070): renderer and resolution */
-    OPTIONS_MENU_COUNT = 4
+    OPTIONS_MENU_ABOUT = 4,         /* MUGEN-UNLEASHED (D-079): the app's "About" text */
+    OPTIONS_MENU_COUNT = 5
 #else
     ,
     OPTIONS_MENU_COUNT = 3
@@ -132,8 +133,9 @@ enum {
     OPTIONS_GAME_FOLDER = 11,       /* MUGEN-UNLEASHED (D-078): "Choose Game Folder", no GameVars slot either */
     OPTIONS_LOAD_SAVE = -1,
     OPTIONS_DEFAULTS = 12,
-    OPTIONS_RETURN = 13,
-    OPTIONS_MAIN_COUNT = 14
+    OPTIONS_ABOUT = 13,             /* MUGEN-UNLEASHED (D-079): "About", the last item before "Return to Main Menu" */
+    OPTIONS_RETURN = 14,
+    OPTIONS_MAIN_COUNT = 15
 #else
     OPTIONS_TEAM_CONFIG = 8,
     OPTIONS_LOAD_SAVE = 9,
