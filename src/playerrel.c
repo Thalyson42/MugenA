@@ -178,6 +178,19 @@ int Players_ExtendedLayout(void)
     return 0;
 }
 
+/* MUGEN-UNLEASHED (P16): the victory, continue and survival result scenes show only P1/P3 (P2/P4): P5..P8 leave. */
+void Players_DeactivateExtra(void)
+{
+    GameVars *g = g_game;
+    int i;
+
+    for (i = 5; i <= MUGEN_MAIN_PLAYERS; i++) {
+        if (g->players[i] != NULL && g->players[i]->active) {
+            Players_SetActive(i, 0);
+        }
+    }
+}
+
 /*
  * MUGEN-UNLEASHED (P16): the next player of p's team in the order P1 P3 P5 P7 / P2 P4 P6 P8, wrapping around, or NULL
  * when p has no teammate in the main slots. With two players per team this is the original "index + 2, minus 4 when

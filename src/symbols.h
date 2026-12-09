@@ -900,6 +900,7 @@ extern ExprValue g_exprStackValue[128]; /* 0x00505500 */
 Player *MUGEN_CDECL Player_GetNextTeammate(const Player *p);
 int MUGEN_CDECL Player_HasSimulPartner(const Player *p);
 int MUGEN_CDECL Players_ExtendedLayout(void);
+void MUGEN_CDECL Players_DeactivateExtra(void);
 /* 0x00434250 */ Player *MUGEN_CDECL Player_GetActive(int index);
 /* 0x00434280 */ Player *MUGEN_CDECL Player_FindById(int id);
 /* 0x004342a0 */ int MUGEN_CDECL Player_FindIndexById(int id);
