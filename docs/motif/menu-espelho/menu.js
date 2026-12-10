@@ -12,7 +12,8 @@ const glass = document.querySelector("#glass");
 const letters = document.querySelector("#letters");
 const wrap = n => (n % modes.length + modes.length) % modes.length;
 const stepAngle = 23;
-const radius = 268;
+const radius = 285;
+const innerEdge = 54;
 const outerEdge = 332;
 let target = 0;
 let position = 0;
@@ -44,20 +45,31 @@ function makeWord(parent, title) {
   return { group, shadow, ink, width };
 }
 
-// A altura acompanha o vidro, enquanto a borda externa cruza o aro.
-function point(rx, angle) {
+// A faixa mantém largura ao virar sobre os polos. Cada lateral percorre
+// uma elipse própria; as duas chegam ao equador nas posições originais.
+function poleX(edge) {
+  const across = (edge - innerEdge) / (outerEdge - innerEdge);
+  return 594 + 98 * across;
+}
+function arcRadius(edge) {
+  return 640 + edge - poleX(edge);
+}
+function point(edge, angle) {
   const a = angle * Math.PI / 180;
-  return [640 + rx * Math.cos(a), 415 + radius * Math.sin(a)];
+  return [poleX(edge) + arcRadius(edge) * Math.cos(a), 415 + radius * Math.sin(a)];
 }
 function band(lo, hi, inner, outer) {
   return 'M' + point(inner, lo) + 'L' + point(outer, lo) +
-    'A' + outer + ' ' + radius + ' 0 0 1 ' + point(outer, hi) +
-    'L' + point(inner, hi) + 'A' + inner + ' ' + radius + ' 0 0 0 ' + point(inner, lo) + 'Z';
+    'A' + arcRadius(outer) + ' ' + radius + ' 0 0 1 ' + point(outer, hi) +
+    'L' + point(inner, hi) + 'A' + arcRadius(inner) + ' ' + radius + ' 0 0 0 ' + point(inner, lo) + 'Z';
 }
 const rail = document.querySelector("#rail");
+const backing = band(-90, 90, innerEdge, outerEdge);
+node(rail, "path", { d: backing, fill: "#0a1020", opacity: ".55", transform: "translate(-4 4)" });
+node(rail, "path", { d: backing, fill: "#172338", stroke: "#101829", "stroke-width": 2 });
+
 const rows = modes.map((mode, i) => {
   const g = node(items, "g", { class: "item", role: "option", id: "mode-" + i, "aria-label": mode.name });
-  const shadow = node(rail, "path", { fill: "#0a1020", opacity: ".55", transform: "translate(-5 5)" });
   const bevel = node(g, "path", { stroke: "#101829", "stroke-width": 2, "stroke-linejoin": "round" });
   const face = node(g, "path", {});
   const grain = node(g, "path", { fill: "url(#face-dots)", opacity: ".46" });
@@ -66,25 +78,23 @@ const rows = modes.map((mode, i) => {
   g.addEventListener("click", () => {
     if (performance.now() >= ignoreClickUntil) move(wrap(i - wrap(target) + 5) - 5);
   });
-  return { g, shadow, bevel, face, grain, stripes, word };
+  return { g, bevel, face, grain, stripes, word };
 });
 
 function draw() {
-  rows.forEach(({ g, shadow, bevel, face, grain, stripes, word }, i) => {
+  rows.forEach(({ g, bevel, face, grain, stripes, word }, i) => {
     const offset = wrap(i - position + 5.5) - 5.5;
     const angle = offset * stepAngle;
-    const low = Math.max(-90, angle - stepAngle / 2 + 1.1);
-    const high = Math.min(90, angle + stepAngle / 2 - 1.1);
+    const low = Math.max(-90, angle - stepAngle / 2);
+    const high = Math.min(90, angle + stepAngle / 2);
     const active = i === wrap(target);
     g.setAttribute("aria-selected", active);
     g.style.display = low + .4 < high ? "" : "none";
-    shadow.style.display = g.style.display;
     if (g.style.display === "none") return;
     const front = Math.max(0, Math.cos(angle * Math.PI / 180));
     const muted = front < .55;
-    const outline = band(low, high, 54, outerEdge - 1);
+    const outline = band(low, high, innerEdge, outerEdge);
     bevel.setAttribute("d", outline);
-    shadow.setAttribute("d", outline);
     bevel.setAttribute("fill", active ? "#c54333" : muted ? "#263650" : "#556586");
     face.setAttribute("d", band(low + .12, high - .24, 57, outerEdge - 5));
     face.setAttribute("fill", active ? "#f7c763" : muted ? "#1d2b43" : "#2e4163");
@@ -93,7 +103,7 @@ function draw() {
     const lip = Math.min(high - .13, low + .62);
     stripes.setAttribute("d", band(low + .1, lip, 63, outerEdge - 9));
     stripes.setAttribute("fill", active ? "#ffe8a8" : "#7790a3");
-    const [x, y] = point((54 + outerEdge) / 2, angle);
+    const [x, y] = point((innerEdge + outerEdge) / 2, angle);
     const size = Math.min(active ? 3.5 : 2.7, 187 / word.width);
     word.group.setAttribute("transform", 'translate(' + x + ' ' + y + ') scale(' + size * front + ' ' + size * front + ')');
     word.ink.setAttribute("fill", active ? "#172038" : muted ? "#8e9ca6" : "#eee3c6");
