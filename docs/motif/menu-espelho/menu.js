@@ -65,7 +65,11 @@ function band(lo, hi, inner, outer) {
 }
 const rail = document.querySelector("#rail");
 const backing = band(-90, 90, innerEdge, outerEdge);
-node(rail, "path", { d: backing, fill: "#0a1020", opacity: ".55", transform: "translate(-4 4)" });
+const castShadow = document.querySelector("#cast-shadow");
+node(castShadow, "path", {
+  d: backing, fill: "#07121f", opacity: ".56", transform: "translate(-16 9)", filter: "url(#penumbra)"
+});
+node(castShadow, "path", { d: backing, fill: "#081523", opacity: ".45", transform: "translate(-5 3)" });
 node(rail, "path", { d: backing, fill: "#172338", stroke: "#101829", "stroke-width": 2 });
 
 const rows = modes.map((mode, i) => {
