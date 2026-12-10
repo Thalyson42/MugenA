@@ -1,53 +1,73 @@
 <!doctype html>
 <html lang="pt-BR">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MugenA • Menu do espelho</title>
 <style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
-  body { background: #090c1d; display: grid; place-items: center; }
-  main { position: relative; width: min(100vw, 177.87vh); aspect-ratio: 836 / 470; overflow: hidden;
-    background: url(espelho.webp) center / 100% 100%; touch-action: manipulation; user-select: none; }
-  svg.menu { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .glass { position: absolute; inset: 0; clip-path: url(#glass-mask); pointer-events: none; }
-  .glass > * { position: absolute; left: 13%; top: 34%; width: 54%; height: 55%; object-fit: cover; }
-  .item { cursor: pointer; }
-  text { font-family: "Arial Narrow", "Liberation Sans Narrow", Arial, sans-serif; font-weight: 900;
-    font-style: italic; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .menu:focus { outline: none; }
-  .menu:focus-visible { outline: 2px solid #ffe78d; outline-offset: -4px; }
+  * { box-sizing:border-box }
+  body { margin:0; height:100vh; height:100dvh; background:#101525; display:grid; place-items:center }
+  main { position:relative; width:min(100vw,177.77778vh); width:min(100vw,177.77778dvh); aspect-ratio:16/9; overflow:hidden; touch-action:none; user-select:none }
+  svg.scene, svg.menu { position:absolute; inset:0; width:100%; height:100% }
+  .menu:focus { outline:none } .menu:focus-visible { outline:2px solid #ffdd9a; outline-offset:-4px }
+  .glass { position:absolute; left:29.0625%; top:20.416667%; width:41.875%; aspect-ratio:1; border-radius:50%; overflow:hidden; pointer-events:none }
+  .glass > * { width:100%; height:100%; object-fit:cover }
+  .item { cursor:pointer } .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 </style>
 <main aria-label="Prévia do menu inicial MugenA">
-  <div class="glass" id="glass"></div>
-  <p class="sr" id="instructions">Use as setas para cima e para baixo ou toque em uma opção para girar a roleta.</p>
-  <svg class="menu" viewBox="0 0 836 470" tabindex="0" role="listbox" aria-label="Modos de jogo" aria-describedby="instructions">
+  <svg class="scene" viewBox="0 0 1280 720" aria-hidden="true">
     <defs>
-      <clipPath id="glass-mask" clipPathUnits="objectBoundingBox">
-        <path transform="scale(.00119617 .00212766)" d="M109 286 C109 224 202 177 321 166 Q338 192 357 166 C464 174 551 219 555 281 C558 351 462 402 365 408 Q343 384 319 402 Q300 385 290 407 C193 401 110 345 109 286Z"/>
-      </clipPath>
-      <linearGradient id="gold" x2=".22" y2="1">
-        <stop stop-color="#fff0a4"/><stop offset=".16" stop-color="#c77d23"/><stop offset=".45" stop-color="#ffeeb3"/><stop offset=".71" stop-color="#b4631e"/><stop offset="1" stop-color="#ffcb61"/>
-      </linearGradient>
-      <linearGradient id="navy" x2=".53" y2="1">
-        <stop stop-color="#354e7e"/><stop offset=".42" stop-color="#183455"/><stop offset="1" stop-color="#101a33"/>
-      </linearGradient>
-      <linearGradient id="hot" x2=".85" y2=".4">
-        <stop stop-color="#b41d18"/><stop offset=".65" stop-color="#e3371f"/><stop offset="1" stop-color="#fa6427"/>
-      </linearGradient>
-      <pattern id="dots" width="3.8" height="3.8" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
-        <circle cx="1" cy="1" r=".72" fill="#0d0d20"/>
+      <pattern id="print" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
+        <circle cx="3" cy="3" r="2.6" fill="#101932"/>
       </pattern>
-      <clipPath id="wheel-window"><path id="window-path"/></clipPath>
+      <pattern id="fine" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
+        <path d="M0 0v5" stroke="#5868a1" stroke-width="1"/>
+      </pattern>
+      <pattern id="face-dots" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(20)">
+        <circle cx="1.5" cy="1.5" r="1.05" fill="currentColor"/>
+      </pattern>
+      <linearGradient id="glass-ink" x2=".6" y2="1">
+        <stop stop-color="#28586e"/><stop offset=".55" stop-color="#183749"/><stop offset="1" stop-color="#112335"/>
+      </linearGradient>
+      <g id="edge-print">
+        <path d="M0 0H202L68 125l74-41L0 238Z" fill="#111a37"/>
+        <path d="M0 0h125L0 138Z" fill="#e14a37"/>
+        <path d="M0 22 27 0h43L0 78Z" fill="#fbca87"/>
+        <path d="M0 114 100 22 0 153Z" fill="#111a37"/>
+        <path d="M0 177 128 64 31 165 63 148 0 211Z" fill="#17223c"/>
+        <path d="M0 220 190 65 0 259Z" fill="url(#print)"/>
+      </g>
     </defs>
+    <rect width="1280" height="720" fill="#283d78"/>
+    <!-- Blocos de tinta, retícula e cortes diagonais de cartaz impresso. -->
+    <path d="M0 424 399 40 329 149 525 0h234L0 713Z" fill="#344d8e"/>
+    <path d="M0 550 300 274 233 354 454 170 0 607Z" fill="url(#fine)"/>
+    <path d="m0 680 357-310-195 195L816 0h23L0 720Z" fill="#40588e"/>
+    <path d="M0 720 340 435 298 492 474 358 504 335 53 720Z" fill="#202f5b"/>
+    <path d="M478 720 1280 68v652Z" fill="#233564"/>
+    <path d="m786 720 494-452v75l-201 186 83-52-239 243Z" fill="#324780"/>
+    <path d="M968 720 1280 451v269Z" fill="url(#print)" opacity=".68"/>
+    <path d="M0 0h471L0 378Z" fill="url(#print)" opacity=".54"/>
+    <use href="#edge-print"/><use href="#edge-print" transform="translate(1280 720) rotate(180)"/>
+    <g fill="#141d38"><path d="m1239 0-181 157L1190 0Z"/><path d="m1280 5-118 94 118-115Z"/></g>
+    <circle cx="640" cy="415" r="282" fill="#0e1728"/>
+    <circle cx="640" cy="415" r="278" fill="#c98756"/>
+    <circle cx="640" cy="415" r="274" fill="#ffe1a0"/>
+    <circle cx="640" cy="415" r="271" fill="#101b2c"/>
+    <circle cx="640" cy="415" r="268" fill="url(#glass-ink)"/>
+    <image href="mugena.webp" x="430" y="2" width="420" height="128" preserveAspectRatio="xMidYMid meet"/>
+  </svg>
+  <div class="glass" id="glass"></div>
+  <p class="sr" id="instructions">Use as setas para cima e para baixo, toque em uma opção ou deslize na vertical para girar.</p>
+  <svg class="menu" viewBox="0 0 1280 720" tabindex="0" role="listbox" aria-label="Modos de jogo" aria-describedby="instructions">
+    <defs><g id="letters"></g></defs>
     <g id="rail" aria-hidden="true"></g>
-    <g id="items" clip-path="url(#wheel-window)"></g>
-    <g aria-hidden="true" transform="translate(511 285)">
-      <path d="M-11 -9 L2 -7 L16 0 L1 9 L-14 8 L-6 0Z" fill="#0c1021" stroke="#0c1021" stroke-width="3"/>
-      <path d="M-12 -8 L1 -7 L13 0 L0 6 L-13 7 L-5 0Z" fill="url(#gold)"/>
+    <g id="items"></g>
+    <g aria-hidden="true" pointer-events="none" transform="translate(694 415)" stroke-linejoin="round">
+      <path d="m-11-15 24 15-24 15 4-15Z" fill="#12192b" stroke="#12192b" stroke-width="5"/>
+      <path d="m-12-12 22 12-22 12 4-12Z" fill="#ffde89" stroke="#ad512b" stroke-width="1.4"/>
     </g>
   </svg>
 </main>
+<script src="lettering.js"></script>
 <script src="menu.js"></script>
 </html>

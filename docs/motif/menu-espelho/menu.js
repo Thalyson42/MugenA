@@ -1,79 +1,100 @@
 // Mesma ordem de title_item_defaults em src/motif.c.
-// Quando a arte chegar, cada entrada aceita media: { type: "image" ou "video", src: "arquivo" }.
+// Cada modo aceita media: { type: "image" ou "video", src: "arquivo" }.
 const modes = [
   { name: "Arcade" }, { name: "VS Mode" }, { name: "Team Arcade" },
   { name: "Team Versus" }, { name: "Team Co-op" }, { name: "Survival" },
   { name: "Survival Co-op" }, { name: "Training" }, { name: "Watch" },
   { name: "Options" }, { name: "Exit" }
 ];
-
 const svg = document.querySelector(".menu");
 const items = document.querySelector("#items");
-const rail = document.querySelector("#rail");
 const glass = document.querySelector("#glass");
-const stepAngle = 17;
+const letters = document.querySelector("#letters");
 const wrap = n => (n % modes.length + modes.length) % modes.length;
+const stepAngle = 23;
+const radius = 268;
 let target = 0;
 let position = 0;
 let frame = 0;
 
 function node(parent, tag, attrs) {
-  const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value);
-  parent.append(element);
-  return element;
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
+  parent.append(el);
+  return el;
+}
+for (const [letter, path] of Object.entries(letterShapes)) {
+  node(letters, "path", { id: "glyph-" + letter, d: path, "fill-rule": "evenodd" });
 }
 
-// Each row spans two concentric elliptical arcs along the right edge of the glass.
-function point(rx, ry, degrees) {
-  const a = degrees * Math.PI / 180;
-  return [335 + rx * Math.cos(a), 285 + ry * Math.sin(a)];
+function makeWord(parent, title) {
+  const id = "word-" + title.replaceAll(/[^a-z0-9]/gi, "");
+  const source = node(letters, "g", { id });
+  let width = 0;
+  for (const letter of title.toUpperCase()) {
+    if (letter === " ") { width += 3.1; continue; }
+    node(source, "use", { href: "#glyph-" + letter, x: width });
+    width += (letterWidths[letter] || 7) + 1;
+  }
+  const group = node(parent, "g", { "pointer-events": "none" });
+  const centered = node(group, "g", { transform: 'skewX(-11) translate(' + (-width / 2 + 1) + ' -5)' });
+  const shadow = node(centered, "use", { href: "#" + id, x: .55, y: .7 });
+  const ink = node(centered, "use", { href: "#" + id });
+  return { group, shadow, ink, width };
 }
 
-function segment(lo, hi, innerX, innerY, outerX, outerY) {
-  return `M${point(innerX, innerY, lo)} L${point(outerX, outerY, lo)}
-    A${outerX} ${outerY} 0 0 1 ${point(outerX, outerY, hi)}
-    L${point(innerX, innerY, hi)} A${innerX} ${innerY} 0 0 0 ${point(innerX, innerY, lo)} Z`;
+// Mesma coordenada vertical nas duas bordas. No equador, a faixa cobre o
+// vidro. Nos polos, ambas as bordas chegam ao mesmo ponto do aro circular.
+function point(rx, angle) {
+  const a = angle * Math.PI / 180;
+  return [640 + rx * Math.cos(a), 415 + radius * Math.sin(a)];
 }
-
-const edge = 43;
-const rim = segment(-edge - 1, edge + 1, 180, 162, 445, 206);
-node(rail, "path", { d: rim, transform: "translate(2 5)", fill: "#070b19", stroke: "#070b19", "stroke-width": 5 });
-node(rail, "path", { d: rim, fill: "url(#gold)", stroke: "#241321", "stroke-width": 2.4 });
-document.querySelector("#window-path").setAttribute("d", segment(-edge, edge, 184, 163, 441, 203));
+function band(lo, hi, inner, outer) {
+  return 'M' + point(inner, lo) + 'L' + point(outer, lo) +
+    'A' + outer + ' ' + radius + ' 0 0 1 ' + point(outer, hi) +
+    'L' + point(inner, hi) + 'A' + inner + ' ' + radius + ' 0 0 0 ' + point(inner, lo) + 'Z';
+}
+node(document.querySelector("#rail"), "path", { d: band(-90, 90, 52, radius), fill: "#101829" });
 
 const rows = modes.map((mode, i) => {
   const g = node(items, "g", { class: "item", role: "option", id: "mode-" + i, "aria-label": mode.name });
-  const face = node(g, "path", { stroke: "#121427", "stroke-width": 2.6 });
-  const texture = node(g, "path", { fill: "url(#dots)", opacity: ".30" });
-  const line = node(g, "path", { fill: "none", "stroke-width": 1 });
-  const label = node(g, "text", { stroke: "#11152a", "stroke-width": 2.5, "paint-order": "stroke" });
-  label.textContent = mode.name.toUpperCase();
+  const bevel = node(g, "path", {});
+  const face = node(g, "path", {});
+  const grain = node(g, "path", { fill: "url(#face-dots)", opacity: ".46" });
+  const stripes = node(g, "path", {});
+  const word = makeWord(g, mode.name);
   g.addEventListener("click", () => {
-    const distance = wrap(i - wrap(target) + 5) - 5;
-    move(distance);
+    if (performance.now() >= ignoreClickUntil) move(wrap(i - wrap(target) + 5) - 5);
   });
-  return { g, face, texture, line, label };
+  return { g, bevel, face, grain, stripes, word };
 });
 
 function draw() {
-  rows.forEach(({ g, face, texture, line, label }, i) => {
+  rows.forEach(({ g, bevel, face, grain, stripes, word }, i) => {
     const offset = wrap(i - position + 5.5) - 5.5;
     const angle = offset * stepAngle;
+    const low = Math.max(-90, angle - stepAngle / 2 + .22);
+    const high = Math.min(90, angle + stepAngle / 2 - .22);
     const active = i === wrap(target);
-    g.style.display = Math.abs(offset) < 3.1 ? "" : "none";
     g.setAttribute("aria-selected", active);
+    g.style.display = low + .4 < high ? "" : "none";
     if (g.style.display === "none") return;
-    const d = segment(angle - 8.35, angle + 8.35, 185, 163, 440, 202);
-    face.setAttribute("d", d);
-    face.setAttribute("fill", active ? "url(#hot)" : "url(#navy)");
-    texture.setAttribute("d", segment(angle - 7.8, angle + 7.8, 397, 195, 438, 201));
-    line.setAttribute("d", segment(angle - 7.45, angle + 7.45, 189, 164, 436, 201));
-    line.setAttribute("stroke", active ? "#ffe386" : "#69809b");
-    const [x, y] = point(309, 182, angle);
-    label.setAttribute("transform", `translate(${x} ${y}) rotate(${angle * .15}) skewX(-5)`);
-    label.setAttribute("font-size", active ? 27 : 18.5);
-    label.setAttribute("fill", active ? "#fff4a5" : "#f2eddb");
+    const front = Math.max(0, Math.cos(angle * Math.PI / 180));
+    const muted = front < .55;
+    bevel.setAttribute("d", band(low, high, 54, 267));
+    bevel.setAttribute("fill", active ? "#c54333" : muted ? "#263650" : "#556586");
+    face.setAttribute("d", band(low + .12, high - .24, 57, 263));
+    face.setAttribute("fill", active ? "#f7c763" : muted ? "#1d2b43" : "#2e4163");
+    grain.setAttribute("d", band(low + .12, high - .24, 226, 263));
+    grain.style.color = active ? "#c5693c" : "#16253d";
+    const lip = Math.min(high - .13, low + .62);
+    stripes.setAttribute("d", band(low + .1, lip, 63, 259));
+    stripes.setAttribute("fill", active ? "#ffe8a8" : "#7790a3");
+    const [x, y] = point(161, angle);
+    const size = Math.min(active ? 3.5 : 2.7, 187 / word.width);
+    word.group.setAttribute("transform", 'translate(' + x + ' ' + y + ') scale(' + size * front + ' ' + size * front + ')');
+    word.ink.setAttribute("fill", active ? "#172038" : muted ? "#8e9ca6" : "#eee3c6");
+    word.shadow.setAttribute("fill", active ? "#eb814a" : "#131d32");
   });
   svg.setAttribute("aria-activedescendant", "mode-" + wrap(target));
 }
@@ -82,14 +103,11 @@ function changeMedia() {
   const media = modes[wrap(target)].media;
   glass.replaceChildren();
   if (!media) return;
-  const layer = document.createElement(media.type === "video" ? "video" : "img");
-  if (media.type === "video") {
-    layer.muted = layer.loop = layer.autoplay = layer.playsInline = true;
-  } else {
-    layer.alt = "";
-  }
-  layer.src = media.src;
-  glass.append(layer);
+  const el = document.createElement(media.type === "video" ? "video" : "img");
+  if (media.type === "video") el.muted = el.loop = el.autoplay = el.playsInline = true;
+  else el.alt = "";
+  el.src = media.src;
+  glass.append(el);
 }
 
 function move(delta) {
@@ -99,7 +117,7 @@ function move(delta) {
   cancelAnimationFrame(frame);
   const start = position;
   const began = performance.now();
-  const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 190;
+  const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220;
   function animate(now) {
     const t = duration ? Math.min(1, (now - began) / duration) : 1;
     position = target + (start - target) * (1 - t) ** 3;
@@ -114,5 +132,19 @@ document.addEventListener("keydown", event => {
   event.preventDefault();
   move(event.key === "ArrowDown" ? 1 : -1);
 });
+let drag = null;
+let ignoreClickUntil = 0;
+svg.addEventListener("pointerdown", event => {
+  if (event.isPrimary && event.button === 0) drag = { y: event.clientY, id: event.pointerId };
+});
+window.addEventListener("pointerup", event => {
+  if (event.pointerId !== drag?.id) return;
+  const distance = event.clientY - drag.y;
+  drag = null;
+  if (Math.abs(distance) < Math.max(12, svg.clientHeight * .045)) return;
+  ignoreClickUntil = performance.now() + 350;
+  move(distance < 0 ? 1 : -1);
+});
+window.addEventListener("pointercancel", () => { drag = null; });
 draw();
 changeMedia();
