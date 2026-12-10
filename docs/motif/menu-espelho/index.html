@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MugenA • Menu do espelho</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: #090c1d; display: grid; place-items: center; }
+  main { position: relative; width: min(100vw, 177.87vh); aspect-ratio: 836 / 470; overflow: hidden;
+    background: url(espelho.webp) center / 100% 100%; touch-action: manipulation; user-select: none; }
+  svg.menu { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .glass { position: absolute; inset: 0; clip-path: url(#glass-mask); pointer-events: none; }
+  .glass > * { position: absolute; left: 13%; top: 34%; width: 54%; height: 55%; object-fit: cover; }
+  .item { cursor: pointer; }
+  text { font-family: "Arial Narrow", "Liberation Sans Narrow", Arial, sans-serif; font-weight: 900;
+    font-style: italic; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .menu:focus { outline: none; }
+  .menu:focus-visible { outline: 2px solid #ffe78d; outline-offset: -4px; }
+</style>
+<main aria-label="Prévia do menu inicial MugenA">
+  <div class="glass" id="glass"></div>
+  <p class="sr" id="instructions">Use as setas para cima e para baixo ou toque em uma opção para girar a roleta.</p>
+  <svg class="menu" viewBox="0 0 836 470" tabindex="0" role="listbox" aria-label="Modos de jogo" aria-describedby="instructions">
+    <defs>
+      <clipPath id="glass-mask" clipPathUnits="objectBoundingBox">
+        <path transform="scale(.00119617 .00212766)" d="M109 286 C109 224 202 177 321 166 Q338 192 357 166 C464 174 551 219 555 281 C558 351 462 402 365 408 Q343 384 319 402 Q300 385 290 407 C193 401 110 345 109 286Z"/>
+      </clipPath>
+      <linearGradient id="gold" x2=".22" y2="1">
+        <stop stop-color="#fff0a4"/><stop offset=".16" stop-color="#c77d23"/><stop offset=".45" stop-color="#ffeeb3"/><stop offset=".71" stop-color="#b4631e"/><stop offset="1" stop-color="#ffcb61"/>
+      </linearGradient>
+      <linearGradient id="navy" x2=".53" y2="1">
+        <stop stop-color="#354e7e"/><stop offset=".42" stop-color="#183455"/><stop offset="1" stop-color="#101a33"/>
+      </linearGradient>
+      <linearGradient id="hot" x2=".85" y2=".4">
+        <stop stop-color="#b41d18"/><stop offset=".65" stop-color="#e3371f"/><stop offset="1" stop-color="#fa6427"/>
+      </linearGradient>
+      <pattern id="dots" width="3.8" height="3.8" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
+        <circle cx="1" cy="1" r=".72" fill="#0d0d20"/>
+      </pattern>
+      <clipPath id="wheel-window"><path id="window-path"/></clipPath>
+    </defs>
+    <g id="rail" aria-hidden="true"></g>
+    <g id="items" clip-path="url(#wheel-window)"></g>
+    <g aria-hidden="true" transform="translate(511 285)">
+      <path d="M-11 -9 L2 -7 L16 0 L1 9 L-14 8 L-6 0Z" fill="#0c1021" stroke="#0c1021" stroke-width="3"/>
+      <path d="M-12 -8 L1 -7 L13 0 L0 6 L-13 7 L-5 0Z" fill="url(#gold)"/>
+    </g>
+  </svg>
+</main>
+<script src="menu.js"></script>
+</html>
