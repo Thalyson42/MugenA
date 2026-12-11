@@ -1711,18 +1711,6 @@ void Round_PlacePlayers(void)
         p->pos.x = sx[i + 1] * (k / g->stage.unit);
         p->pos.y = sy[i + 1] * (k / g->stage.unit);
     }
-    /* P16 diagnostic, REMOVER-NO-RELEASE: the real start positions, instead of guessing from screenshots */
-    if (g->players[5] != NULL || g->players[6] != NULL) {
-        Log_Printf("simul-pos: unit %.0f gamecoord %.0f bounds %i..%i startx %i %i %i %i |", g->stage.unit, k,
-                   g->stage.leftbound, g->stage.rightbound, g->stage.startx[0], g->stage.startx[1],
-                   g->stage.startx[2], g->stage.startx[3]);
-        for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
-            if (g->players[i] != NULL) {
-                Log_Printf(" P%i %.1f", i, g->players[i]->pos.x);
-            }
-        }
-        Log_Printf("\n");
-    }
 }
 
 /*
