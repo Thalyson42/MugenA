@@ -7,6 +7,12 @@
   * { box-sizing:border-box }
   body { margin:0; height:100vh; height:100dvh; background:#101525; display:grid; place-items:center }
   main { position:relative; width:min(100vw,177.77778vh); width:min(100vw,177.77778dvh); aspect-ratio:16/9; overflow:hidden; touch-action:none; user-select:none }
+  /* A página e as calhas giram juntas. A faixa é mais larga que a diagonal visível. */
+  .quadrinhos { position:absolute; inset:0; container-type:size; overflow:hidden; background:#fff; pointer-events:none }
+  .pagina { position:absolute; left:50%; top:50%; transform:rotate(15deg) }
+  .coluna { position:absolute; width:28.125cqw; top:-44cqw }
+  .tira { position:absolute; width:100%; display:flex; background:white; padding:.32cqw; gap:.64cqw }
+  .tira img { display:block; width:0; flex:1; height:100%; object-fit:cover; border:.31cqw solid #101010 }
   /* Centro do conjunto (665, 415) no desenho de 1280 × 720. */
   .assembly { position:absolute; inset:0; transform-origin:51.953125% 57.638889%;
     transform:translate(-1.953125%, -7.638889%) scale(1.12) }
@@ -17,13 +23,11 @@
   .item { cursor:pointer } .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 </style>
 <main aria-label="Prévia do menu inicial MugenA">
+  <div class="quadrinhos" aria-hidden="true"><div class="pagina"></div></div>
   <svg class="scene" viewBox="0 0 1280 720" aria-hidden="true">
     <defs>
       <pattern id="print" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
         <circle cx="3" cy="3" r="2.6" fill="#101932"/>
-      </pattern>
-      <pattern id="fine" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
-        <path d="M0 0v5" stroke="#5868a1" stroke-width="1"/>
       </pattern>
       <pattern id="face-dots" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(20)">
         <circle cx="1.5" cy="1.5" r="1.05" fill="currentColor"/>
@@ -40,14 +44,7 @@
         <path d="M0 220 190 65 0 259Z" fill="url(#print)"/>
       </g>
     </defs>
-    <rect width="1280" height="720" fill="#283d78"/>
-    <!-- Blocos de tinta, retícula e cortes diagonais de cartaz impresso. -->
-    <path d="M0 424 399 40 329 149 525 0h234L0 713Z" fill="#344d8e"/>
-    <path d="M0 550 300 274 233 354 454 170 0 607Z" fill="url(#fine)"/>
-    <path d="m0 680 357-310-195 195L816 0h23L0 720Z" fill="#40588e"/>
-    <path d="M0 720 340 435 298 492 474 358 504 335 53 720Z" fill="#202f5b"/>
-    <path d="M478 720 1280 68v652Z" fill="#233564"/>
-    <path d="m786 720 494-452v75l-201 186 83-52-239 243Z" fill="#324780"/>
+    <!-- A impressão nos cantos e o letreiro ficam sobre os quadrinhos. -->
     <path d="M968 720 1280 451v269Z" fill="url(#print)" opacity=".68"/>
     <path d="M0 0h471L0 378Z" fill="url(#print)" opacity=".54"/>
     <use href="#edge-print"/><use href="#edge-print" transform="translate(1280 720) rotate(180)"/>
@@ -98,6 +95,7 @@
     </svg>
   </div>
 </main>
+<script src="quadrinhos.js"></script>
 <script src="lettering.js"></script>
 <script src="menu.js"></script>
 </html>
