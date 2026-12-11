@@ -16,6 +16,9 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#ifdef __ANDROID__
+#include "title_video.h"
+#endif
 
 /* Gameflow states returned by Title_Run / Options_Run (see Gameflow_Run). */
 #define GAMEFLOW_TITLE      4
@@ -166,6 +169,9 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
         g_titleInfoShown = 1;
         st->show_info = g->first_run;
     }
+#ifdef __ANDROID__
+    st->video_item = -1;
+#endif
     screen->bg = g->title_bg;
     screen->scale = (float)g->motif_scale;
     screen->bgm = &g->title_bgm;
@@ -182,6 +188,9 @@ int Title_End(ScreenLoop *screen, TitleState *st)
 {
     GameVars *g = g_game;
 
+#ifdef __ANDROID__
+    TitleVideo_Free(st->video);
+#endif
     g->game_mode = st->item;
     g->game_mode_side = st->chosen_side - 1;
     memset(st, 0, sizeof(*st));
@@ -417,6 +426,16 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     if (g->skip_draw) {
         return 1;
     }
+
+#ifdef __ANDROID__
+    if (st->item != st->video_item) {
+        TitleVideo_Free(st->video);
+        st->video_item = st->item;
+        st->video = TitleVideo_Create(st->item);
+    }
+    TitleVideo_SetPlayback(st->video, !st->chosen && !st->box_moving && !g->demo_mode && !g->defocus_paused);
+    TitleVideo_Draw(st->video, (float)g_targetWidth, (float)g_targetHeight);
+#endif
 
     /* the menu, clipped to its window; items slide out sideways while the info box shows */
     {

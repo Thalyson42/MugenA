@@ -287,7 +287,7 @@ if(TRUE)
     list(APPEND _shader_headers "${_shader_out}")
   endforeach()
 
-  add_library(mugen_core OBJECT ${MUGEN_SOURCES} ${_shader_headers})
+  add_library(mugen_core OBJECT ${MUGEN_SOURCES} ${_shader_headers} android/app/src/main/cpp/title_video.c)
   target_include_directories(mugen_core PRIVATE ${MUGEN_ANDROID_ENGINE_INCLUDES} "${_shader_dir}")
   target_compile_definitions(mugen_core PRIVATE MUGEN_PLATFORM_ANDROID=1)
   target_link_libraries(mugen_core PRIVATE lua51 png12 minizip cgltf stb_image ${MUGEN_ZLIB})
