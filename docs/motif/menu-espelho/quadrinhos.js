@@ -16,6 +16,9 @@
   const pagina = document.querySelector(".pagina");
   const largura = 360;
   const velocidade = 36;
+  const carrossel = document.createElement("div");
+  carrossel.className = "faixa";
+  pagina.append(carrossel);
   const medida = unidades => (unidades / 12.8) + "cqw";
   const focoVertical = new Map([[1, 12], [4, 12], [6, 15], [9, 15], [10, 15], [13, 15],
     [15, 12], [17, 7], [19, 15], [21, 25], [23, 18], [24, 26], [26, 20],
@@ -54,7 +57,7 @@
       trilho.append(criarTira(faixa, ciclo + repetido));
       repetido += faixa[0];
     }
-    pagina.append(trilho);
+    carrossel.append(trilho);
     const animacao = trilho.animate(
       [{ transform: "translateY(-100%)" }, { transform: "translateY(0)" }],
       { duration: ciclo * 1000 / velocidade, iterations: Infinity, delay: -(ciclo - inicio) * 1000 / velocidade }
@@ -63,10 +66,22 @@
     return animacao;
   }
 
-  const animacoes = [
-    coluna(esquerda, -2, 5930), coluna(direita, -1, 3030),
-    coluna(esquerda, 0, 2620), coluna(direita, 1, 6110)
-  ];
+  // A segunda página entra pela direita enquanto a primeira sai pela esquerda.
+  // Duas voltas horizontais por volta vertical fecham o ciclo na mesma imagem.
+  const animacoes = [];
+  for (const inicio of [0, 4]) {
+    animacoes.push(
+      coluna(esquerda, inicio, 5930), coluna(direita, inicio + 1, 3030),
+      coluna(esquerda, inicio + 2, 2620), coluna(direita, inicio + 3, 6110)
+    );
+  }
+  const duracao = animacoes[0].effect.getTiming().duration;
+  const lateral = carrossel.animate(
+    [{ transform: "translateX(0)" }, { transform: "translateX(-100%)" }],
+    { duration: duracao / 2, iterations: Infinity }
+  );
+  lateral.pause();
+  animacoes.push(lateral);
   const imagens = Array.from(pagina.querySelectorAll("img"));
   Promise.allSettled(imagens.map(imagem => imagem.decode())).then(() => {
     for (const animacao of animacoes) animacao.play();
