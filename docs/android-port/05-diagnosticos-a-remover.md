@@ -38,4 +38,3 @@
 3. Item 5: apagar os dois passos do workflow e `android/tools/`.
 4. Item 8: apagar `mugen_perf.c`, `src/platform/perf_hooks.h`, a chamada em `gfx.c`, as três marcas em `gameloop.c`, os macros `PERF_DIAG/PERF_CALL` (se `mugen_spritediag.c` ainda existir) e os nomes `SDL_UpdateRect SDL_Flip Timer_WaitFrame Timer_ResetFrame` do `--wrap`. Itens 6–7: no P11.
 5. Conferir com os `grep` do topo; rodar um boot no aparelho (menu → luta → Home → voltar) para ver que nada dependia deles.
-| 10 | Posições iniciais do Simul expandido | `Round_PlacePlayers` em `src/matchload.c` (bloco `REMOVER-NO-RELEASE`) | `simul-pos:` (em `mugen.log`/logcat `mugen`) | ver as posições reais de P1..P8 por stage (P16) | P16 aprovado no aparelho |
