@@ -51,6 +51,7 @@ int Continue_Init(ScreenLoop *screen, void *state_)
     if (o != NULL && o->active) {
         Players_SetActive(o->index, 0);
     }
+    Players_DeactivateExtra();     /* MUGEN-UNLEASHED (P16): P5..P8 are not part of these scenes */
     Player_Reset(state->p);
     Player_ChangeState(5500, state->p);
     state->p->pos.x = g_game->camera_offset_x;

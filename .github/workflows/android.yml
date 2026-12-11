@@ -29,6 +29,13 @@ jobs:
           cmake --build build/platform-tests
           ctest --test-dir build/platform-tests --output-on-failure
 
+      - name: Host tests of the expanded simul (P16)
+        run: |
+          # simul_layout.h rules + real src/playerrel.c (FindEnemy, EnemyNear, partner ring) over in-memory players.
+          cmake -S tests/simul -B build/simul-tests -G Ninja
+          cmake --build build/simul-tests
+          ctest --test-dir build/simul-tests --output-on-failure
+
       - name: Android SDK components (NDK r27 LTS, CMake 3.22.1)
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true

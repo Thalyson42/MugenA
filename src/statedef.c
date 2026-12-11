@@ -42,14 +42,9 @@ void StateRunCtx_Init(StateRunCtx *ctx, Player *p)
             ctx->leader = g->players[2];
         }
     }
-    if (p == g->players[1]) {
-        ctx->partner = g->players[3];
-    } else if (p == g->players[3]) {
-        ctx->partner = g->players[1];
-    } else if (p == g->players[2]) {
-        ctx->partner = g->players[4];
-    } else if (p == g->players[4]) {
-        ctx->partner = g->players[2];
+    /* the next main player of the team (P1 -> P3 -> P5 -> P7 -> P1; P1 <-> P3 with two per team, as before) */
+    if (p->index >= 1 && p->index <= MUGEN_MAIN_PLAYERS && p == g->players[p->index]) {
+        ctx->partner = Player_GetNextTeammate(p);
     }
     parent = NULL;
     if (p->helper == 1 && p->parent != NULL && p->parent->id == p->parent_id && p->parent->active != 0) {

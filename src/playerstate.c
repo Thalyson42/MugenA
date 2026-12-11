@@ -632,13 +632,10 @@ ko_done:
             }
         }
         /* a KOed simul partner does not push */
-        if ((p == g->players[1] && g->players[3] != NULL) || (p == g->players[3] && g->players[1] != NULL) ||
-            (p == g->players[2] && g->players[4] != NULL) || (p == g->players[4] && g->players[2] != NULL)) {
+        if (Player_HasSimulPartner(p)) {
             p->playerpush = 0;
         }
-        if (p->state_no == 5150 && p->state_time >= 10 &&
-            ((p == g->players[1] && g->players[3] != NULL) || (p == g->players[3] && g->players[1] != NULL) ||
-             (p == g->players[2] && g->players[4] != NULL) || (p == g->players[4] && g->players[2] != NULL))) {
+        if (p->state_no == 5150 && p->state_time >= 10 && Player_HasSimulPartner(p)) {
             p->screenbound = 0;
             p->movecamera_y = 0;
             p->movecamera_x = 0;

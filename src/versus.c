@@ -371,7 +371,8 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
     }
     for (side = 0; side < 2; side++) {
         const SelectCell *cell = state->cells[side][0];
-        if ((unsigned int)(g_game->teams[side].members[0].count - 1) <= 1 && cell != NULL && cell->sprites != NULL &&
+        /* MUGEN-UNLEASHED (P16): the portrait of a 3 or 4 character team too (was 1 or 2) */
+        if ((unsigned int)(g_game->teams[side].members[0].count - 1) < MUGEN_TEAM_MAX_SLOTS && cell != NULL && cell->sprites != NULL &&
             KeyedArray_Find(cell->sprites->sprites, 9000, 1) != -1) {
             Vs_DrawFace(&vs->sides[side].face, cell);
         }
@@ -385,7 +386,7 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
             if (state->cells[side][0] != NULL) {
                 FontSpec_DrawText(&l->name_font, state->cells[side][0]->name, x, y);
             }
-        } else if (*count == 2) {
+        } else if (*count >= 2 && *count <= MUGEN_TEAM_MAX_SLOTS) {      /* P16: the names of up to 4 characters */
             int i;
             for (i = 0; i < *count; i++) {
                 if (state->cells[side][i] != NULL) {
@@ -637,6 +638,7 @@ int WinScreen_Init(ScreenLoop *screen, void *state_)
     if (o != NULL && o->active) {
         Players_SetActive(o->index, 0);
     }
+    Players_DeactivateExtra();     /* MUGEN-UNLEASHED (P16): P5..P8 are not part of these scenes */
     if (state->p != NULL) {
         Player *p = state->p;
         Players_SetActive(p->index, 1);

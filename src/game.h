@@ -24,6 +24,8 @@ enum {
     KEY_COUNT = 13
 };
 
+#include "simul_layout.h"   /* MUGEN-UNLEASHED (P16): MUGEN_MAIN_PLAYERS, MUGEN_FIRST_HELPER, ... */
+
 /* Key value meaning "unassigned" in keyboard (KEY_NONE) and joystick (JOY_NONE) maps. */
 #define KEY_NONE 0x200
 #define JOY_NONE 0x80
@@ -320,22 +322,23 @@ typedef struct GameVars {
     int psx_delay;                         /* 0x1214C [Input] PSXDelay */
     int input_dir_mode;                    /* 0x12150 [Input] InputDirMode */
     IntArray key_codes;                    /* 0x12154 keyboard codes typed this frame (Screen_Run), 32 entries */
-    int player_slots;                      /* 0x12164 helper_max + 4: highest player index */
+    int player_slots;                      /* 0x12164 helper_max + MUGEN_MAIN_PLAYERS (was + 4): highest player index */
     int helper_slots;                      /* 0x12168 helper_max */
     int unused_1216C;                      /* 0x1216C 4 at start-up, never read */
     int players_active;                    /* 0x12170 players with Player.active set (Players_SetActive) */
     struct CharData *player_chars[64];     /* 0x12174 by player number: character data from the player cache (Team_CreatePlayers) */
-    struct Player *players[65];            /* 0x12274 players by Player.index */
+    struct Player *players[MUGEN_PLAYERS_ARRAY];            /* 0x12274 players by Player.index */
     int unused_12378[4];                   /* 0x12378 1, 1, 0, 0 at start-up and in quick VS / demo set-up, never read */
     char pad_12388[0x12474 - 0x12388];
     int players_first;                     /* 0x12474 lowest index of an active player (players[]) */
     int players_last;                      /* 0x12478 highest index of an active player, -1 none */
-    struct Player *hit_players[65];        /* 0x1247C players that can collide this tick (Players_CheckHits), NULL terminated */
+    struct Player *hit_players[MUGEN_PLAYERS_ARRAY];        /* 0x1247C players that can collide this tick (Players_CheckHits), NULL terminated */
     int hit_player_count;                  /* 0x12580 entries in hit_players */
     int player_id_next;                    /* 0x12584 next Player.id */
     int player_tick[65];                   /* 0x12588 by Player.index: commands of the player are cleared while set; the player
-                                              runs this tick (Round_Tick); [64] (0x12688): a helper was created this
-                                              tick, Round_Tick runs Player_Update again */
+                                              runs this tick (Round_Tick). Index 64 is a real player since P16 (the last
+                                              helper, HelperMax 56): the "a helper was created this tick" flag that the
+                                              original kept in [64] (0x12688) is g_helperCreatedFlag. */
     int input_enabled;                     /* 0x1268C player input is processed only while set */
     int hits_enabled;                      /* 0x12690 Players_CheckHits runs (set by Match_Start and the fight states of Round_RunState) */
     int hitdef_serial;                     /* 0x12694 next HitDef hit ID (HitDef.serial) */

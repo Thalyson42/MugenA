@@ -795,7 +795,7 @@ void Stage_Unload(Stage *st)
 /* ------------------------------------------------------------------ the players */
 
 /*
- * 0x00423890: the helper slots: players 5 and up (at most 63), one per
+ * 0x00423890: the helper slots: players MUGEN_FIRST_HELPER (9, was 5) and up (at most 64), one per
  * [Config] HelperMax, created without character data or emptied when they
  * exist. A failure is fatal.
  */
@@ -807,11 +807,11 @@ void Helpers_Alloc(void)
     Log_Printf("  Allocating helpers...");
     g = g_game;
     for (k = 0; k < g->helper_slots; k++) {
-        int idx = 5 + k;
+        int idx = MUGEN_FIRST_HELPER + k;
         Player *p;
 
-        if (idx > 63) {
-            break;
+        if (idx >= MUGEN_PLAYERS_ARRAY) {
+            break;      /* never reached: HelperMax is limited to MUGEN_HELPER_MAX_LIMIT, so no helper slot is lost */
         }
         p = g->players[idx];
         if (p != NULL) {
@@ -1052,7 +1052,9 @@ void Players_Free(void)
             PlayerCache_Release(ci, serial);
         }
         g = g_game;
-        g->player_chars[i] = NULL;
+        if (i < (int)(sizeof(g->player_chars) / sizeof(g->player_chars[0]))) {
+            g->player_chars[i] = NULL;      /* only the main players have cached data; helpers share their parent's */
+        }
         g->players[i] = NULL;
     }
 }
@@ -1634,17 +1636,19 @@ void Round_Reset(void)
 }
 
 /*
- * 0x004252D0: players 1-4 stand still at the stage start positions, turned
+ * 0x004252D0: the main players stand still at the stage start positions, turned
  * to the stage facing (with the input flipped to match: by the side of the
- * enemy with [Input] InputDirMode 1, else by the facing).
+ * enemy with [Input] InputDirMode 1, else by the facing). MUGEN-UNLEASHED (P16): P1..P8; P5..P8 face like
+ * P3 / P4 of their side and stand near their teammate (Round_StartPositions).
  */
 void Round_PlacePlayers(void)
 {
     GameVars *g = g_game;
     double k;
+    double sx[MUGEN_MAIN_PLAYERS + 1], sy[MUGEN_MAIN_PLAYERS + 1];
     int i;
 
-    for (i = 1; i <= 4; i++) {
+    for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
         Player *p = g->players[i];
         Coord v;
         if (p == NULL) {
@@ -1660,10 +1664,36 @@ void Round_PlacePlayers(void)
         p->vel = v;
     }
     k = g_gameCoord[0];
-    for (i = 0; i < 4; i++) {
-        Player *p = g->players[i + 1];
-        int facing = i == 0 ? g->stage.startz[4] : g->stage.facing[i - 1];
+    {
+        /* half widths in stage units: (front + back) / 2 in game units, converted back (D-085, narrow stages) */
+        double hw[MUGEN_MAIN_PLAYERS + 1];
 
+        hw[0] = 0.0;
+        for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
+            Player *p = g->players[i];
+            hw[i] = 0.0;
+            if (p != NULL && p->data != NULL && p->data->localcoord[0] != 0 && k != 0.0) {
+                hw[i] = g_gameCoord[0] / p->data->localcoord[0] *
+                        (p->consts.ground_front + p->consts.ground_back) * 0.5 * (g->stage.unit / k);
+            }
+        }
+        Simul_StartPositionsW(g->stage.startx, g->stage.starty, g->stage.leftbound, g->stage.rightbound,
+                              g->players[5] != NULL || g->players[6] != NULL ||
+                              g->players[7] != NULL || g->players[8] != NULL ? hw : NULL,
+                              g->stage.unit / 320.0, sx, sy);
+    }
+    /* P5..P8 stand next to their nearest teammate (D-085); P1..P4 and 1v1 / 2v2 are the stage values, as before */
+    for (i = 0; i < MUGEN_MAIN_PLAYERS; i++) {
+        Player *p = g->players[i + 1];
+        int facing;
+
+        if (i == 0) {
+            facing = g->stage.startz[4];
+        } else if (i < 4) {
+            facing = g->stage.facing[i - 1];
+        } else {
+            facing = g->stage.facing[(i & 1) + 1];      /* P5, P7 like P3; P6, P8 like P4 */
+        }
         if (p == NULL) {
             continue;
         }
@@ -1678,8 +1708,20 @@ void Round_PlacePlayers(void)
             Input_SetFlipped(&p->input, flip);
             g = g_game;
         }
-        p->pos.x = (double)g->stage.startx[i] * (k / g->stage.unit);
-        p->pos.y = (double)g->stage.starty[i] * (k / g->stage.unit);
+        p->pos.x = sx[i + 1] * (k / g->stage.unit);
+        p->pos.y = sy[i + 1] * (k / g->stage.unit);
+    }
+    /* P16 diagnostic, REMOVER-NO-RELEASE: the real start positions, instead of guessing from screenshots */
+    if (g->players[5] != NULL || g->players[6] != NULL) {
+        Log_Printf("simul-pos: unit %.0f gamecoord %.0f bounds %i..%i startx %i %i %i %i |", g->stage.unit, k,
+                   g->stage.leftbound, g->stage.rightbound, g->stage.startx[0], g->stage.startx[1],
+                   g->stage.startx[2], g->stage.startx[3]);
+        for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
+            if (g->players[i] != NULL) {
+                Log_Printf(" P%i %.1f", i, g->players[i]->pos.x);
+            }
+        }
+        Log_Printf("\n");
     }
 }
 

@@ -909,6 +909,9 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                             int lo = it->min;
                             it->value = Random_Next() % (it->max - lo + 1) + lo;
                         }
+                        if (it->mode == TEAM_SIMUL) {
+                            it->value = 2;      /* MUGEN-UNLEASHED (P16): demos and stress tests stay with two per team */
+                        }
                         tl = &info->teammenu[menu->player];
                         Select_PlaySnd(&tl->move_snd[0], &tl->move_snd[1], -1);
                     }
@@ -935,7 +938,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     case TEAM_SIMUL:
                         target->mode = TEAM_SIMUL;
                         target->simul_mode = 0;
-                        target->count = 2;
+                        target->count = it->value;      /* MUGEN-UNLEASHED (P16): 2..4, the menu value (was 2) */
                         break;
                     case TEAM_TAG:
                         Error_Fatal("Not yet implemented");
@@ -962,7 +965,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                 if (entered) {
                     Charsel_StartChars(side, st, step);
                 }
-                if (step->mode == TEAM_SIMUL && step->count == 2 && cur->slot == 1 && step->simul_mode == 1) {
+                if (step->mode == TEAM_SIMUL && step->count >= 2 && cur->slot == 1 && step->simul_mode == 1) {
                     swap = 1;
                 }
                 if (cur->slot == -1) {
@@ -1067,12 +1070,13 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     }
                     member->count++;
                     cur->slot++;
-                    cm = &cur->members[cur->slot];      /* may read past the 4 members */
-                    if (cm->start_col != -1) {
+                    /* the original reads past the 4 members here when the last slot was chosen (never reached with 2) */
+                    cm = &cur->members[cur->slot < MUGEN_TEAM_MAX_SLOTS ? cur->slot : MUGEN_TEAM_MAX_SLOTS - 1];
+                    if (cur->slot < MUGEN_TEAM_MAX_SLOTS && cm->start_col != -1) {
                         cur->col = cm->start_col;
                         cur->sel_col = cm->start_col;
                     }
-                    if (cm->start_row != -1) {
+                    if (cur->slot < MUGEN_TEAM_MAX_SLOTS && cm->start_row != -1) {
                         cur->sel_row = cm->start_row;
                         cur->row = cm->start_row;
                     }
@@ -1680,7 +1684,7 @@ void Charsel_SetupMode(CharselState *st, int mode, int side)
         p2->count = 9;
         break;
     case GAME_MODE_TEAM_COOP:
-        Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SIMUL, 2);
+        Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SIMUL, g_teamCoopSize);   /* P16: 2 humans + (CoopSize - 2) AI */
         sc->steps[1].simul_mode = 1;
         Charsel_SetMenuStep(sc, 2, 1 - side, MENU_ALL, 1);
         Charsel_SetStep(sc, 3, CHARSEL_STEP_AUTO_TEAM, 1 - side, TEAM_SIMUL, 2);
@@ -1701,7 +1705,7 @@ void Charsel_SetupMode(CharselState *st, int mode, int side)
         sc->count = 7;
         goto survival;
     case GAME_MODE_SURVIVAL_COOP:
-        Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SIMUL, 2);
+        Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SIMUL, g_teamCoopSize);
         sc->steps[1].simul_mode = 1;
         Charsel_SetMenuStep(sc, 2, 1 - side, MENU_NO_TURNS, 0);
         Charsel_SetStep(sc, 3, CHARSEL_STEP_AUTO_TEAM, 1 - side, TEAM_SIMUL, 2);
@@ -2409,14 +2413,14 @@ void Team_Randomize(TeamSel *team, int side, int keep)
         TeamMember *member = &team->members[m];
         int player = side + 1;
         if (keep != 0 || m == 1) {
-            member->slots[1].pal = -1;
-            member->slots[0].pal = -1;
-            member->slots[1].char_index = -1;
-            member->slots[0].char_index = -1;
+            for (k = 0; k < MUGEN_TEAM_MAX_SLOTS; k++) {
+                member->slots[k].pal = -1;
+                member->slots[k].char_index = -1;
+            }
         }
         member->mode = count != 1;
-        if (count == 2) {
-            member->simul_mode = 2;
+        if (count >= 2) {
+            member->simul_mode = 2;     /* MUGEN-UNLEASHED (P16): was count == 2 */
         }
         member->count = count;
         for (k = 0; k < count; k++) {
@@ -2514,7 +2518,13 @@ void Charsel_StartChars(int side, CharselState *st, const CharselStep *step)
     }
     cur->sel_row = cur->row;
     cur->sel_col = cur->col;
-    if (step->mode == TEAM_SIMUL && step->count == 2) {
+    if (step->mode == TEAM_SIMUL && step->count >= 2) {
+        /*
+         * simul_mode 0: the human plays the first character, the others are computer controlled; 2: all computer;
+         * 1 (co-op): the second human plays the second character. MUGEN-UNLEASHED (P16, D-084): with 3 or 4
+         * characters the ones past the second are always computer controlled, each by its own AI.
+         */
+        int n;
         if (step->simul_mode == 0 || step->simul_mode == 2) {
             cur->members[1].ai = 1;
         }
@@ -2523,6 +2533,9 @@ void Charsel_StartChars(int side, CharselState *st, const CharselStep *step)
         }
         if (step->simul_mode == 1) {
             cur->members[1].side = 1 - cur->members[1].side;
+        }
+        for (n = 2; n < step->count && n < MUGEN_TEAM_MAX_SLOTS; n++) {
+            cur->members[n].ai = 1;
         }
     }
 }
@@ -2579,7 +2592,7 @@ void TeamMenu_Init(int side, CharselState *st, const CharselStep *step)
         it->min = 2;
         it->mode = TEAM_SIMUL;
         it->name = "Simul";
-        it->max = 2;
+        it->max = MUGEN_TEAM_MAX_SLOTS;     /* MUGEN-UNLEASHED (P16, D-083): 2..4 characters, chosen like Turns (was 2..2) */
     }
     if (flags & 4) {
         TeamMenuItem *it = &menu->items[n++];
