@@ -559,7 +559,7 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 
 ## D-081 · P16: jogadores P1..P8 e helpers a partir do índice 9 — DECIDIDA (2026-12-09)
 **Contexto:** o simul só chegava a 2 por equipe porque os índices 5 em diante eram dos helpers (`Helpers_Alloc`, `player_slots = HelperMax + 4`). A fórmula `TeamSlot.player = lado + 1 + 2*slot` e `TeamMember.slots[4]` já previam 4 por equipe (P1 P3 P5 P7 / P2 P4 P6 P8).
-**Decisão:** constantes em `src/simul_layout.h` (`MUGEN_MAIN_PLAYERS 8`, `MUGEN_FIRST_HELPER 9`, `MUGEN_PLAYERS_ARRAY 65`, `MUGEN_HELPER_MAX_LIMIT 56`). `player_slots = HelperMax + 8`; helpers ocupam 9..HelperMax+8 (máx. 64). `players[65]`, `hit_players[65]` e as máscaras de paleta (63 bits úteis + 1) já comportam o índice 64, então **o limite de HelperMax (56) não muda e nenhum helper é perdido**; o layout de `GameVars` não muda (asserts Win32 intactos). `Players_Free` não escreve além de `player_chars[64]`. O índice de um helper (visível só em `Player.index`, máscara de paleta, canal de som) passa de 5.. para 9.., sem efeito em `ID`/`NumHelper`/`Helper(ID)`.
+**Decisão:** constantes em `src/simul_layout.h` (`MUGEN_MAIN_PLAYERS 8`, `MUGEN_FIRST_HELPER 9`, `MUGEN_PLAYERS_ARRAY 65`, `MUGEN_HELPER_MAX_LIMIT 56`). `player_slots = HelperMax + 8`; helpers ocupam 9..HelperMax+8 (máx. 64). `players[65]`, `hit_players[65]` e as máscaras de paleta (63 bits úteis + 1) já comportam o índice 64, então **o limite de HelperMax (56) não muda e nenhum helper é perdido**. **Correção da 2ª auditoria (D-088):** `player_tick[64]` era também a flag "helper criado neste tick", o que colidia com o helper de índice 64; a flag saiu para `g_helperCreatedFlag`. o layout de `GameVars` não muda (asserts Win32 intactos). `Players_Free` não escreve além de `player_chars[64]`. O índice de um helper (visível só em `Player.index`, máscara de paleta, canal de som) passa de 5.. para 9.., sem efeito em `ID`/`NumHelper`/`Helper(ID)`.
 **Como testar:** 1v1/2v2 com helpers (HelperMax 56 e 4): todos criados; `HelperMax=56` ocupa o índice 64 sem estourar.
 **Não verificado:** uso no aparelho.
 
@@ -585,3 +585,22 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 ## D-086 · P16: HUD e Versus para 8 lutadores, com fallback — DECIDIDA (2026-12-09)
 **Decisão:** `[Simul Lifebar]`, `[Simul Face]` e `[Simul Name]` aceitam `p5..p8` (campos fora de `FightDef`, em `g_fightSimulExt`, para não mudar o layout nem os asserts). Sem as chaves, P5..P8 continuam o layout de P3 somando o passo P3−P1 (P4−P2) do screenpack. A tela Versus mostra o retrato e até 4 nomes por lado. **Não implementado (decisão consciente):** retratos dos 8 na tela Versus (só o do 1º de cada lado, como no original), `win2` com mais de 2 nomes, e telas de vitória com mais de 2 personagens.
 **Não verificado:** aparência no aparelho.
+
+## D-087 · P16 (auditoria 2): `Player_FindEnemy` com 3 ou mais candidatos — DECIDIDA (2026-12-11)
+**Problema (real):** o original compara cada candidato com a distância do *primeiro* encontrado (`best` nunca é atualizado). Com 2 inimigos é inócuo; com 3 ou 4 devolve um inimigo que não é o mais próximo (ex.: distâncias 120, 30, 50 → devolve o de 50).
+**Decisão:** `best = d` só quando `Players_ExtendedLayout()` (existe P5..P8). 1v1/2v2 mantêm a comparação original byte a byte (comportamento de personagens antigos preservado). Teste com a função real em `tests/simul/test_engine.c`.
+
+## D-088 · P16 (auditoria 2): flag de helper criado e limite de 64 entidades — DECIDIDA (2026-12-11)
+**Problema (real):** `GameVars.player_tick[64]` servia de flag "helper criado neste tick" (`helper.c`/`Round_Tick`). Com 8 principais + HelperMax 56 o último helper tem índice 64: ele não rodava no tick, ou a flag disparava em falso. A D-081 original afirmava que o limite 64 estava ok; estava incompleto.
+**Decisão:** flag em global própria `g_helperCreatedFlag` (fora de `GameVars`, asserts Win32 intactos). `PalGroups_Build` cresce sob demanda (verificado), `hit_players[65]` e `pauses[2][9]` cobrem o índice 64.
+
+## D-089 · P16 (auditoria 2): co-op com 2 humanos e até 2 IAs — DECIDIDA (2026-12-11)
+**Problema (real):** os passos do co-op (`TEAM_COOP`, `SURVIVAL_COOP`) tinham contagem fixa 2 e sem menu; a D-084 prometia 3/4 no co-op mas isso era inalcançável.
+**Decisão:** `[Options] Team.CoopSize` (2..4, padrão 2 = comportamento original) define o tamanho da equipe cooperativa: slot 0 = humano 1, slot 1 = humano 2, slots 2..3 = IA. Regra de KO: as IAs após um humano não contam (a menos de `Team.LoseOnKO`). Não há item de menu (a configuração é por `mugen.cfg`) para não alterar telas existentes.
+
+## D-090 · P16 (auditoria 2): vitória, cenário estreito e fallback de HUD — DECIDIDA (2026-12-11)
+**Vitória com 3–4:** `win2` só tem dois `%s`; com P5..P8 presentes o 2º é "B & C & D" (nomes dos demais, cortados em 63 caracteres). 1–2 por lado: idêntico ao original. Não foram criadas chaves `win3`/`win4` (nenhum screenpack as define).
+**Cenário estreito:** `Simul_StartPositionsW` leva em conta a meia largura (frente+trás)/2 dos personagens: distância mínima = max(meio passo, hw_i+hw_j); se o limite do stage força sobreposição, procura o ponto livre mais próximo dentro de `leftbound..rightbound`; se o stage não comporta a equipe, os personagens ficam dentro dos limites e se sobrepõem (o empurrão resolve). Só P5..P8 se movem; P1..P4 e 1v1/2v2 idênticos.
+**HUD:** `Simul_HudFallbackPos` — posição = anterior + delta(P3−P1); delta zero → empilha 12 px; se sair da tela, mantém a coluna e desce uma linha; sempre dentro de `g_gameCoord`. Só para barras sem `p5..p8` no screenpack (rostos/nomes seguem a regra antiga).
+**Versus com todos os retratos (opcional):** NÃO implementado nesta rodada (extensão opcional, padrão desligado exigiria chaves novas de `[VS Screen]`); os nomes de 3–4 aparecem, o retrato é só o do 1º.
+**Escopo:** correções gerais de expressões e de tratamento de erros de State Controllers não foram tocadas; devem ser avaliadas em separado, fora do P16.

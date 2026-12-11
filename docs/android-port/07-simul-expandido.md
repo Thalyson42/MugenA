@@ -89,3 +89,23 @@ O motor não roda neste ambiente (sem NDK/dispositivo), então o comportamento d
 - HUD: 8 barras/rostos/nomes com screenpack sem `p5..p8` (fallback) e com; tela Versus (4 nomes), vitória/continue/resultado.
 - Round: KO, Double KO, Time Over, equipes de tamanhos diferentes (`Team.1VS2Life`), persistência de variáveis, continuidade (Arcade/Survival).
 - Memória/desempenho: RAM e quadros/s com 8 personagens (cache não expulsa ativos por construção; nenhum recurso GPU novo é criado, então a destruição adiada do Vulkan não foi tocada), liberação após a partida; rodar as ferramentas de diagnóstico Vulkan já existentes (build diag) numa luta 4v4.
+
+
+## 4. Segunda auditoria (2026-12-11)
+Aplicabilidade dos pontos pedidos (nada foi trocado pelas soluções do Cyber; só o que se mostrou real foi corrigido):
+
+| Ponto | Aplica? | Resultado |
+|---|---|---|
+| Bug de `Player_FindEnemy` | **Sim**, confirmado | corrigido só em layout estendido (D-087); teste com a função real |
+| Limite de 64 entidades / helpers | **Sim, em parte** | colisão de `player_tick[64]` corrigida (D-088); demais arrays ok |
+| Co-op 2 humanos + até 2 IAs | **Sim** | era inalcançável; `Team.CoopSize` (D-089) |
+| Cenário estreito | **Sim** | largura dos personagens (D-090) |
+| Anúncio de vitória 3–4 | **Sim** | nomes unidos em `win2` (D-090) |
+| Fallback de 8 lifebars | **Sim** | sem sobreposição/fora da tela (D-090) |
+| Retratos no Versus (opcional) | extensão | adiada, documentada |
+| Triggers/personagens antigos | revisado | 1v1/2v2 mantêm caminhos originais (`Players_ExtendedLayout`); `EnemyNear` idêntico ao original para 2 inimigos (teste) |
+| Arcade/Survival/Watch/Versus assimétricos | revisado por leitura | menus por lado, `char_count` genérico, KO por contagem; execução real só no aparelho |
+| Memória/Vulkan | revisado | nenhum código de render/GPU alterado; sem novos recursos GPU por lutador; medir RAM/FPS no aparelho |
+| Correções gerais de expressões/State Controllers | **fora do escopo** | avaliar em separado |
+
+Testes novos: `tests/simul/test_engine.c` compila o `src/playerrel.c` real e exercita `Player_FindEnemy` (3 candidatos, 2v2, inativos), `Player_GetNearEnemy` (1..4), `Player_GetNextTeammate`/`HasSimulPartner` (todos os tamanhos 1..4, os dois lados), `Players_DeactivateExtra` e tamanhos dos arrays; `test_simul.c` ganhou larguras e fallback de HUD. Continuam só no aparelho: partida real (IA, câmera, HUD, Versus, round) — as funções grandes (`Round_PlacePlayers`, KO em `round.c`, menus de `select.c`) ainda não rodam em host (dependem de ~100 símbolos).

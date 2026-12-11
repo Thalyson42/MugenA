@@ -853,3 +853,6 @@ Pendente: confirmar D-001..D-006; criar branch android/main e commitar estes doc
 
 ### P16 — Simul expandido (2026-12-09, branch `android/p16-simul-expandido`, NÃO mesclado)
 - Etapas 1-6 escritas e commitadas (D-081..D-086, `07-simul-expandido.md`). Verificado aqui: `clang -fsyntax-only` (host x86-64, flags Android) de todos os `src/*.c` (só `model.c` não roda: header gerado) e `tests/simul` (1498 verificações, 0 falhas). Não há NDK neste ambiente: o CI faz a compilação Android; o aparelho (SM-A065M) ainda não testou nada.
+
+### P16 — 2ª auditoria (2026-12-11, mesma branch, NÃO mesclado)
+Corrigidos: `Player_FindEnemy` (3+ candidatos), flag de helper no índice 64 (`g_helperCreatedFlag`), co-op com 3/4 (`Team.CoopSize`), vitória 3–4, posicionamento com largura, fallback de HUD. Testes de engine real em `tests/simul/test_engine.c`. Detalhes: D-087..D-090 e `07-simul-expandido.md` §4.

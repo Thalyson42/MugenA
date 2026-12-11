@@ -31,7 +31,7 @@ jobs:
 
       - name: Host tests of the expanded simul (P16)
         run: |
-          # src/simul_layout.h: the pure rules the engine uses (slots, EnemyNear, partner ring, start positions, KO).
+          # simul_layout.h rules + real src/playerrel.c (FindEnemy, EnemyNear, partner ring) over in-memory players.
           cmake -S tests/simul -B build/simul-tests -G Ninja
           cmake --build build/simul-tests
           ctest --test-dir build/simul-tests --output-on-failure
