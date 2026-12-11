@@ -233,7 +233,7 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
     h->invisible = 0;
     g = g_game;
     g->player_tick[h->index] = 1;
-    g->player_tick[64] = 1;           /* 0x12688 */
+    g_helperCreatedFlag = 1;          /* the original used player_tick[64] (0x12688), a real player index since P16 */
     return h;
 }
 

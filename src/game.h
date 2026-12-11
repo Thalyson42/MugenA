@@ -336,8 +336,9 @@ typedef struct GameVars {
     int hit_player_count;                  /* 0x12580 entries in hit_players */
     int player_id_next;                    /* 0x12584 next Player.id */
     int player_tick[65];                   /* 0x12588 by Player.index: commands of the player are cleared while set; the player
-                                              runs this tick (Round_Tick); [64] (0x12688): a helper was created this
-                                              tick, Round_Tick runs Player_Update again */
+                                              runs this tick (Round_Tick). Index 64 is a real player since P16 (the last
+                                              helper, HelperMax 56): the "a helper was created this tick" flag that the
+                                              original kept in [64] (0x12688) is g_helperCreatedFlag. */
     int input_enabled;                     /* 0x1268C player input is processed only while set */
     int hits_enabled;                      /* 0x12690 Players_CheckHits runs (set by Match_Start and the fight states of Round_RunState) */
     int hitdef_serial;                     /* 0x12694 next HitDef hit ID (HitDef.serial) */

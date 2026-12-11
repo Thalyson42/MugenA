@@ -42,6 +42,7 @@ Player *Player_FindEnemy(Player *p)
     void *elem;
     GameVars *g;
     int i;
+    int fix = Players_ExtendedLayout();     /* 1v1 and 2v2 keep the original comparison exactly */
 
     for (elem = KeyedArray_First(targets); elem != NULL; elem = KeyedArray_Next(targets)) {
         Player *t;
@@ -56,6 +57,9 @@ Player *Player_FindEnemy(Player *p)
             float d = (float)fabs(Player_BodyDistX(p, t));
             if (best > d) {
                 found = t;
+                if (fix) {
+                    best = d;       /* the original forgets this: with 3 or more candidates a later one is only */
+                }                   /* compared with the first, not with the nearest so far (P16, D-087) */
             }
         } else {
             found = t;
@@ -75,6 +79,9 @@ Player *Player_FindEnemy(Player *p)
             float d = (float)fabs(Player_BodyDistX(p, t));
             if (best > d) {
                 found = t;
+                if (fix) {
+                    best = d;       /* the original forgets this: with 3 or more candidates a later one is only */
+                }                   /* compared with the first, not with the nearest so far (P16, D-087) */
             }
         } else {
             found = t;

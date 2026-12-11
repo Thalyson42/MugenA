@@ -693,6 +693,15 @@ void Options_Load(void)
         if ((value = Ini_GetValue(ini, "Team.LoseOnKO")) != NULL) {
             g_game->team_lose_on_ko = atoi(value);
         }
+        if ((value = Ini_GetValue(ini, "Team.CoopSize")) != NULL) {
+            /* MUGEN-UNLEASHED (P16, D-088): 2 = the original (two humans); 3 or 4 add computer partners */
+            g_teamCoopSize = atoi(value);
+            if (g_teamCoopSize < 2) {
+                g_teamCoopSize = 2;
+            } else if (g_teamCoopSize > MUGEN_TEAM_MAX_SLOTS) {
+                g_teamCoopSize = MUGEN_TEAM_MAX_SLOTS;
+            }
+        }
     }
     g = g_game;
     if (Ini_SelectGroup(ini, "Sound") != -1) {
@@ -773,6 +782,7 @@ void Options_Save(void)
         Ini_SetValuef(ini, "GameSpeed", "%i", g_game->option_game_speed);
         Ini_SetValuef(ini, "Team.1VS2Life", "%i", g_game->team_1vs2_life);
         Ini_SetValuef(ini, "Team.LoseOnKO", "%i", g_game->team_lose_on_ko);
+        Ini_SetValuef(ini, "Team.CoopSize", "%i", g_teamCoopSize);
     }
     if (Ini_SelectGroup(ini, "Sound") != -1) {
         double old_bgm, new_bgm;

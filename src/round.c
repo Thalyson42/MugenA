@@ -945,7 +945,7 @@ int Round_Tick(ScreenLoop *screen)
         }
     }
     /* the players' updates: attackers first, then the rest; again while helpers get created */
-    g->player_tick[64] = 0;
+    g_helperCreatedFlag = 0;
     for (i = g->players_first; i <= g->players_last; i++) {
         Player *p = g->players[i];
         if (p != NULL && p->active && run[i] != 0 && p->movetype == MOVETYPE_ATTACK) {
@@ -960,8 +960,8 @@ int Round_Tick(ScreenLoop *screen)
             g = g_game;
         }
     }
-    while (g->player_tick[64] != 0) {
-        g->player_tick[64] = 0;
+    while (g_helperCreatedFlag != 0) {
+        g_helperCreatedFlag = 0;
         for (i = g->players_first; i <= g->players_last; i++) {
             Player *p = g->players[i];
             if (p != NULL && p->active && run[i] != 0 && (unsigned int)p->update_frame != g->frames) {

@@ -1684,7 +1684,7 @@ void Charsel_SetupMode(CharselState *st, int mode, int side)
         p2->count = 9;
         break;
     case GAME_MODE_TEAM_COOP:
-        Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SIMUL, 2);
+        Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SIMUL, g_teamCoopSize);   /* P16: 2 humans + (CoopSize - 2) AI */
         sc->steps[1].simul_mode = 1;
         Charsel_SetMenuStep(sc, 2, 1 - side, MENU_ALL, 1);
         Charsel_SetStep(sc, 3, CHARSEL_STEP_AUTO_TEAM, 1 - side, TEAM_SIMUL, 2);
@@ -1705,7 +1705,7 @@ void Charsel_SetupMode(CharselState *st, int mode, int side)
         sc->count = 7;
         goto survival;
     case GAME_MODE_SURVIVAL_COOP:
-        Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SIMUL, 2);
+        Charsel_SetStep(sc, 1, CHARSEL_STEP_CHARS, side, TEAM_SIMUL, g_teamCoopSize);
         sc->steps[1].simul_mode = 1;
         Charsel_SetMenuStep(sc, 2, 1 - side, MENU_NO_TURNS, 0);
         Charsel_SetStep(sc, 3, CHARSEL_STEP_AUTO_TEAM, 1 - side, TEAM_SIMUL, 2);

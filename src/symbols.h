@@ -241,6 +241,8 @@ extern int g_titleInfoShown; /* 0x005040f8 */
 extern struct lua_State * g_luaState; /* 0x005040fc */
 extern int g_playerCacheSerial; /* 0x00504100 */
 extern int g_outOfMemory; /* 0x0050410c */
+extern int g_teamCoopSize;     /* MUGEN-UNLEASHED (P16): [Options] Team.CoopSize */
+extern int g_helperCreatedFlag; /* MUGEN-UNLEASHED (P16): was GameVars.player_tick[64] */
 extern int g_libraryError; /* 0x00504110 */
 extern int g_palConvertCount; /* 0x00504138 */
 extern PalFx * g_palFxCur; /* 0x0050413c */
