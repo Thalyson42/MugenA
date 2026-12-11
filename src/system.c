@@ -740,8 +740,15 @@ static void Fight_LoadSimulExt(Ini *ini, FightDef *fd, int what, char *key, char
             Fight_NewIds(ex->lifebar[i].bg, 3);
             Fight_NewIds(&ex->lifebar[i].mid, 1);
             Fight_NewIds(&ex->lifebar[i].front, 1);
-            ex->lifebar[i].pos[0] = prev->pos[0] + fd->simul_lifebar[side + 2].pos[0] - fd->simul_lifebar[side].pos[0];
-            ex->lifebar[i].pos[1] = prev->pos[1] + fd->simul_lifebar[side + 2].pos[1] - fd->simul_lifebar[side].pos[1];
+            {
+                int o[2], ext = abs(prev->range[1] - prev->range[0]);
+                Simul_HudFallbackPos(prev->pos[0], prev->pos[1],
+                                     fd->simul_lifebar[side + 2].pos[0] - fd->simul_lifebar[side].pos[0],
+                                     fd->simul_lifebar[side + 2].pos[1] - fd->simul_lifebar[side].pos[1],
+                                     ext, side == 0 ? 1 : -1, 12, (int)g_gameCoord[0], (int)g_gameCoord[1], o);
+                ex->lifebar[i].pos[0] = o[0];
+                ex->lifebar[i].pos[1] = o[1];
+            }
             continue;
         }
         if (what == 1) {

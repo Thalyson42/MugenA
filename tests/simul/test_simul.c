@@ -317,8 +317,27 @@ static void test_positions_widths(void)
     }
 }
 
+static void test_hud_fallback(void)
+{
+    int o[2];
+
+    Simul_HudFallbackPos(100, 10, -20, 0, 80, 1, 12, 320, 240, o);      /* normal: previous + delta */
+    CHECK(o[0] == 80 && o[1] == 10);
+    Simul_HudFallbackPos(100, 10, 0, 0, 80, 1, 12, 320, 240, o);        /* zero delta: stacked, not overlapped */
+    CHECK(o[0] == 100 && o[1] == 22);
+    Simul_HudFallbackPos(10, 10, -40, 0, 80, 1, 12, 320, 240, o);       /* would go off the left: next row */
+    CHECK(o[0] >= 0 && o[1] == 22);
+    Simul_HudFallbackPos(300, 10, 40, 0, 80, 1, 12, 320, 240, o);       /* bar would leave the right edge */
+    CHECK(o[0] <= 240 && o[1] == 22);
+    Simul_HudFallbackPos(100, 10, -20, 0, 80, 1, 12, 0, 0, o);          /* unknown screen: no clamp */
+    CHECK(o[0] == 80);
+    Simul_HudFallbackPos(5, 235, 0, 10, 80, -1, 12, 320, 240, o);       /* always inside the screen */
+    CHECK(o[0] >= 80 && o[0] <= 320 && o[1] >= 0 && o[1] <= 240);
+}
+
 int main(void)
 {
+    test_hud_fallback();
     test_positions_widths();
     test_constants();
     test_team_numbers();

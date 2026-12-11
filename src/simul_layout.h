@@ -167,6 +167,51 @@ SIMUL_INLINE void Simul_StartPositions(const int startx[4], const int starty[4],
     Simul_StartPositionsW(startx, starty, leftbound, rightbound, 0, x, y);
 }
 
+/*
+ * HUD fallback for the P5..P8 elements a screenpack does not define (D-086): the position follows the previous
+ * teammate's by the P3-P1 delta (dx, dy). A zero delta would stack the element exactly on its neighbour, so it is
+ * stacked down by 'stack'; an element that would leave the screen [0,w] x [0,h] (its extent ext = bar width or 0,
+ * anchored towards 'dir' = +1 right / -1 left) is moved back inside with the row kept apart on the other axis.
+ * screen_w <= 0 means unknown: no clamp. out[0] = x, out[1] = y.
+ */
+SIMUL_INLINE void Simul_HudFallbackPos(int prev_x, int prev_y, int dx, int dy, int ext, int dir, int stack,
+                                        int screen_w, int screen_h, int out[2])
+{
+    int x, y, lo, hi;
+
+    if (dx == 0 && dy == 0) {
+        dy = stack;
+    }
+    x = prev_x + dx;
+    y = prev_y + dy;
+    if (screen_w > 0) {
+        lo = dir >= 0 ? 0 : ext;
+        hi = dir >= 0 ? screen_w - ext : screen_w;
+        if (x < lo || x > hi) {
+            /* does not fit sideways: same column as the previous one, one row further down (or up) */
+            x = prev_x;
+            y = prev_y + (dy != 0 ? dy : stack);
+        }
+        if (x < lo) {
+            x = lo;
+        } else if (x > hi) {
+            x = hi;
+        }
+        if (y > screen_h && screen_h > 0) {
+            y = prev_y - (dy != 0 ? dy : stack);
+        }
+        if (screen_h > 0) {
+            if (y < 0) {
+                y = 0;
+            } else if (y > screen_h) {
+                y = screen_h;
+            }
+        }
+    }
+    out[0] = x;
+    out[1] = y;
+}
+
 /* Whether the computer character in slot k (k >= 1) of a simul team counts for the KO of its team: not when a human
  * played an earlier slot (ai[j] == 0 for some j < k), unless Team.LoseOnKO. */
 SIMUL_INLINE int Simul_AiPartnerCounts(const int *ai, int k, int lose_on_ko)
