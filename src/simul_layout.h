@@ -79,13 +79,14 @@ SIMUL_INLINE int Simul_NextTeammate(int index, const int *present)
  * Same as below, with the half widths (stage units, index 1..8; halfw may be NULL = ignore widths).
  *
  * P5..P8 always stand BEHIND their team (away from the centre), one gap further than the previous teammate of the
- * side (P3 -> P5 -> P7). The gap is the stage's own P3-P1 step (or the sum of the two half widths, if larger), but
+ * side (P3 -> P5 -> P7). The gap is the stage's own P3-P1 step (the default 25 scaled by stepscale = localcoord / 320;
+ * or the sum of the two half widths, if larger), but
  * when the stage's bound does not leave room for it the remaining room behind P3 is shared evenly by the extras;
  * a fighter is never moved in front of a teammate (toward the enemy) to find room. If P3 is already at or past
  * the bound the extras stack on it (the pushing between teammates separates them). 1v1 / 2v2 are never touched.
  */
 SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4], int leftbound, int rightbound,
-                                         const double *halfw, double x[MUGEN_MAIN_PLAYERS + 1],
+                                         const double *halfw, double stepscale, double x[MUGEN_MAIN_PLAYERS + 1],
                                          double y[MUGEN_MAIN_PLAYERS + 1])
 {
     int n;
@@ -102,6 +103,11 @@ SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4]
 
         if (step == 0.0) {
             step = side == 0 ? -25.0 : 25.0;            /* the stage default: away from the centre */
+        }
+        if (fabs(step) == 25.0 && stepscale > 0.0) {
+            /* the engine's default P3 / P4 offset (25) is in stage units: scale it with the stage's localcoord so a
+             * 640-wide stage spaces the extras like a 320-wide one does (a stage that sets p3startx is respected) */
+            step *= stepscale;
         }
         dir = step < 0.0 ? -1.0 : 1.0;
         gap = fabs(step);
@@ -127,7 +133,7 @@ SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4]
 SIMUL_INLINE void Simul_StartPositions(const int startx[4], const int starty[4], int leftbound, int rightbound,
                                         double x[MUGEN_MAIN_PLAYERS + 1], double y[MUGEN_MAIN_PLAYERS + 1])
 {
-    Simul_StartPositionsW(startx, starty, leftbound, rightbound, 0, x, y);
+    Simul_StartPositionsW(startx, starty, leftbound, rightbound, 0, 1.0, x, y);
 }
 
 /*

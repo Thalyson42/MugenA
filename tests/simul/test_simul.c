@@ -291,7 +291,7 @@ static void test_positions_widths(void)
     double x[9], y[9];
     int n, j, side;
 
-    Simul_StartPositionsW(sx, sy, -150, 150, hw, x, y);
+    Simul_StartPositionsW(sx, sy, -150, 150, hw, 1.0, x, y);
     for (side = 0; side < 2; side++) {
         double dir = side == 0 ? -1.0 : 1.0;
         for (n = side + 5; n <= 8; n += 2) {
@@ -305,13 +305,13 @@ static void test_positions_widths(void)
     {
         double a[9], b[9], ay[9], by[9];
         Simul_StartPositions(sx, sy, -150, 150, a, ay);
-        Simul_StartPositionsW(sx, sy, -150, 150, 0, b, by);
+        Simul_StartPositionsW(sx, sy, -150, 150, 0, 1.0, b, by);
         for (n = 1; n <= 8; n++) {
             CHECK(a[n] == b[n] && ay[n] == by[n]);
         }
     }
     /* a stage too narrow (P3 past the bound): extras stack behind P3, never in front of the team */
-    Simul_StartPositionsW(sx, sy, -60, 60, hw, x, y);
+    Simul_StartPositionsW(sx, sy, -60, 60, hw, 1.0, x, y);
     for (n = 5; n <= 8; n++) {
         CHECK(fabs(x[n]) >= fabs(x[n - 2]) - 1e-9);
         CHECK(fabs(x[n]) >= 70.0 - 1e-9);                   /* behind the leaders P1 / P2 (|x| = 70) */
@@ -319,9 +319,27 @@ static void test_positions_widths(void)
     /* the reported case: bounds +-150, p3 = p1 - 35: P7 is no longer thrown to the front */
     {
         int sx2[4] = { -70, 70, -105, 105 };
-        Simul_StartPositionsW(sx2, sy, -150, 150, 0, x, y);
+        Simul_StartPositionsW(sx2, sy, -150, 150, 0, 1.0, x, y);
         CHECK(x[5] <= -105 && x[7] <= x[5] && x[7] >= -150);
         CHECK(x[6] >= 105 && x[8] >= x[6] && x[8] <= 150);
+    }
+}
+
+/* A 640-wide stage (AH2 Above Tokyo: p1startx -128, no p3startx, bounds +-1000): extras spaced like on 320 */
+static void test_positions_wide_stage(void)
+{
+    int w[4] = { -128, 128, -153, 153 }, n[4] = { -70, 70, -95, 95 }, sy[4] = { 0, 0, 0, 0 };
+    double xw[9], xn[9], y[9];
+
+    Simul_StartPositionsW(w, sy, -1000, 1000, 0, 2.0, xw, y);
+    Simul_StartPositionsW(n, sy, -1000, 1000, 0, 1.0, xn, y);
+    CHECK(xw[5] == -203 && xw[7] == -253 && xw[6] == 203 && xw[8] == 253);     /* step 50 = 25 px of 320 */
+    CHECK(xn[5] == -120 && xn[7] == -145);                                       /* 320 stage unchanged */
+    /* a stage that sets its own p3startx (step not 25) is not scaled */
+    {
+        int c[4] = { -128, 128, -168, 168 };
+        Simul_StartPositionsW(c, sy, -1000, 1000, 0, 2.0, xw, y);
+        CHECK(xw[5] == -208 && xw[7] == -248);
     }
 }
 
@@ -346,6 +364,7 @@ static void test_hud_fallback(void)
 int main(void)
 {
     test_hud_fallback();
+    test_positions_wide_stage();
     test_positions_widths();
     test_constants();
     test_team_numbers();

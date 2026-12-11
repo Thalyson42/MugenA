@@ -1679,7 +1679,8 @@ void Round_PlacePlayers(void)
         }
         Simul_StartPositionsW(g->stage.startx, g->stage.starty, g->stage.leftbound, g->stage.rightbound,
                               g->players[5] != NULL || g->players[6] != NULL ||
-                              g->players[7] != NULL || g->players[8] != NULL ? hw : NULL, sx, sy);
+                              g->players[7] != NULL || g->players[8] != NULL ? hw : NULL,
+                              g->stage.unit / 320.0, sx, sy);
     }
     /* P5..P8 stand next to their nearest teammate (D-085); P1..P4 and 1v1 / 2v2 are the stage values, as before */
     for (i = 0; i < MUGEN_MAIN_PLAYERS; i++) {
