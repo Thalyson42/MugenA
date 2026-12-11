@@ -604,3 +604,8 @@ O engine original passa `&s->mode` ao `open` do plugin, que preenche `mode` e `f
 **HUD:** `Simul_HudFallbackPos` — posição = anterior + delta(P3−P1); delta zero → empilha 12 px; se sair da tela, mantém a coluna e desce uma linha; sempre dentro de `g_gameCoord`. Só para barras sem `p5..p8` no screenpack (rostos/nomes seguem a regra antiga).
 **Versus com todos os retratos (opcional):** NÃO implementado nesta rodada (extensão opcional, padrão desligado exigiria chaves novas de `[VS Screen]`); os nomes de 3–4 aparecem, o retrato é só o do 1º.
 **Escopo:** correções gerais de expressões e de tratamento de erros de State Controllers não foram tocadas; devem ser avaliadas em separado, fora do P16.
+
+## D-091 · P16 (teste no aparelho): P7/P8 nunca vão à frente da equipe — DECIDIDA (2026-12-11)
+**Problema (relato do dono, 4v4):** sempre 1 personagem aparecia empurrado para o meio do time inimigo. **Causa (lida no código; stage não identificado nos logs):** na D-085, quando P7/P8 não cabiam atrás da equipe dentro de `leftbound/rightbound`, o fallback os colocava à frente do líder (rumo ao centro), e a busca de ponto livre por largura (D-090) podia fazer o mesmo.
+**Decisão:** P5..P8 ficam sempre atrás (longe do centro): passo do stage (ou soma das meias larguras), e se o limite não comportar, o espaço restante atrás de P3/P4 é dividido entre os extras; se P3/P4 já está no limite, os extras empilham ali (o empurrão entre aliados separa). Nunca à frente de um companheiro. 1v1/2v2 intactos.
+**A confirmar no aparelho:** 4v4 no mesmo stage do relato (informar o nome do stage e `p1startx..p4startx`, `leftbound/rightbound` do `.def`).

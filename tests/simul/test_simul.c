@@ -167,11 +167,12 @@ static void test_positions(void)
     }
     for (i = 1; i <= 8; i++) { CHECK(y[i] == 0); }
 
-    /* a stage whose bounds are tight: P7 / P8 go to a free spot inside, not outside */
+    /* a stage whose bounds are tight: P5..P8 share the room behind P3 / P4, inside, never in front of the team */
     Simul_StartPositions(sx, sy, -130, 130, x, y);
     for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
         CHECK(x[i] >= -130 && x[i] <= 130);
     }
+    CHECK(x[5] <= x[3] && x[7] <= x[5] && x[6] >= x[4] && x[8] >= x[6]);    /* behind, in order */
     for (i = 1; i <= MUGEN_MAIN_PLAYERS; i += 2) {                   /* side 0 members do not overlap */
         for (j = i + 2; j <= MUGEN_MAIN_PLAYERS; j += 2) {
             CHECK(distinct_by(x, i, j, 12.0));
@@ -292,15 +293,14 @@ static void test_positions_widths(void)
 
     Simul_StartPositionsW(sx, sy, -150, 150, hw, x, y);
     for (side = 0; side < 2; side++) {
-        for (n = side + 1; n <= 8; n += 2) {
-            CHECK((x[n] >= -150 && x[n] <= 150) || n <= 4);
-            for (j = side + 1; j < n; j += 2) {
-                if (n >= 5) {
-                    CHECK(fabs(x[n] - x[j]) >= 40.0 - 1e-9);
-                }
-            }
+        double dir = side == 0 ? -1.0 : 1.0;
+        for (n = side + 5; n <= 8; n += 2) {
+            CHECK(x[n] >= -150 && x[n] <= 150);
+            CHECK(dir * (x[n] - x[n - 2]) >= 0.0);          /* never in front of the previous teammate */
+            CHECK(dir * (x[n] - x[side + 1]) >= 0.0);       /* never in front of the leader (the BUG reported) */
         }
     }
+    (void)j;
     /* no widths: identical to the old function */
     {
         double a[9], b[9], ay[9], by[9];
@@ -310,10 +310,18 @@ static void test_positions_widths(void)
             CHECK(a[n] == b[n] && ay[n] == by[n]);
         }
     }
-    /* a stage too narrow keeps every fighter inside the bounds */
+    /* a stage too narrow (P3 past the bound): extras stack behind P3, never in front of the team */
     Simul_StartPositionsW(sx, sy, -60, 60, hw, x, y);
     for (n = 5; n <= 8; n++) {
-        CHECK(x[n] >= -60 && x[n] <= 60);
+        CHECK(fabs(x[n]) >= fabs(x[n - 2]) - 1e-9);
+        CHECK(fabs(x[n]) >= 70.0 - 1e-9);                   /* behind the leaders P1 / P2 (|x| = 70) */
+    }
+    /* the reported case: bounds +-150, p3 = p1 - 35: P7 is no longer thrown to the front */
+    {
+        int sx2[4] = { -70, 70, -105, 105 };
+        Simul_StartPositionsW(sx2, sy, -150, 150, 0, x, y);
+        CHECK(x[5] <= -105 && x[7] <= x[5] && x[7] >= -150);
+        CHECK(x[6] >= 105 && x[8] >= x[6] && x[8] <= 150);
     }
 }
 

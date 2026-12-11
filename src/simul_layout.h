@@ -75,35 +75,14 @@ SIMUL_INLINE int Simul_NextTeammate(int index, const int *present)
  * outside [leftbound, rightbound] or closer than half a step to a teammate is replaced by the next free one towards
  * the centre from the leader, and the result is clamped. A stage with leftbound >= rightbound is not clamped.
  */
-/* Minimum centre distance between two same-side fighters n and j: half a step, or their half widths if larger. */
-SIMUL_INLINE double Simul_MinGap(double step, const double *halfw, int n, int j)
-{
-    double gap = fabs(step) * 0.5;
-
-    if (halfw != 0 && halfw[n] + halfw[j] > gap) {
-        gap = halfw[n] + halfw[j];
-    }
-    return gap;
-}
-
-/* Whether x collides with a same-side fighter already placed (indices side+1, side+3, ... below n). */
-SIMUL_INLINE int Simul_Collides(const double *x, const double *halfw, double step, int side, int n, double cand)
-{
-    int j;
-
-    for (j = side + 1; j < n; j += 2) {
-        if (fabs(cand - x[j]) < Simul_MinGap(step, halfw, n, j)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /*
- * Same as above, with the half widths (stage units, index 1..8; halfw may be NULL = ignore widths): a candidate
- * also needs hw[n] + hw[j] of room to each teammate, and when the bounded clamp would put a fighter on a teammate,
- * the nearest free spot of the stage (searched in steps of 1 unit) is used instead. A stage too narrow to hold the
- * whole team keeps the clamped spot (the characters overlap, which the pushing resolves, as in 2v2 on tiny stages).
+ * Same as below, with the half widths (stage units, index 1..8; halfw may be NULL = ignore widths).
+ *
+ * P5..P8 always stand BEHIND their team (away from the centre), one gap further than the previous teammate of the
+ * side (P3 -> P5 -> P7). The gap is the stage's own P3-P1 step (or the sum of the two half widths, if larger), but
+ * when the stage's bound does not leave room for it the remaining room behind P3 is shared evenly by the extras;
+ * a fighter is never moved in front of a teammate (toward the enemy) to find room. If P3 is already at or past
+ * the bound the extras stack on it (the pushing between teammates separates them). 1v1 / 2v2 are never touched.
  */
 SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4], int leftbound, int rightbound,
                                          const double *halfw, double x[MUGEN_MAIN_PLAYERS + 1],
@@ -118,45 +97,29 @@ SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4]
     for (n = 5; n <= MUGEN_MAIN_PLAYERS; n++) {
         int side = (n - 1) & 1;                         /* 0: P1 P3 P5 P7, 1: P2 P4 P6 P8 */
         double step = (double)(startx[side + 2] - startx[side]);
-        double cand;
-        int tries, bounded = leftbound < rightbound;
+        double dir, gap, room, back;
+        int bounded = leftbound < rightbound, left;
 
         if (step == 0.0) {
             step = side == 0 ? -25.0 : 25.0;            /* the stage default: away from the centre */
         }
-        cand = x[n - 2] + step;
-        for (tries = 0;; tries++) {
-            int ok = !bounded || (cand >= leftbound && cand <= rightbound);
-            if (ok && Simul_Collides(x, halfw, step, side, n, cand)) {
-                ok = 0;
-            }
-            if (ok || tries >= 6) {
-                break;
-            }
-            cand = x[side + 1] - step * (tries + 1);
+        dir = step < 0.0 ? -1.0 : 1.0;
+        gap = fabs(step);
+        if (halfw != 0 && halfw[n] + halfw[n - 2] > gap) {
+            gap = halfw[n] + halfw[n - 2];
         }
-        if (bounded && cand < leftbound) {
-            cand = leftbound;
-        } else if (bounded && cand > rightbound) {
-            cand = rightbound;
-        }
-        if (bounded && Simul_Collides(x, halfw, step, side, n, cand)) {
-            double best = cand;
-            int d, found = 0;
-            int span = rightbound - leftbound;
-
-            for (d = 1; d <= span && !found; d++) {
-                if (cand - d >= leftbound && !Simul_Collides(x, halfw, step, side, n, cand - d)) {
-                    best = cand - d;
-                    found = 1;
-                } else if (cand + d <= rightbound && !Simul_Collides(x, halfw, step, side, n, cand + d)) {
-                    best = cand + d;
-                    found = 1;
-                }
+        if (bounded) {
+            back = dir < 0.0 ? (double)leftbound : (double)rightbound;
+            room = dir * (back - x[n - 2]);
+            if (room < 0.0) {
+                room = 0.0;
             }
-            cand = best;
+            left = n < 7 ? 2 : 1;                       /* extras of this side still to place, this one included */
+            if (gap > room / left) {
+                gap = room / left;
+            }
         }
-        x[n] = cand;
+        x[n] = x[n - 2] + dir * gap;
         y[n] = starty[side + 2];
     }
 }
