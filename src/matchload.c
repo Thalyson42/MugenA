@@ -535,10 +535,15 @@ int Stage_Load(Stage *st)
     st->facing[1] = st->startz[4];
     st->facing[2] = st->facing[0];
     st->starty[3] = st->starty[1];
-    Ini_GetInt(ini, "p3startx", &st->startx[2]);
+    g_stageStartExplicit = 0;
+    if (Ini_GetInt(ini, "p3startx", &st->startx[2])) {
+        g_stageStartExplicit |= 1;      /* P16: an explicit value is the author's spacing, never rescaled */
+    }
     Ini_GetInt(ini, "p3starty", &st->starty[2]);
     Ini_GetInt(ini, "p3facing", &st->facing[1]);
-    Ini_GetInt(ini, "p4startx", &st->startx[3]);
+    if (Ini_GetInt(ini, "p4startx", &st->startx[3])) {
+        g_stageStartExplicit |= 2;
+    }
     Ini_GetInt(ini, "p4starty", &st->starty[3]);
     Ini_GetInt(ini, "p4facing", &st->facing[2]);
     Ini_GetInt(ini, "p1startz", &st->startz[0]);
@@ -1667,11 +1672,14 @@ void Round_PlacePlayers(void)
     {
         /* half widths in stage units: (front + back) / 2 in game units, converted back (D-085, narrow stages) */
         double hw[MUGEN_MAIN_PLAYERS + 1];
+        int present[MUGEN_MAIN_PLAYERS + 1];
 
         hw[0] = 0.0;
+        present[0] = 0;
         for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
             Player *p = g->players[i];
             hw[i] = 0.0;
+            present[i] = p != NULL;
             if (p != NULL && p->data != NULL && p->data->localcoord[0] != 0 && k != 0.0) {
                 hw[i] = g_gameCoord[0] / p->data->localcoord[0] *
                         (p->consts.ground_front + p->consts.ground_back) * 0.5 * (g->stage.unit / k);
@@ -1680,7 +1688,7 @@ void Round_PlacePlayers(void)
         Simul_StartPositionsW(g->stage.startx, g->stage.starty, g->stage.leftbound, g->stage.rightbound,
                               g->players[5] != NULL || g->players[6] != NULL ||
                               g->players[7] != NULL || g->players[8] != NULL ? hw : NULL,
-                              g->stage.unit / 320.0, sx, sy);
+                              g->stage.unit / 320.0, g_stageStartExplicit, present, sx, sy);
     }
     /* P5..P8 stand next to their nearest teammate (D-085); P1..P4 and 1v1 / 2v2 are the stage values, as before */
     for (i = 0; i < MUGEN_MAIN_PLAYERS; i++) {

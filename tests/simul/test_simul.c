@@ -291,7 +291,7 @@ static void test_positions_widths(void)
     double x[9], y[9];
     int n, j, side;
 
-    Simul_StartPositionsW(sx, sy, -150, 150, hw, 1.0, x, y);
+    Simul_StartPositionsW(sx, sy, -150, 150, hw, 1.0, 3, 0, x, y);
     for (side = 0; side < 2; side++) {
         double dir = side == 0 ? -1.0 : 1.0;
         for (n = side + 5; n <= 8; n += 2) {
@@ -305,13 +305,13 @@ static void test_positions_widths(void)
     {
         double a[9], b[9], ay[9], by[9];
         Simul_StartPositions(sx, sy, -150, 150, a, ay);
-        Simul_StartPositionsW(sx, sy, -150, 150, 0, 1.0, b, by);
+        Simul_StartPositionsW(sx, sy, -150, 150, 0, 1.0, 3, 0, b, by);
         for (n = 1; n <= 8; n++) {
             CHECK(a[n] == b[n] && ay[n] == by[n]);
         }
     }
     /* a stage too narrow (P3 past the bound): extras stack behind P3, never in front of the team */
-    Simul_StartPositionsW(sx, sy, -60, 60, hw, 1.0, x, y);
+    Simul_StartPositionsW(sx, sy, -60, 60, hw, 1.0, 3, 0, x, y);
     for (n = 5; n <= 8; n++) {
         CHECK(fabs(x[n]) >= fabs(x[n - 2]) - 1e-9);
         CHECK(fabs(x[n]) >= 70.0 - 1e-9);                   /* behind the leaders P1 / P2 (|x| = 70) */
@@ -319,7 +319,7 @@ static void test_positions_widths(void)
     /* the reported case: bounds +-150, p3 = p1 - 35: P7 is no longer thrown to the front */
     {
         int sx2[4] = { -70, 70, -105, 105 };
-        Simul_StartPositionsW(sx2, sy, -150, 150, 0, 1.0, x, y);
+        Simul_StartPositionsW(sx2, sy, -150, 150, 0, 1.0, 3, 0, x, y);
         CHECK(x[5] <= -105 && x[7] <= x[5] && x[7] >= -150);
         CHECK(x[6] >= 105 && x[8] >= x[6] && x[8] <= 150);
     }
@@ -331,39 +331,130 @@ static void test_positions_wide_stage(void)
     int w[4] = { -128, 128, -153, 153 }, n[4] = { -70, 70, -95, 95 }, sy[4] = { 0, 0, 0, 0 };
     double xw[9], xn[9], y[9];
 
-    Simul_StartPositionsW(w, sy, -1000, 1000, 0, 2.0, xw, y);
-    Simul_StartPositionsW(n, sy, -1000, 1000, 0, 1.0, xn, y);
+    Simul_StartPositionsW(w, sy, -1000, 1000, 0, 2.0, 0, 0, xw, y);
+    Simul_StartPositionsW(n, sy, -1000, 1000, 0, 1.0, 0, 0, xn, y);
     CHECK(xw[5] == -203 && xw[7] == -253 && xw[6] == 203 && xw[8] == 253);     /* step 50 = 25 px of 320 */
     CHECK(xn[5] == -120 && xn[7] == -145);                                       /* 320 stage unchanged */
     /* a stage that sets its own p3startx (step not 25) is not scaled */
     {
         int c[4] = { -128, 128, -168, 168 };
-        Simul_StartPositionsW(c, sy, -1000, 1000, 0, 2.0, xw, y);
+        Simul_StartPositionsW(c, sy, -1000, 1000, 0, 2.0, 3, 0, xw, y);
         CHECK(xw[5] == -208 && xw[7] == -248);
     }
 }
 
-static void test_hud_fallback(void)
+/* P5..P8 start positions: explicit p3startx, partner ahead of the leader, teams of three, inverted sides */
+static void test_positions_audit3(void)
+{
+    int sy[4] = { 0, 0, 0, 0 };
+    double x[9], y[9];
+    int present3[9] = { 0, 1, 1, 1, 1, 1, 1, 0, 0 };    /* 3v3: P1..P6 */
+
+    /* default (p3startx absent) is scaled by the stage's localcoord; the same 25 set by the stage is not */
+    {
+        int sx[4] = { -128, 128, -153, 153 };
+        Simul_StartPositionsW(sx, sy, -1000, 1000, 0, 2.0, 0, 0, x, y);
+        CHECK(x[5] == -203 && x[6] == 203);
+        Simul_StartPositionsW(sx, sy, -1000, 1000, 0, 2.0, 1, 0, x, y);     /* P3 explicit only: P5 side unscaled */
+        CHECK(x[5] == -178 && x[6] == 203);
+        Simul_StartPositionsW(sx, sy, -1000, 1000, 0, 2.0, 3, 0, x, y);
+        CHECK(x[5] == -178 && x[6] == 178 && x[7] == -203 && x[8] == 203);
+        Simul_StartPositionsW(sx, sy, -1000, 1000, 0, 2.0, 2, 0, x, y);     /* P4 explicit only */
+        CHECK(x[5] == -203 && x[6] == 178);
+    }
+    /* the partner starts IN FRONT of the leader (p3startx -40 vs p1startx -70): extras still go behind the leader */
+    {
+        int sx[4] = { -70, 70, -40, 40 };
+        int side, n;
+        Simul_StartPositionsW(sx, sy, -1000, 1000, 0, 1.0, 3, 0, x, y);
+        CHECK(x[5] == -100 && x[7] == -130 && x[6] == 100 && x[8] == 130);
+        for (side = 0; side < 2; side++) {
+            for (n = side + 5; n <= 8; n += 2) {
+                CHECK(fabs(x[n]) > fabs(x[side + 1]));          /* behind the leader, never toward the enemy */
+            }
+        }
+        /* with bounds as well */
+        Simul_StartPositionsW(sx, sy, -90, 90, 0, 1.0, 3, 0, x, y);
+        CHECK(x[5] <= -70 && x[7] <= x[5] && x[5] >= -90 && x[7] >= -90);
+    }
+    /* a team of three: the room behind the team is for ONE extra, not shared with an absent P7 / P8 */
+    {
+        int sx[4] = { -70, 70, -95, 95 };
+        Simul_StartPositionsW(sx, sy, -120, 120, 0, 1.0, 3, 0, x, y);           /* all present: shared */
+        CHECK(x[5] == -107.5 && x[7] == -120);
+        Simul_StartPositionsW(sx, sy, -120, 120, 0, 1.0, 3, present3, x, y);    /* P7 / P8 absent */
+        CHECK(x[5] == -120 && x[6] == 120);
+    }
+    /* a stage with the sides inverted (p1startx > p2startx): "behind" follows the leaders */
+    {
+        int sx[4] = { 70, -70, 95, -95 };
+        Simul_StartPositionsW(sx, sy, -1000, 1000, 0, 1.0, 3, 0, x, y);
+        CHECK(x[5] == 120 && x[7] == 145 && x[6] == -120 && x[8] == -145);
+    }
+}
+
+static SimulBox bx(int l, int t, int r, int b)
+{
+    SimulBox v;
+    v.l = l; v.t = t; v.r = r; v.b = b;
+    return v;
+}
+
+/* The HUD fallback, in the screenpack's own units (320x240 and 640x480 screens) */
+static void test_hud_place(void)
 {
     int o[2];
+    SimulBox occ[4];
+    long left;
 
-    Simul_HudFallbackPos(100, 10, -20, 0, 80, 1, 12, 320, 240, o);      /* normal: previous + delta */
-    CHECK(o[0] == 80 && o[1] == 10);
-    Simul_HudFallbackPos(100, 10, 0, 0, 80, 1, 12, 320, 240, o);        /* zero delta: stacked, not overlapped */
-    CHECK(o[0] == 100 && o[1] == 22);
-    Simul_HudFallbackPos(10, 10, -40, 0, 80, 1, 12, 320, 240, o);       /* would go off the left: next row */
-    CHECK(o[0] >= 0 && o[1] == 22);
-    Simul_HudFallbackPos(300, 10, 40, 0, 80, 1, 12, 320, 240, o);       /* bar would leave the right edge */
-    CHECK(o[0] <= 240 && o[1] == 22);
-    Simul_HudFallbackPos(100, 10, -20, 0, 80, 1, 12, 0, 0, o);          /* unknown screen: no clamp */
-    CHECK(o[0] == 80);
-    Simul_HudFallbackPos(5, 235, 0, 10, 80, -1, 12, 320, 240, o);       /* always inside the screen */
-    CHECK(o[0] >= 80 && o[0] <= 320 && o[1] >= 0 && o[1] <= 240);
+    /* plain continuation: previous + the P3-P1 spacing */
+    occ[0] = bx(100, 10, 120, 22);
+    left = Simul_HudPlace(100, 10, -20, 0, 0, 0, 20, 12, 12, 320, 240, occ, 1, o);
+    CHECK(left == 0 && o[0] == 80 && o[1] == 10);
+    /* a zero spacing stacks instead of overlapping */
+    left = Simul_HudPlace(100, 10, 0, 0, 0, 0, 20, 12, 12, 320, 240, occ, 1, o);
+    CHECK(left == 0 && o[0] == 100 && o[1] == 22);
+    /* off the left edge: back inside, one row down */
+    occ[0] = bx(10, 10, 30, 22);
+    left = Simul_HudPlace(10, 10, -40, 0, 0, 0, 20, 12, 12, 320, 240, occ, 1, o);
+    CHECK(left == 0 && o[0] >= 0 && o[0] + 20 <= 320 && o[1] >= 0);
+    /* a bar that fills toward the left (ox = -80) near the right edge stays inside */
+    occ[0] = bx(200, 10, 280, 22);
+    left = Simul_HudPlace(300, 10, 60, 0, -80, 0, 80, 12, 12, 320, 240, occ, 1, o);
+    CHECK(left == 0 && o[0] - 80 >= 0 && o[0] <= 320);
+    /* the continuation would cover another element: another place, no overlap */
+    occ[0] = bx(80, 10, 100, 22);
+    occ[1] = bx(100, 10, 120, 22);
+    left = Simul_HudPlace(100, 10, -20, 0, 0, 0, 20, 12, 12, 320, 240, occ, 2, o);
+    CHECK(left == 0);
+    {
+        SimulBox e = bx(o[0], o[1], o[0] + 20, o[1] + 12);
+        CHECK(Simul_BoxOverlap(&e, &occ[0]) == 0 && Simul_BoxOverlap(&e, &occ[1]) == 0);
+    }
+    /* the nearby rows are taken as well: the whole screen is searched */
+    occ[0] = bx(0, 0, 100, 30);
+    left = Simul_HudPlace(0, 0, 20, 0, 0, 0, 20, 10, 10, 100, 40, occ, 1, o);
+    CHECK(left == 0 && o[1] >= 30 && o[1] + 10 <= 40 && o[0] >= 0 && o[0] + 20 <= 100);
+    /* no free place on a screen too small: the least overlap, still on screen */
+    occ[0] = bx(0, 0, 40, 24);
+    left = Simul_HudPlace(0, 0, 20, 0, 0, 0, 20, 12, 12, 40, 24, occ, 1, o);
+    CHECK(left > 0 && o[0] >= 0 && o[1] >= 0 && o[0] + 20 <= 40 && o[1] + 12 <= 24);
+    /* unknown screen: the plain continuation only */
+    left = Simul_HudPlace(100, 10, -20, 0, 0, 0, 20, 12, 12, 0, 0, occ, 1, o);
+    CHECK(left == 0 && o[0] == 80 && o[1] == 10);
+    /* a 640x480 screenpack: 300 + 40 + an 80-wide bar is on screen, no move */
+    occ[0] = bx(240, 10, 320, 22);
+    left = Simul_HudPlace(300, 10, 40, 0, 0, 0, 40, 12, 24, 640, 480, occ, 1, o);
+    CHECK(left == 0 && o[0] == 340 && o[1] == 10);
+    /* the same x on a 320 screen would not fit and must move */
+    left = Simul_HudPlace(300, 10, 40, 0, 0, 0, 40, 12, 12, 320, 240, occ, 1, o);
+    CHECK(left == 0 && o[0] + 40 <= 320);
 }
 
 int main(void)
 {
-    test_hud_fallback();
+    test_hud_place();
+    test_positions_audit3();
     test_positions_wide_stage();
     test_positions_widths();
     test_constants();
