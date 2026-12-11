@@ -282,8 +282,44 @@ static void test_all_team_sizes(void)
     CHECK(combos == 16);        /* 1v1 .. 4v4: 3v4 and 4v3, 1v4 and 4v1... both ways round */
 }
 
+/* Narrow stage with wide characters: same-side fighters keep hw+hw apart while the stage can hold them. */
+static void test_positions_widths(void)
+{
+    int sx[4] = { -70, 70, -95, 95 }, sy[4] = { 0, 0, 0, 0 };
+    double hw[9] = { 0, 20, 20, 20, 20, 20, 20, 20, 20 };
+    double x[9], y[9];
+    int n, j, side;
+
+    Simul_StartPositionsW(sx, sy, -150, 150, hw, x, y);
+    for (side = 0; side < 2; side++) {
+        for (n = side + 1; n <= 8; n += 2) {
+            CHECK((x[n] >= -150 && x[n] <= 150) || n <= 4);
+            for (j = side + 1; j < n; j += 2) {
+                if (n >= 5) {
+                    CHECK(fabs(x[n] - x[j]) >= 40.0 - 1e-9);
+                }
+            }
+        }
+    }
+    /* no widths: identical to the old function */
+    {
+        double a[9], b[9], ay[9], by[9];
+        Simul_StartPositions(sx, sy, -150, 150, a, ay);
+        Simul_StartPositionsW(sx, sy, -150, 150, 0, b, by);
+        for (n = 1; n <= 8; n++) {
+            CHECK(a[n] == b[n] && ay[n] == by[n]);
+        }
+    }
+    /* a stage too narrow keeps every fighter inside the bounds */
+    Simul_StartPositionsW(sx, sy, -60, 60, hw, x, y);
+    for (n = 5; n <= 8; n++) {
+        CHECK(x[n] >= -60 && x[n] <= 60);
+    }
+}
+
 int main(void)
 {
+    test_positions_widths();
     test_constants();
     test_team_numbers();
     test_nearest();

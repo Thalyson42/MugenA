@@ -572,6 +572,28 @@ static void Rd_AnnounceText(SysElem *elem, const FightRound *r, const char *a, c
 }
 
 /*
+ * P16: names of the teammates of a team with 3 or 4 fighters ("B & C & D"),
+ * joined into buf so that the original win2 format (two %s) still fits;
+ * the first name is the main character's. Only used when the extended
+ * layout has a third fighter on the winning side.
+ */
+static void Rd_JoinNames(char *buf, size_t size, Player *const *list, int n)
+{
+    int i;
+
+    buf[0] = '\0';
+    for (i = 0; i < n; i++) {
+        if (list[i] == NULL || list[i]->data == NULL) {
+            continue;
+        }
+        if (buf[0] != '\0') {
+            strncat(buf, " & ", size - strlen(buf) - 1);
+        }
+        strncat(buf, list[i]->data->displayname, size - strlen(buf) - 1);
+    }
+}
+
+/*
  * 0x00415430: the announcements of the round as system elements: "Round n"
  * (roundN and round.default with the number) at round.time, "Fight" at
  * fight.time, the winner (win / win2 with the display names of the
@@ -609,12 +631,30 @@ void Round_AddAnnouncements(void)
         if (g->round_winner == 1) {
             if (p3 == NULL) {
                 Rd_AnnounceText(&r->win, r, p1->data->displayname, NULL, 0, 1);
+            } else if (g->players[5] != NULL || g->players[7] != NULL) {
+                char rest[0x40];
+                Player *tm[3];
+
+                tm[0] = p3;
+                tm[1] = g->players[5];
+                tm[2] = g->players[7];
+                Rd_JoinNames(rest, sizeof rest, tm, 3);
+                Rd_AnnounceText(&r->win2, r, p1->data->displayname, rest, 0, 2);
             } else {
                 Rd_AnnounceText(&r->win2, r, p1->data->displayname, p3->data->displayname, 0, 2);
             }
         } else if (g->round_winner == 2) {
             if (p4 == NULL) {
                 Rd_AnnounceText(&r->win, r, p2->data->displayname, NULL, 0, 1);
+            } else if (g->players[6] != NULL || g->players[8] != NULL) {
+                char rest[0x40];
+                Player *tm[3];
+
+                tm[0] = p4;
+                tm[1] = g->players[6];
+                tm[2] = g->players[8];
+                Rd_JoinNames(rest, sizeof rest, tm, 3);
+                Rd_AnnounceText(&r->win2, r, p2->data->displayname, rest, 0, 2);
             } else {
                 Rd_AnnounceText(&r->win2, r, p2->data->displayname, p4->data->displayname, 0, 2);
             }

@@ -1664,7 +1664,23 @@ void Round_PlacePlayers(void)
         p->vel = v;
     }
     k = g_gameCoord[0];
-    Simul_StartPositions(g->stage.startx, g->stage.starty, g->stage.leftbound, g->stage.rightbound, sx, sy);
+    {
+        /* half widths in stage units: (front + back) / 2 in game units, converted back (D-085, narrow stages) */
+        double hw[MUGEN_MAIN_PLAYERS + 1];
+
+        hw[0] = 0.0;
+        for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
+            Player *p = g->players[i];
+            hw[i] = 0.0;
+            if (p != NULL && p->data != NULL && p->data->localcoord[0] != 0 && k != 0.0) {
+                hw[i] = g_gameCoord[0] / p->data->localcoord[0] *
+                        (p->consts.ground_front + p->consts.ground_back) * 0.5 * (g->stage.unit / k);
+            }
+        }
+        Simul_StartPositionsW(g->stage.startx, g->stage.starty, g->stage.leftbound, g->stage.rightbound,
+                              g->players[5] != NULL || g->players[6] != NULL ||
+                              g->players[7] != NULL || g->players[8] != NULL ? hw : NULL, sx, sy);
+    }
     /* P5..P8 stand next to their nearest teammate (D-085); P1..P4 and 1v1 / 2v2 are the stage values, as before */
     for (i = 0; i < MUGEN_MAIN_PLAYERS; i++) {
         Player *p = g->players[i + 1];

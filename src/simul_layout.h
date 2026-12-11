@@ -75,10 +75,41 @@ SIMUL_INLINE int Simul_NextTeammate(int index, const int *present)
  * outside [leftbound, rightbound] or closer than half a step to a teammate is replaced by the next free one towards
  * the centre from the leader, and the result is clamped. A stage with leftbound >= rightbound is not clamped.
  */
-SIMUL_INLINE void Simul_StartPositions(const int startx[4], const int starty[4], int leftbound, int rightbound,
-                                        double x[MUGEN_MAIN_PLAYERS + 1], double y[MUGEN_MAIN_PLAYERS + 1])
+/* Minimum centre distance between two same-side fighters n and j: half a step, or their half widths if larger. */
+SIMUL_INLINE double Simul_MinGap(double step, const double *halfw, int n, int j)
 {
-    int n, j;
+    double gap = fabs(step) * 0.5;
+
+    if (halfw != 0 && halfw[n] + halfw[j] > gap) {
+        gap = halfw[n] + halfw[j];
+    }
+    return gap;
+}
+
+/* Whether x collides with a same-side fighter already placed (indices side+1, side+3, ... below n). */
+SIMUL_INLINE int Simul_Collides(const double *x, const double *halfw, double step, int side, int n, double cand)
+{
+    int j;
+
+    for (j = side + 1; j < n; j += 2) {
+        if (fabs(cand - x[j]) < Simul_MinGap(step, halfw, n, j)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/*
+ * Same as above, with the half widths (stage units, index 1..8; halfw may be NULL = ignore widths): a candidate
+ * also needs hw[n] + hw[j] of room to each teammate, and when the bounded clamp would put a fighter on a teammate,
+ * the nearest free spot of the stage (searched in steps of 1 unit) is used instead. A stage too narrow to hold the
+ * whole team keeps the clamped spot (the characters overlap, which the pushing resolves, as in 2v2 on tiny stages).
+ */
+SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4], int leftbound, int rightbound,
+                                         const double *halfw, double x[MUGEN_MAIN_PLAYERS + 1],
+                                         double y[MUGEN_MAIN_PLAYERS + 1])
+{
+    int n;
 
     for (n = 1; n <= 4; n++) {
         x[n] = startx[n - 1];
@@ -96,10 +127,8 @@ SIMUL_INLINE void Simul_StartPositions(const int startx[4], const int starty[4],
         cand = x[n - 2] + step;
         for (tries = 0;; tries++) {
             int ok = !bounded || (cand >= leftbound && cand <= rightbound);
-            for (j = side + 1; j < n && ok; j += 2) {
-                if (fabs(cand - x[j]) < fabs(step) * 0.5) {
-                    ok = 0;
-                }
+            if (ok && Simul_Collides(x, halfw, step, side, n, cand)) {
+                ok = 0;
             }
             if (ok || tries >= 6) {
                 break;
@@ -111,9 +140,31 @@ SIMUL_INLINE void Simul_StartPositions(const int startx[4], const int starty[4],
         } else if (bounded && cand > rightbound) {
             cand = rightbound;
         }
+        if (bounded && Simul_Collides(x, halfw, step, side, n, cand)) {
+            double best = cand;
+            int d, found = 0;
+            int span = rightbound - leftbound;
+
+            for (d = 1; d <= span && !found; d++) {
+                if (cand - d >= leftbound && !Simul_Collides(x, halfw, step, side, n, cand - d)) {
+                    best = cand - d;
+                    found = 1;
+                } else if (cand + d <= rightbound && !Simul_Collides(x, halfw, step, side, n, cand + d)) {
+                    best = cand + d;
+                    found = 1;
+                }
+            }
+            cand = best;
+        }
         x[n] = cand;
         y[n] = starty[side + 2];
     }
+}
+
+SIMUL_INLINE void Simul_StartPositions(const int startx[4], const int starty[4], int leftbound, int rightbound,
+                                        double x[MUGEN_MAIN_PLAYERS + 1], double y[MUGEN_MAIN_PLAYERS + 1])
+{
+    Simul_StartPositionsW(startx, starty, leftbound, rightbound, 0, x, y);
 }
 
 /* Whether the computer character in slot k (k >= 1) of a simul team counts for the KO of its team: not when a human
