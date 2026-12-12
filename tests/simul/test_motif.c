@@ -196,6 +196,13 @@ static void power(void)
 
 int main(void)
 {
+    SysElem left = {.x = 100, .y = 190, .facing = 1};
+    SysElem right = {.x = 1180, .y = 190, .facing = -1};
+    Sprite image = {.w = 120, .h = 100, .x = 10, .y = 5};
+    Motif_FitSprite(&left, &image, 240, 260);
+    Motif_FitSprite(&right, &image, 240, 260);
+    CHECK(left.x == 120 && right.x == 1160 && left.y == 230 && right.y == left.y);
+    CHECK(left.scale_x == 2 && left.scale_y == 2);
     selection();
     hud();
     power();

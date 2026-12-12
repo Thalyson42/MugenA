@@ -33,6 +33,26 @@ static const char *const title_item_defaults[TITLE_ITEM_COUNT] = {
 };
 
 TitleExtras g_titleExtras;
+static int portrait_size[2][2];
+
+float Motif_SizePortrait(SysElem *face, const SelectCell *cell)
+{
+    if (face->type != SYSELEM_SPRITE || face->group != 9000 ||
+        (unsigned)face->number > 1 || !cell->sprites || !cell->sprites->sprites)
+        return cell->scale;
+
+    int *ref = portrait_size[face->number];
+    if (ref[0] <= 0 || ref[1] <= 0) return cell->scale;
+    KeyedArray *sprites = cell->sprites->sprites;
+    int index = KeyedArray_Find(sprites, face->group, face->number);
+    if (index < 0) return cell->scale;
+    const Sprite *spr = (const Sprite *)(sprites->data + index * sprites->elem_size);
+    if (spr->w <= 0 || spr->h <= 0) return cell->scale;
+
+    float unit = (float)(g_game->motif_coord[0] / 320.0);
+    Motif_FitSprite(face, spr, unit * ref[0] * face->scale_x, unit * ref[1] * face->scale_y);
+    return 1.0f;
+}
 
 /* [Title Info] */
 static void load_title_info(Ini *ini, TitleInfo *ti)
@@ -42,7 +62,15 @@ static void load_title_info(Ini *ini, TitleInfo *ti)
 
     memset(&g_titleExtras, 0, sizeof(g_titleExtras));
     Ini_GetInt(ini, "menu.horizontal", &g_titleExtras.horizontal);
+    Ini_GetInt(ini, "menu.preview.priority", &g_titleExtras.prefer_preview);
     Ini_Scanf(ini, "menu.preview.slide", "%i,%i", &g_titleExtras.slide, &g_titleExtras.distance);
+    SysElem_Read(&g_titleExtras.transition, "menu.transition", ini);
+    Ini_GetInt(ini, "menu.transition.time", &g_titleExtras.transition_ticks);
+    Ini_GetInt(ini, "menu.transition.spin", &g_titleExtras.spin_ticks);
+    if (g_titleExtras.transition_ticks < 1 || g_titleExtras.transition_ticks > 600)
+        g_titleExtras.transition_ticks = 0;
+    if (g_titleExtras.spin_ticks < 0 || g_titleExtras.spin_ticks > 120)
+        g_titleExtras.spin_ticks = 0;
     ti->pos_x = 159;
     ti->pos_y = 158;
     ti->item_spacing[1] = 13;
@@ -223,7 +251,10 @@ int System_LoadMotif(void)
     }
     Log_Printf("OK\n");
 
+    memset(portrait_size, 0, sizeof(portrait_size));
     if (Ini_SelectGroup(ini, "Info") != -1) {
+        Ini_Scanf(ini, "portrait.reference.small", "%i,%i", &portrait_size[0][0], &portrait_size[0][1]);
+        Ini_Scanf(ini, "portrait.reference.large", "%i,%i", &portrait_size[1][0], &portrait_size[1][1]);
         w = 320;
         h = 240;
         Ini_Scanf(ini, "localcoord", "%i,%i", &w, &h);

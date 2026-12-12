@@ -97,6 +97,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
 
     memset(st, 0, sizeof(*st));
     g_titleExtras.item = -1;
+    g_titleExtras.departure = -1;
     st->chosen = 0;
     st->chosen_side = 1;
     st->item = g->game_mode;
@@ -216,6 +217,13 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         }
         return 1;
     }
+    if (g_titleExtras.departure >= 0) {
+        int elapsed = screen->ticks - g_titleExtras.departure;
+        if (key == SDLK_ESCAPE || g_quitRequested ||
+            elapsed >= g_titleExtras.spin_ticks + g_titleExtras.transition_ticks)
+            Title_FadeOut(screen, ti->fadeout_time);
+        return 1;
+    }
     if (!st->box_shown && !st->chosen) {
         if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_LEFT : SCREEN_IN_UP)) {
             do {
@@ -275,7 +283,12 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     } else if (!chosen) {
         return 1;
     }
-    Title_FadeOut(screen, ti->fadeout_time);
+    if (chosen && !g->demo_mode && st->item != TITLE_ITEM_EXIT &&
+        g_titleExtras.transition_ticks && Motif_HasArt(&g_titleExtras.transition)) {
+        g_titleExtras.departure = screen->ticks;
+    } else {
+        Title_FadeOut(screen, ti->fadeout_time);
+    }
     return 1;
 }
 
@@ -444,12 +457,25 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
         extras->since = ticks;
     }
     float slide = Motif_Slide(ticks - extras->since, extras->slide, extras->distance);
+    if (extras->departure >= 0) {
+        int t = ticks - extras->departure;
+        if (t >= extras->spin_ticks) {
+            SysElem_DrawMotif(&extras->transition, 0.0f, 0.0f);
+            return 1;
+        }
+        int item = (st->item + t / 2) % TITLE_ITEM_COUNT;
+        if (Motif_HasArt(&extras->preview[item])) {
+            SysElem_DrawMotif(&extras->preview[item], 0.0f, 0.0f);
+            return 1;
+        }
+    }
     int displayed = 0;
 #ifdef __ANDROID__
     if (st->item != st->video_item) {
         TitleVideo_Free(st->video);
         st->video_item = st->item;
-        st->video = TitleVideo_Create(st->item);
+        st->video = extras->prefer_preview && Motif_HasArt(&extras->preview[st->item])
+                        ? NULL : TitleVideo_Create(st->item);
     }
     TitleVideo_SetPlayback(st->video, !st->chosen && !st->box_moving && !g->demo_mode && !g->defocus_paused);
     displayed = TitleVideo_DrawSlide(st->video, (float)g_targetWidth, (float)g_targetHeight, ticks,

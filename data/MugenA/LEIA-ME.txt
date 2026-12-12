@@ -1,0 +1,64 @@
+MugenA • Espelho
+Screenpack 16:9 • 1280 × 720
+
+INSTALAÇÃO
+
+1. Feche o MugenA. Na pasta do jogo, guarde uma cópia de data/mugen.cfg
+   e de data/MugenA se ela já existir.
+2. Extraia o ZIP na raiz do jogo, onde ficam data, chars, stages e font.
+   Confira se o arquivo está em data/MugenA/system.def.
+   Se você abriu a pasta data, copie apenas a subpasta MugenA para ela.
+   Mantenha data/system.def no lugar. O aplicativo verifica esse arquivo.
+3. Em data/mugen.cfg, localize a seção [Options] e altere a linha motif.
+   Use só uma das três opções abaixo.
+
+   Roleta de vidro, grade 4 × 4, até 16 posições
+   motif = data/MugenA/system.def
+
+   Roleta de vidro, grade 8 × 8, até 64 posições
+   motif = data/MugenA/system-64.def
+
+   Menu em lista, grade 8 × 8, para versões sem menu.preview
+   motif = data/MugenA/system-classic.def
+
+4. Salve o arquivo e abra novamente o jogo. Use a pasta do jogo que você
+   já selecionou no MugenA. Se aparecer só o fundo de quadrinhos na tela
+   inicial, feche o jogo e escolha system-classic.def.
+
+ELENCO E ARQUIVOS DO JOGO
+
+O pacote usa data/select.def, data/fightfx.sff, data/fightfx.air e
+data/common.snd da sua instalação. Se o elenco estiver em outra pasta,
+ajuste select em [Files] no DEF escolhido. Cada entrada de select.def
+ocupa uma posição, inclusive randomselect e espaços vazios. Entradas
+acima da capacidade da grade podem ficar de fora da seleção.
+
+Os personagens usam os retratos 9000,0 e 9000,1 de seus próprios SFF.
+Um retrato ausente pode deixar a janela vazia. A frase de vitória depende
+do personagem e do modo. O pacote não inclui personagens nem cenários.
+
+COMPATIBILIDADE
+
+A versão completa usa o código da branch motif/menu-espelho do MugenA.
+Os arquivos do ZIP não atualizam o aplicativo. A roleta depende de
+menu.preview. A animação de saída, o ajuste automático dos retratos e
+a ativação do HUD pelo fight.def precisam do suporte correspondente na
+engine. Em versões antigas, arquivos pessoais de data/title-ring podem
+cobrir o menu. Guarde uma cópia deles fora dessa pasta durante o teste.
+
+No HUD de vidro, as barras de vida racham conforme o dano e estilhaçam
+no KO. O retrato perde a cor. A energia permanece intacta. Para testar
+3×3 ou 4×4 use Team Versus, destaque Simul e ajuste os dois lados com
+esquerda e direita antes de confirmar. Em versões sem HUD dinâmico,
+fight.def usa barras lineares com atualização de vida e energia.
+
+A seleção exibe o retrato em foco e os nomes do time. O cenário aparece
+pelo nome. Os seis cacos em Options são decorativos e a navegação usa
+os controles nativos. A barra do VS acompanha a duração da apresentação.
+O jogo controla quando a tela de vitória aparece. Não há botões de
+revanche do protótipo. O espelho do menu ainda não contém vídeos por modo.
+
+PARA VOLTAR
+
+Feche o aplicativo e restaure o valor anterior de motif em data/mugen.cfg.
+Se antes havia outra pasta data/MugenA, restaure também a cópia dela.

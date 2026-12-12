@@ -1,4 +1,4 @@
-/* Optional Android evaluation build. All drawing passes through the active
+/* Optional fight.def HUD. All drawing passes through the active
  * renderer, in the fight render target, before presentation/touch controls. */
 #include "mugen.h"
 #include "fight_extras.h"
@@ -6,6 +6,7 @@
 
 #define HUD_PATH "data/MugenA/hud-v2"
 static SpriteSet *art;
+static int owns_art;
 static struct {
     int alive, broken;
     unsigned int frame;
@@ -13,7 +14,8 @@ static struct {
 
 void GlassHud_Free(void)
 {
-    if (art) SpriteSet_Free(art);
+    if (art && owns_art) SpriteSet_Free(art);
+    owns_art = 0;
     art = NULL;
     memset(state, 0, sizeof(state));
 }
@@ -52,27 +54,34 @@ static int load_layout(Ini *ini)
     return 1;
 }
 
-void GlassHud_Load(void)
+/* The installed screenpack already owns the fight SFF. The standalone
+ * HUD evaluation build instead opens and owns a separate copy. */
+void GlassHud_Attach(SpriteSet *sprites, const char *dir)
 {
+    char path[512];
     GlassHud_Free();
-    Stream *file=Stream_OpenFile(HUD_PATH ".def","rt");
+    Path_Join("hud-v2.def", dir, path);
+    Stream *file=Stream_OpenFile(path,"rt");
     if (!file) return;
     Ini *ini=Ini_Parse(file,INI_MODE_READ);
     Stream_Close(file);
     if (!ini) return;
     int ok=load_layout(ini);
     Ini_Free(ini);
-    if (ok) {
-        file=Stream_OpenFile(HUD_PATH ".sff","rb");
-        if (file) {
-            art=Sff_LoadStream(file);
-            Stream_Close(file);
-            if (art && (KeyedArray_Find(art->sprites,1,7)<0 ||
-                        KeyedArray_Find(art->sprites,2,8)<0))
-                GlassHud_Free();
-        }
-    }
+    if (ok && sprites && KeyedArray_Find(sprites->sprites,1,7)>=0 &&
+        KeyedArray_Find(sprites->sprites,2,8)>=0)
+        art=sprites;
     Log_Printf("Glass HUD v2: %s\n",art ? "loaded" : "using normal motif");
+}
+
+void GlassHud_Load(void)
+{
+    Stream *file=Stream_OpenFile(HUD_PATH ".sff","rb");
+    SpriteSet *sprites = file ? Sff_LoadStream(file) : NULL;
+    if (file) Stream_Close(file);
+    GlassHud_Attach(sprites, "data/MugenA/");
+    if (art) owns_art=1;
+    else if (sprites) SpriteSet_Free(sprites);
 }
 
 typedef struct {

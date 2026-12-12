@@ -14,6 +14,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "motif_extras.h"
 
 /* ---- font references and the game resolution ---- */
 
@@ -287,13 +288,14 @@ static void Vs_DrawItem(SysDrawList *list, int index)
 static void Vs_DrawFace(const SysElem *face, const SelectCell *cell)
 {
     SysDrawList *list = g_game->sysexplods;
-    float scale = cell->scale;
+    SysElem portrait = *face;
+    float scale = Motif_SizePortrait(&portrait, cell);
     int idx;
 
     if (face->layerno != 0) {
         return;
     }
-    idx = SysElem_Add(face, list, cell->sprites, NULL, NULL, 0.0f, 0.0f);
+    idx = SysElem_Add(&portrait, list, cell->sprites, NULL, NULL, 0.0f, 0.0f);
     if (idx >= 0) {
         float s = (float)g_game->motif_scale;
         SysElem_SetScale(idx, s, scale);

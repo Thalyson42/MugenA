@@ -2,12 +2,27 @@
 #define MUGEN_MOTIF_EXTRAS_H
 
 typedef struct TitleExtras {
-    int horizontal, slide, distance, item, since;
+    int horizontal, slide, distance, item, since, prefer_preview;
+    SysElem transition;
+    int spin_ticks, transition_ticks, departure;
     SysElem preview[TITLE_ITEM_COUNT];
     int voice[TITLE_ITEM_COUNT][2];
 } TitleExtras;
 
 extern TitleExtras g_titleExtras;
+
+/* Optional reference dimensions in 320-wide character units. Fitting
+ * respects both the sprite axis and the mirrored right-hand anchor. */
+static inline void Motif_FitSprite(SysElem *face, const Sprite *spr, float width, float height)
+{
+    float sx = width / spr->w, sy = height / spr->h;
+    float scale = sx < sy ? sx : sy;
+    float dx = (width - spr->w * scale) * 0.5f + spr->x * scale;
+    face->x += face->facing == -1 ? -dx : dx;
+    face->y += (height - spr->h * scale) * 0.5f + spr->y * scale;
+    face->scale_x = face->scale_y = scale;
+}
+float Motif_SizePortrait(SysElem *face, const SelectCell *cell);
 
 static inline float Motif_Slide(int elapsed, int frames, int distance)
 {

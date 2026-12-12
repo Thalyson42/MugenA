@@ -996,6 +996,10 @@ int Fight_Load(const char *path)
     if (!Fight_SelectGroup(ini, "Files", "Missing files info\n")) {
         return 0;
     }
+#ifdef MUGEN_GLASS_HUD
+    int glass_hud = 0;
+    Ini_GetInt(ini, "mugena.glasshud", &glass_hud);
+#endif
     value = Ini_GetValue(ini, "sff");
     if (value == NULL) {
         Error_Printf("Can't read Files|sff\n");
@@ -1413,7 +1417,15 @@ int Fight_Load(const char *path)
         return 0;
     }
 #ifdef MUGEN_GLASS_HUD
-    GlassHud_Load();
+    if (glass_hud) {
+        GlassHud_Attach(fd->sff, dir);
+    } else {
+#ifdef MUGEN_GLASS_HUD_TEST
+        GlassHud_Load();
+#else
+        GlassHud_Free();
+#endif
+    }
 #endif
     Log_Printf("OK\n");
     return 1;

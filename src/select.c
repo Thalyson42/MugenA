@@ -1558,7 +1558,9 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
             }
             cell = &g_selectCells[idx];
             if (cell->sprites && KeyedArray_Find(cell->sprites->sprites, 9000, 1) >= 0) {
-                Select_DrawElem(face, cell->sprites, NULL, NULL, slide, 0.0f, cell->scale);
+                SysElem portrait = *face;
+                float scale = Motif_SizePortrait(&portrait, cell);
+                Select_DrawElem(&portrait, cell->sprites, NULL, NULL, slide, 0.0f, scale);
             }
         }
     }
@@ -1595,7 +1597,9 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
             int custom = slot && Select_DrawArt(cfg ? &cfg->icon : NULL, &slot->icon_id, base + 1,
                                                  (float)x + info->portrait.x, (float)y + info->portrait.y, 1);
             if (!custom && g_game->skip_draw == 0 && cell->sprites != NULL) {
-                Select_DrawElem(&info->portrait, cell->sprites, NULL, NULL, (float)x, (float)y, cell->scale);
+                SysElem portrait = info->portrait;
+                float scale = Motif_SizePortrait(&portrait, cell);
+                Select_DrawElem(&portrait, cell->sprites, NULL, NULL, (float)x, (float)y, scale);
             }
             x += info->cell_spacing + info->cell_size[0];
         }

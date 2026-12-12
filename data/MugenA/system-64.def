@@ -1,0 +1,377 @@
+[Info]
+name = "MugenA - Espelho"
+author = "MugenA"
+versiondate = 12,12,2026
+mugenversion = 1.1
+localcoord = 1280,720
+portrait.reference.small = 25,25
+portrait.reference.large = 120,140
+
+[Files]
+spr = system.sff
+snd = system.snd
+select = data/select.def
+fight = fight.def
+font1 = glass.def
+
+[Title Info]
+fadein.time = 10
+fadeout.time = 3
+menu.pos = 640,171
+menu.item.font = -1,0,0
+menu.item.active.font = -1,1,0
+menu.item.spacing = 0,41
+menu.window.margins.y = 32,10
+menu.window.visibleitems = 11
+menu.boxcursor.visible = 0
+cursor.move.snd = 1,0
+cursor.done.snd = 1,1
+cancel.snd = 1,2
+menu.preview.priority = 1
+menu.transition.anim = 110
+menu.transition.scale = 2,2
+menu.transition.spin = 11
+menu.transition.time = 98
+menu.preview.arcade.spr = 100,0
+menu.preview.arcade.offset = 270,0
+menu.preview.versus.spr = 100,1
+menu.preview.versus.offset = 270,0
+menu.preview.teamarcade.spr = 100,2
+menu.preview.teamarcade.offset = 270,0
+menu.preview.teamversus.spr = 100,3
+menu.preview.teamversus.offset = 270,0
+menu.preview.teamcoop.spr = 100,4
+menu.preview.teamcoop.offset = 270,0
+menu.preview.survival.spr = 100,5
+menu.preview.survival.offset = 270,0
+menu.preview.survivalcoop.spr = 100,6
+menu.preview.survivalcoop.offset = 270,0
+menu.preview.training.spr = 100,7
+menu.preview.training.offset = 270,0
+menu.preview.watch.spr = 100,8
+menu.preview.watch.offset = 270,0
+menu.preview.options.spr = 100,9
+menu.preview.options.offset = 270,0
+menu.preview.exit.spr = 100,10
+menu.preview.exit.offset = 270,0
+
+[Option Info]
+title.font = 1,1,0
+title.offset = 640,49
+title.scale = 1.6,1.6
+fadein.time = 8
+fadeout.time = 8
+cursor.move.snd = 1,0
+cursor.done.snd = 1,1
+cancel.snd = 1,2
+
+[Select Info]
+fadein.time = 8
+fadeout.time = 8
+rows = 8
+columns = 8
+wrapping = 1
+pos = 422,105
+cell.size = 50,50
+cell.spacing = 5
+cell.bg.spr = 21,0
+cell.random.spr = 21,1
+cell.random.switchtime = 4
+portrait.spr = 9000,0
+portrait.offset = 4,4
+portrait.scale = 0.42,0.42
+showemptyboxes = 1
+moveoveremptyboxes = 0
+p2.cursor.blink = 1
+face.slide = 6,38
+teammenu.move.wrapping = 1
+stage.pos = 640,655
+stage.active.font = 1,1,0
+stage.active2.font = 1,0,0
+stage.done.font = 1,2,0
+stage.move.snd = 1,0
+stage.done.snd = 1,1
+cancel.snd = 1,2
+p1.cursor.startcell = 0,0
+p1.cursor.active.spr = 21,2
+p1.cursor.done.spr = 21,4
+p1.cursor.move.snd = 1,0
+p1.cursor.done.snd = 1,1
+p1.random.move.snd = 1,0
+p1.face.spr = 9000,1
+p1.face.offset = 101,189
+p1.face.facing = 1
+p1.face.scale = 0.5,0.46
+p1.name.offset = 220,470
+p1.name.font = 1,1,0
+p1.name.spacing = 0,26
+p1.teammenu.pos = 64,220
+p1.teammenu.bg.spr = 22,0
+p1.teammenu.move.snd = 1,0
+p1.teammenu.value.snd = 1,0
+p1.teammenu.done.snd = 1,1
+p1.teammenu.item.font = 1,0,1
+p1.teammenu.item.active.font = 1,1,1
+p1.teammenu.item.active2.font = 1,1,1
+p1.teammenu.item.offset = 57,91
+p1.teammenu.item.spacing = 0,37
+p1.teammenu.item.cursor.spr = 22,1
+p1.teammenu.item.cursor.offset = -25,-23
+p1.teammenu.value.icon.spr = 22,2
+p1.teammenu.value.icon.offset = 119,-23
+p1.teammenu.value.empty.icon.spr = 22,3
+p1.teammenu.value.empty.icon.offset = 119,-23
+p1.teammenu.value.spacing = 23,0
+p2.cursor.startcell = 0,7
+p2.cursor.active.spr = 21,3
+p2.cursor.done.spr = 21,5
+p2.cursor.move.snd = 1,0
+p2.cursor.done.snd = 1,1
+p2.random.move.snd = 1,0
+p2.face.spr = 9000,1
+p2.face.offset = 1179,189
+p2.face.facing = -1
+p2.face.scale = 0.5,0.46
+p2.name.offset = 1060,470
+p2.name.font = 1,2,0
+p2.name.spacing = 0,26
+p2.teammenu.pos = 904,220
+p2.teammenu.bg.spr = 22,0
+p2.teammenu.move.snd = 1,0
+p2.teammenu.value.snd = 1,0
+p2.teammenu.done.snd = 1,1
+p2.teammenu.item.font = 1,0,1
+p2.teammenu.item.active.font = 1,1,1
+p2.teammenu.item.active2.font = 1,1,1
+p2.teammenu.item.offset = 57,91
+p2.teammenu.item.spacing = 0,37
+p2.teammenu.item.cursor.spr = 22,1
+p2.teammenu.item.cursor.offset = -25,-23
+p2.teammenu.value.icon.spr = 22,2
+p2.teammenu.value.icon.offset = 119,-23
+p2.teammenu.value.empty.icon.spr = 22,3
+p2.teammenu.value.empty.icon.offset = 119,-23
+p2.teammenu.value.spacing = 23,0
+
+[VS Screen]
+time = 150
+fadein.time = 9
+fadeout.time = 9
+match.font = 1,1,0
+match.offset = 640,58
+match.text = "MATCH %i"
+p1.spr = 9000,1
+p1.offset = 126,110
+p1.scale = 0.64,0.61
+p1.facing = 1
+p1.name.pos = 280,536
+p1.name.spacing = 0,24
+p1.name.font = 1,1,0
+p2.spr = 9000,1
+p2.offset = 1154,110
+p2.scale = 0.64,0.61
+p2.facing = -1
+p2.name.pos = 1000,536
+p2.name.spacing = 0,24
+p2.name.font = 1,2,0
+
+[Victory Screen]
+enabled = 1
+time = 330
+fadein.time = 10
+fadeout.time = 12
+p1.spr = 9000,1
+p1.offset = 133,124
+p1.scale = 0.74,0.71
+p1.name.offset = 311,625
+p1.name.font = 1,1,0
+winquote.font = 1,0,1
+winquote.offset = 679,332
+winquote.window = 671,293,1142,530
+winquote.textwrap = word
+
+[Demo Mode]
+enabled = 0
+
+[Continue Screen]
+enabled = 1
+pos = 640,340
+continue.font = 1,0,0
+continue.text = "CONTINUE?"
+yes.font = 1,0,0
+yes.text = "YES"
+yes.offset = -85,48
+yes.active.font = 1,1,0
+yes.active.text = "YES"
+yes.active.offset = -85,48
+no.font = 1,0,0
+no.text = "NO"
+no.offset = 85,48
+no.active.font = 1,1,0
+no.active.text = "NO"
+no.active.offset = 85,48
+
+[TitleBGdef]
+bgclearcolor = 10,20,40
+
+[TitleBG 0]
+type = normal
+spriteno = 1,0
+start = -640,0
+velocity = -0.15,0.6
+tile = 1,1
+tilespacing = 0,4080
+
+[TitleBG 1]
+type = normal
+spriteno = 1,1
+start = -640,1360
+velocity = -0.15,0.6
+tile = 1,1
+tilespacing = 0,4080
+
+[TitleBG 2]
+type = normal
+spriteno = 1,2
+start = -640,2720
+velocity = -0.15,0.6
+tile = 1,1
+tilespacing = 0,4080
+
+[TitleBG 3]
+type = normal
+spriteno = 1,3
+start = -640,4080
+velocity = -0.15,0.6
+tile = 1,1
+tilespacing = 0,4080
+
+[TitleBG 4]
+type = normal
+spriteno = 1,4
+start = -640,0
+mask = 1
+
+[SelectBGdef]
+bgclearcolor = 9,17,34
+
+[SelectBG 0]
+type = normal
+spriteno = 2,0
+start = -640,0
+
+[SelectBG 1]
+type = normal
+spriteno = 6,2
+start = -640,0
+layerno = 1
+mask = 1
+trans = addalpha
+alpha = 46,233
+
+[OptionBGdef]
+bgclearcolor = 9,17,34
+
+[OptionBG 0]
+type = normal
+spriteno = 3,0
+start = -640,0
+
+[VersusBGdef]
+bgclearcolor = 9,17,34
+
+[VersusBG 0]
+type = normal
+spriteno = 4,0
+start = -640,0
+
+[VersusBG 1]
+type = normal
+spriteno = 6,4
+start = -640,0
+layerno = 1
+mask = 1
+trans = addalpha
+alpha = 46,233
+
+[VersusBG 2]
+type = anim
+actionno = 500
+start = -341,651
+mask = 1
+
+[VictoryBGdef]
+bgclearcolor = 9,17,34
+
+[VictoryBG 0]
+type = normal
+spriteno = 5,0
+start = -640,0
+
+[VictoryBG 1]
+type = normal
+spriteno = 6,5
+start = -640,0
+layerno = 1
+mask = 1
+trans = addalpha
+alpha = 46,233
+
+[Begin Action 500]
+40,1,0,0,6
+40,2,0,0,6
+40,3,0,0,6
+40,4,0,0,6
+40,5,0,0,6
+40,6,0,0,6
+40,7,0,0,6
+40,8,0,0,6
+40,9,0,0,6
+40,10,0,0,6
+40,11,0,0,6
+40,12,0,0,6
+40,13,0,0,6
+40,14,0,0,6
+40,15,0,0,6
+40,16,0,0,6
+40,17,0,0,6
+40,18,0,0,6
+40,19,0,0,6
+40,20,0,0,6
+40,21,0,0,6
+40,22,0,0,-1
+
+[Begin Action 110]
+110,0,0,0,3
+110,1,0,0,3
+110,2,0,0,3
+110,3,0,0,3
+110,4,0,0,3
+110,5,0,0,3
+110,6,0,0,3
+110,7,0,0,3
+110,8,0,0,3
+110,9,0,0,3
+110,10,0,0,3
+110,11,0,0,3
+110,12,0,0,3
+110,13,0,0,3
+110,14,0,0,3
+110,15,0,0,3
+110,16,0,0,3
+110,17,0,0,3
+110,18,0,0,3
+110,19,0,0,3
+110,20,0,0,3
+110,21,0,0,3
+110,22,0,0,3
+110,23,0,0,3
+110,24,0,0,3
+110,25,0,0,3
+110,26,0,0,3
+110,27,0,0,3
+110,28,0,0,3
+110,29,0,0,3
+110,30,0,0,3
+110,31,0,0,3
+110,32,0,0,-1
