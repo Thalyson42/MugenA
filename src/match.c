@@ -7,6 +7,9 @@
  * gameflow.c, round.c and camera.c.
  */
 #include "mugen.h"
+#ifdef MUGEN_GLASS_HUD
+#include "glass_hud.h"
+#endif
 #include "fight_extras.h"
 
 /*
@@ -389,6 +392,11 @@ void Fight_DrawHud(int layer)
     FightWinIcon *wi = &fd->winicon;
     int side, k, i, n;
 
+#ifdef MUGEN_GLASS_HUD
+    if (GlassHud_Draw(layer)) {
+        return;
+    }
+#endif
     g_palFxCur = &g->palgroup_200_palfx;
     /* A player-bound decoration can follow the size of just its own team. */
     for (i = 0; i < g_fightExtras.count; i++) {

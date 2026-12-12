@@ -121,3 +121,15 @@ item2.layerno = 2
 ## Verificação
 
 No Linux, execute os testes de `tests/simul` com CMake e CTest. O alvo `motif_tests` lê seções em memória, executa o roteiro da seleção e verifica escolhas independentes, paleta, som, tempo, leitura do HUD, combinações de equipes e energia. A conferência visual exige o jogo e um dispositivo Android.
+
+## APK para avaliar o HUD de vidro
+
+A partir da pasta `android`, execute `./gradlew -PmugenHudTest=1 assembleDebug`. O APK em `app/build/outputs/apk/debug/MugenA-HUD-debug.apk` instala o **MugenA HUD** com o sufixo de pacote `.glasshud`. Sem essa propriedade, a compilação mantém o HUD do motivo em uso.
+
+A arte de teste está no APK. Selecione a pasta do jogo normalmente. Para isolar também configurações e saves, escolha uma cópia da pasta. Entre em **Team Arcade** ou **Team Versus**, selecione **Simul** e ajuste o tamanho de cada equipe com o direcional horizontal antes de confirmar. Confira também **Versus** para o 1×1.
+
+- O teste substitui o desenho das barras, retratos, nomes, tempo e vitórias. As sobreposições de `[MugenA HUD]` ficam desativadas nesse desenho. O menu, a seleção, as regras e a configuração de energia continuam os da instalação escolhida.
+- A escala usa a menor proporção entre as dimensões da área de renderização e 1280×720. No 2×2, a área de vida de cada integrante mede 26 pixels nessa referência e as duas linhas começam com 101 pixels de diferença.
+- O desenho usa vida em 40 intervalos e efeito de estilhaços ao zerar. A energia acompanha o saldo do jogo, que pode ser compartilhado. Os retratos vêm dos sprites 9000,0 ou 9000,1. A fonte desta versão cobre letras de A a Z, dígitos, espaço e hífen.
+
+Para regenerar a arte a partir de `docs/motif/menu-espelho/fight.html`, execute `python3 tools/glass-hud/pack.py` na raiz com Playwright para Python e Chromium instalados. O script gera `glass.sff.z`, um SFF v2 indexado comprimido com zlib e prefixado com seu tamanho original de 32 bits em little-endian. Mantenha os recortes de `export.js` alinhados às coordenadas em `src/glass_hud.c`. Não é preciso instalar Python para compilar com a arte já exportada.

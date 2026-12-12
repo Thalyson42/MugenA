@@ -19,6 +19,9 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#ifdef MUGEN_GLASS_HUD
+#include "glass_hud.h"
+#endif
 #include "fight_extras.h"
 #include "motif_extras.h"
 #include <limits.h>
@@ -1409,6 +1412,9 @@ int Fight_Load(const char *path)
         Error_Printf("Can't allocate sysexplods\n");
         return 0;
     }
+#ifdef MUGEN_GLASS_HUD
+    GlassHud_Load();
+#endif
     Log_Printf("OK\n");
     return 1;
 }
@@ -1416,6 +1422,9 @@ int Fight_Load(const char *path)
 /* 0x0041D9B0: frees what Fight_Load loaded (the font loop uses Font_Free, inlined in the original). */
 void Fight_Free(void)
 {
+#ifdef MUGEN_GLASS_HUD
+    GlassHud_Free();
+#endif
     int i;
 
     for (i = 0; i < FIGHT_FONT_COUNT; i++) {

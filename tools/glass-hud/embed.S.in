@@ -1,0 +1,10 @@
+.section .rodata
+.balign 4
+.global glass_sff
+.hidden glass_sff
+glass_sff:
+.incbin "@_glass_art@"
+.global glass_sff_end
+.hidden glass_sff_end
+glass_sff_end:
+.section .note.GNU-stack,"",%progbits

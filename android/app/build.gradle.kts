@@ -5,10 +5,12 @@ plugins {
 
 // P12 (D-064): -PmugenDiag=1 builds the diagnostic APK (watchdogs, performance meter, sprite recorder, "Diagnóstico"
 // screen, package suffix ".diag" so it installs next to the release app). Without it: the release build.
+// Side-by-side build for evaluating the glass HUD with real matches.
+val hudTest = project.hasProperty("mugenHudTest")
 val mugenDiag = project.hasProperty("mugenDiag")
 
 // the APK file is MugenA-release.apk (MugenA-diag-release.apk for the diagnostic build)
-base { archivesName.set(if (mugenDiag) "MugenA-diag" else "MugenA") }
+base { archivesName.set(if (hudTest) "MugenA-HUD" else if (mugenDiag) "MugenA-diag" else "MugenA") }
 
 android {
     namespace = "io.github.thalyson42.mugen"
@@ -30,6 +32,11 @@ android {
         buildConfigField("boolean", "MUGEN_DIAG", mugenDiag.toString())
         manifestPlaceholders["appLabel"] = if (mugenDiag) "MugenA (diag)" else "MugenA"
         if (mugenDiag) applicationIdSuffix = ".diag"
+        externalNativeBuild { cmake { arguments += "-DMUGEN_GLASS_HUD=" + (if (hudTest) "ON" else "OFF") } }
+        if (hudTest) {
+            applicationIdSuffix = ".glasshud"
+            manifestPlaceholders["appLabel"] = "MugenA HUD"
+        }
     }
 
     externalNativeBuild {
