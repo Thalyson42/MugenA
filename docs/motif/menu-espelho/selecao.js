@@ -3,8 +3,12 @@ const actions = document.querySelector('#actions');
 const statusText = document.querySelector('output');
 const params = new URLSearchParams(location.search);
 const size = key => Math.min(4,Math.max(1,parseInt(params.get(key)||params.get('times'),10)||2));
-const teams = [preset[0].slice(0,size('p1')),preset[1].slice(0,size('p2'))];
-let side=0, slot=0, arena=0, phase='pick', loaded=false;
+const teams=preset.map((base,i)=>{
+  const n=size('p'+(i+1));
+  const saved=(params.get('team'+(i+1))||'').split(',');
+  return saved.length===n&&saved.every(v=>/^(?:[0-9]|1[0-5])$/.test(v))?saved.map(Number):base.slice(0,n);
+});
+let side=0, slot=0, arena=matchPreview.arena(), phase='pick', loaded=false;
 const selected = [0,0];
 let hits = [];
 let backing;
@@ -172,13 +176,8 @@ function render() {
   if(phase==='ready'){
     poly([[380,298],[927,272],[884,371],[370,392]],ink,gold,4);
     type('READY',640,324,65,gold,410,-.055);
-    if(teams[0].length===teams[1].length) {
-      arrow(831,314,1,gold);
-      control('Ver HUD da luta',380,282,518,99,()=>{
-        const route=new URLSearchParams({times:teams[0].length,arena,p1:teams[0].join(','),p2:teams[1].join(',')});
-        location.href='fight.html?'+route;
-      });
-    }
+    arrow(831,314,1,gold);
+    control('Carregar luta',380,282,518,99,startMatch);
   }
   actions.replaceChildren(...hits);
   if(focus) hits.find(b=>b.getAttribute("aria-label")===focus)?.focus({preventScroll:true});
@@ -197,6 +196,9 @@ function choose(i) {
   if (!active()) edit(side,selected[side]);
   if(teams[side][slot]===i) confirmPick();
   else teams[side][slot]=i;
+}
+function startMatch(){
+  location.href=matchPreview.route('versus',teams,arena,{auto:1});
 }
 function confirmPick() {
   if(phase==='ready'){
@@ -220,7 +222,7 @@ document.addEventListener('keydown',e=>{
   if(e.target.matches('button')&&['Enter',' '].includes(e.key)) return;
   const k=e.key;
   if(k==='Escape'||k==='Backspace')back();
-  else if(k==='Enter'||k===' ')confirmPick();
+  else if(k==='Enter'||k===' ')phase==='ready'?startMatch():confirmPick();
   else if(k==='1'||k==='2')edit(+k-1,selected[+k-1]);
   else if(k.startsWith('Arrow')){
     const dx=+(k==='ArrowRight')-+(k==='ArrowLeft');
