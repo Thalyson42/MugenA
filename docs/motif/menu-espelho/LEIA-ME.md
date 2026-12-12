@@ -1,4 +1,17 @@
-# MugenA · Menu, seleção e HUD de luta
+# MugenA · Menu, Options, seleção e HUD de luta
+
+## Options
+
+Extraia o ZIP inteiro e abra `options.html` no navegador com a tela na horizontal. Para ver a transição do espelho, abra `index.html` e escolha **Options** na roleta. A partir de Arcade, basta subir duas posições e confirmar.
+
+Os cacos **Game**, **Team** e **Sound** ficam à esquerda. **Input**, **Video** e **System** ficam à direita. O contorno dourado indica o grupo ativo. Toque em uma opção central para selecioná-la. Use as setas ao lado do valor ou toque na escala inferior para ajustá-lo.
+
+- **Q** e **E** trocam a categoria. **F1** vai para Input e **F2** para Team.
+- As setas verticais selecionam uma linha e as horizontais ajustam o valor. **Enter** abre ou alterna e **Esc** volta. **Back** retorna à tela anterior e o logo abre o menu inicial.
+- Em **Key Config**, escolha uma ação e pressione a tecla desejada em um teclado físico. Em **Joystick Config**, toque em uma ação para percorrer os botões simulados. A troca de uma tecla ou botão já usado inverte as duas atribuições.
+- **Defaults** pede confirmação antes de restaurar todas as configurações da prévia.
+
+Os ajustes são guardados no navegador quando o armazenamento local está disponível. Os valores de áudio e as atribuições iniciais são exemplos. Esta prévia demonstra o desenho e a navegação. As configurações de vídeo, som e controles não afetam o aparelho. **Game Folder** explica a ação do Android sem acessar arquivos. A prévia não grava em `mugen.cfg`.
 
 ## HUD de luta
 
@@ -16,7 +29,7 @@ Extraia a pasta inteira e abra `fight.html` no navegador. Para usar o elenco e o
 
 Abra `selecao.html` em um navegador moderno com a pasta inteira extraída. Use a tela na horizontal. Para começar pelo menu, abra `index.html` e confirme o modo destacado com Enter ou com um toque. Arcade e Versus abrem em 1×1 e os modos de equipe em 2×2.
 
-Na confirmação, a roleta acelera na vertical e sai pela direita, revelando o anel vazado que sustenta as opções. O espelho treme e racha enquanto a câmera se aproxima. A luz cresce nas fissuras. Os cacos explodem em todas as direções. Um deles vem girando até cobrir a tela durante a troca. Com a redução de movimento ativa no dispositivo, a seleção abre diretamente. **Options** e **Exit** ainda estão sem destino na prévia.
+Na confirmação, a roleta acelera na vertical e sai pela direita, revelando o anel vazado que sustenta as opções. O espelho treme e racha enquanto a câmera se aproxima. A luz cresce nas fissuras. Os cacos explodem em todas as direções. Um deles vem girando até cobrir a tela durante a troca. Com a redução de movimento ativa no dispositivo, a seleção ou Options abre diretamente. **Exit** ainda está sem destino na prévia.
 
 ### Controles da seleção
 

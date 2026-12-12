@@ -15,8 +15,8 @@ const stepAngle = 23;
 const radius = 285;
 const innerEdge = 54;
 const outerEdge = 332;
-let target = 0;
-let position = 0;
+let target = new URLSearchParams(location.search).get('mode')==='options' ? 9 : 0;
+let position = target;
 let frame = 0;
 
 function node(parent, tag, attrs) {
@@ -85,7 +85,7 @@ const rows = modes.map((mode, i) => {
   const word = makeWord(g, mode.name);
   g.addEventListener("click", () => {
     if (leaving || performance.now() < ignoreClickUntil) return;
-    if (i === wrap(target)) openSelection();
+    if (i === wrap(target)) openMode();
     else move(wrap(i - wrap(target) + 5) - 5);
   });
   return { g, bevel, face, grain, stripes, word };
@@ -153,9 +153,10 @@ function move(delta) {
 
 // A seleção permite visualizar o HUD sem iniciar uma partida.
 let leaving = false;
-function openSelection() {
+function openMode() {
   const i = wrap(target);
-  if (leaving || i > 8) return;
+  if (leaving || i > 9) return;
+  const options = modes[i].name === 'Options';
   const count = [2,3,4,6].includes(i) ? 2 : 1;
   leaving = true;
   drag = null;
@@ -163,8 +164,8 @@ function openSelection() {
   position = target;
   draw();
   svg.blur();
-  const destination = 'selecao.html?times=' + count;
-  const ready = prepareSelection(count).then(() => true, () => false);
+  const destination = options ? 'options.html' : 'selecao.html?times=' + count;
+  const ready = (options ? optionsView.prepare() : prepareSelection(count)).then(() => true, () => false);
   playMirrorBreak(ready, prepared => {
     if (!prepared) return location.assign(destination);
     mediaWindow.querySelector('video')?.pause();
@@ -175,14 +176,15 @@ function openSelection() {
       history.pushState(null, '', '#' + destination);
     }
     window.addEventListener('popstate', () => location.reload(), {once:true});
-    revealSelection();
+    if (options) optionsView.reveal();
+    else revealSelection();
   }).catch(() => location.assign(destination));
 }
 document.addEventListener("keydown", event => {
   if (leaving) return;
   if (event.key === "Enter" && !event.repeat) {
     event.preventDefault();
-    openSelection();
+    openMode();
     return;
   }
   if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;

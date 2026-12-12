@@ -45,6 +45,7 @@ function dots(path,x,y,w,h,step,col) {
 }
 // Os mesmos contornos do menu, com novos glifos, facetas e cortes de reflexo.
 const forms = {...letterShapes,
+  '%':'M6 0H8L2 10H0ZM0 1L1 0H3L4 1V3L3 4H1L0 3ZM1.4 1.4V2.6H2.6V1.4ZM4 7L5 6H7L8 7V9L7 10H5L4 9ZM5.4 7.4V8.6H6.6V7.4Z',
   J:'M1 0H7V8L5 10H0V7.6H4L4.5 7V2.3H.4Z',
   K:'M0 0H2.5V3.9L5 0H8L4.7 4.8 8 10H5L2.5 6V10H0Z',
   Q:'M1.7 0H5.3L7 1.8V7.6L8.4 10.4H5.7L5.4 10H1.7L0 8.2V1.8ZM3 2.3L2.5 3V7L3 7.7H4.5V3L4 2.3Z',
