@@ -151,7 +151,7 @@ function move(delta) {
   frame = requestAnimationFrame(animate);
 }
 
-// A prévia termina na confirmação de cenário, sem iniciar uma partida.
+// A seleção permite visualizar o HUD sem iniciar uma partida.
 let leaving = false;
 function openSelection() {
   const i = wrap(target);
