@@ -2,7 +2,7 @@
 
 Abra `selecao.html` em um navegador moderno com a pasta inteira extraída. Use a tela na horizontal. Para começar pelo menu, abra `index.html` e confirme o modo destacado com Enter ou com um toque. Arcade e Versus abrem em 1×1 e os modos de equipe em 2×2.
 
-Na confirmação, a roleta acelera na vertical e sai pela direita, revelando o disco que sustenta as opções. A câmera se aproxima levemente, o espelho treme e a luz cresce nas rachaduras. Os cacos explodem em todas as direções. Um deles vem girando até cobrir a tela durante a troca. Com a redução de movimento ativa no dispositivo, a seleção abre diretamente. **Options** e **Exit** ainda estão sem destino na prévia.
+Na confirmação, a roleta acelera na vertical e sai pela direita, revelando o anel vazado que sustenta as opções. O espelho treme e racha enquanto a câmera se aproxima. A luz cresce nas fissuras. Os cacos explodem em todas as direções. Um deles vem girando até cobrir a tela durante a troca. Com a redução de movimento ativa no dispositivo, a seleção abre diretamente. **Options** e **Exit** ainda estão sem destino na prévia.
 
 ## Como testar
 

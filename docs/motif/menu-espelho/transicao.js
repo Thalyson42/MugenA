@@ -11,7 +11,7 @@ const lens = burst.getContext('2d');
 const magnification = 1.38;
 const paneRadius = magnification * 268;
 // Tempos em ms. O voo começa na ruptura e tem seu próprio relógio.
-const crackStart = 760;
+const crackStart = 640;
 const impact = 1270;
 const crossing = 510;
 const departure = crossing + 155;
@@ -344,24 +344,31 @@ function approachMirror(elapsed, wheels, assembly, mesh) {
     // O giro vertical é independente do deslocamento lateral do conjunto.
     const turn=elapsed/510;
     draw(position+5*turn+10*turn**2);
-    const shift=665*exit**1.55;
+    const shift=705*exit**1.55;
     for (const wheel of wheels) wheel.style.transform='translateX('+shift+'px)';
   } else {
     for (const wheel of wheels) wheel.style.display='none';
   }
-  const zoom=smooth(progress(elapsed,210,625));
+  const zoom=smooth(progress(elapsed,240,1030));
   const scale=1.12+(magnification-1.12)*zoom;
-  const shake=progress(elapsed,615,crackStart);
+  const shake=progress(elapsed,575,805);
   const amplitude=Math.sin(shake*Math.PI);
-  const dx=11*amplitude*Math.sin(shake*6*Math.PI);
-  const dy=6*amplitude*Math.sin(shake*9*Math.PI);
-  // Compensa a distância entre o centro da roleta e o do vidro.
-  const offset=(25*scale*zoom-25+dx)/12.8;
+  const dx=11*amplitude*Math.sin(shake*8*Math.PI);
+  const dy=6*amplitude*Math.sin(shake*11*Math.PI);
+  // O pivô da montagem fica 25 unidades à direita do centro do vidro.
+  const centerX = 25*scale*(zoom-1)+dx;
+  const offset = (centerX+25*scale-25)/12.8;
   assembly.style.transform='translate('+offset+'%,'+((dy-55)/7.2)+'%) scale('+scale+')';
   if (elapsed>=crackStart) {
-    const amount=progress(elapsed,crackStart,995);
-    const light=progress(elapsed,935,impact);
+    const amount=progress(elapsed,crackStart,925);
+    const light=progress(elapsed,885,impact);
+    // A malha usa o tamanho final do vidro. Enquanto a câmera se aproxima,
+    // as fissuras precisam acompanhar a escala e a vibração do espelho.
+    lens.save();
+    lens.translate(centerX,dy);
+    lens.scale(scale/magnification,scale/magnification);
     crackGlass(mesh,1-(1-amount)**2,light**1.65);
+    lens.restore();
   }
 }
 

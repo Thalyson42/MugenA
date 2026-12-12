@@ -64,26 +64,32 @@
   <div class="assembly">
     <svg class="mirror" viewBox="0 0 1280 720" aria-hidden="true">
       <defs>
-        <linearGradient id="drum-metal" x1="0" y1="0" x2=".25" y2="1">
-          <stop stop-color="#587397"/>
-          <stop offset=".27" stop-color="#263d61"/>
-          <stop offset=".72" stop-color="#15233d"/>
-          <stop offset="1" stop-color="#395579"/>
+        <linearGradient id="ring-metal" x1="0" y1="0" x2=".25" y2="1">
+          <stop stop-color="#7794b6"/>
+          <stop offset=".27" stop-color="#2e466c"/>
+          <stop offset=".72" stop-color="#172740"/>
+          <stop offset="1" stop-color="#49698f"/>
         </linearGradient>
-        <path id="drum-notch" d="M-6 -270 H6 L4 -245 H-4Z"/>
+        <linearGradient id="ring-inside" x2="0" y2="1">
+          <stop stop-color="#081326"/>
+          <stop offset=".48" stop-color="#364e73"/>
+          <stop offset="1" stop-color="#0a172a"/>
+        </linearGradient>
       </defs>
-      <!-- O disco fica atrás do espelho e encontra a faixa na elipse interna. -->
+      <!-- O verso da faixa é um anel. Só a parede interna ocupa parte da abertura. -->
       <g class="wheel">
-        <g id="drum" stroke="#0b1429" stroke-width="5">
-          <circle r="285" fill="url(#drum-metal)"/>
-          <circle r="274" fill="none" stroke="#869eb6" stroke-width="3"/>
-          <g id="drum-marks" stroke="none"></g>
-          <circle r="237" fill="#0f1e37"/>
-          <circle r="228" fill="url(#drum-metal)" stroke="#d79553" stroke-width="7"/>
-          <circle r="221" fill="none" stroke="#ffdb93" stroke-width="3"/>
-          <circle r="204" fill="url(#face-dots)" color="#030c20" opacity=".46" stroke="none"/>
-          <circle r="92" fill="#14223a" stroke="#526a8d" stroke-width="6"/>
-          <circle r="68" fill="url(#drum-metal)"/>
+        <g id="ring" fill="none" stroke="#0b1429" stroke-width="5">
+          <path d="M0 -232 A232 232 0 0 0 0 232 A171 232 0 0 1 0 -232Z" fill="url(#ring-inside)"/>
+          <circle r="259" stroke="url(#ring-metal)" stroke-width="52"/>
+          <circle r="285"/>
+          <circle r="277" stroke="#a4bdd6" stroke-width="3"/>
+          <g id="ring-seams">
+            <circle r="260" stroke-dasharray="6 96.1" stroke-width="31"/>
+            <circle r="260" stroke="#7592b7" stroke-dasharray="3 99.1" stroke-dashoffset="-6" stroke-width="31"/>
+          </g>
+          <circle r="244" stroke="#c47c45" stroke-width="9"/>
+          <circle r="240" stroke="#ffe0a0" stroke-width="5"/>
+          <circle r="233"/>
         </g>
       </g>
       <circle cx="640" cy="415" r="282" fill="#0e1728"/>
