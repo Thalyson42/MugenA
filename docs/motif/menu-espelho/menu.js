@@ -80,7 +80,9 @@ const rows = modes.map((mode, i) => {
   const stripes = node(g, "path", {});
   const word = makeWord(g, mode.name);
   g.addEventListener("click", () => {
-    if (performance.now() >= ignoreClickUntil) move(wrap(i - wrap(target) + 5) - 5);
+    if (performance.now() < ignoreClickUntil) return;
+    if (i === wrap(target)) openSelection();
+    else move(wrap(i - wrap(target) + 5) - 5);
   });
   return { g, bevel, face, grain, stripes, word };
 });
@@ -144,7 +146,19 @@ function move(delta) {
   frame = requestAnimationFrame(animate);
 }
 
+// A prévia termina na confirmação de cenário, sem iniciar uma partida.
+function openSelection() {
+  const i = wrap(target);
+  if (i > 8) return;
+  const count = [2,3,4,6].includes(i) ? 2 : 1;
+  location.href = "selecao.html?times=" + count;
+}
 document.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.repeat) {
+    event.preventDefault();
+    openSelection();
+    return;
+  }
   if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
   event.preventDefault();
   move(event.key === "ArrowDown" ? 1 : -1);
