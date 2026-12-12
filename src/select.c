@@ -13,6 +13,7 @@
 
 #include "mugen.h"
 #include "motif_extras.h"
+#include "motif_ui.h"
 #include "select_extras.h"
 
 #define SELECT_MAX_MATCHES      30      /* entries of [Options] arcade/team.maxmatches */
@@ -415,7 +416,7 @@ int Select_LoadDef(void)
     char tmp[0x200];
     char dir[0x200];
     char sprite_path[0x200];
-    int select[7];
+    int select[7 + 2 * UI_PREVIEW_FRAMES];
     Stream *zs = NULL;
     GameVars *g;
     const char *line;
@@ -757,7 +758,8 @@ int Select_LoadDef(void)
         strncat(ci->dir, cell->dir, 0x1FF);
         ci->cell = g_selectColumns * row + col;
         g_game->char_count++;
-        memcpy(select, sprite_select, sizeof(select));
+        memcpy(select, sprite_select, sizeof(sprite_select));
+        MotifUI_Preview(def, is_zip ? zs : NULL, dir, ci->cell, select);
         cell->sprites = NULL;
         if (!is_zip) {
             FILE *fp = fopen(sprite_path, "rb");
@@ -895,6 +897,7 @@ int Charsel_Init(ScreenLoop *screen, CharselState *st)
  */
 int Charsel_End(ScreenLoop *screen, CharselState *st)
 {
+    MotifUI_ClearStage();
     GameVars *g = g_game;
     int most[2];
     int t;
@@ -1527,6 +1530,14 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
         }
     }
 
+    if (MotifUI_SelectionEnabled()) {
+        int icons[UI_MAX_CELLS];
+        for (int i = 0; i < g_selectRows * g_selectColumns; i++)
+            icons[i] = SelectVariant(SelectExtras_Cell(i), i, screen->ticks, 0, g_selectCells);
+        MotifUI_Select(st, screen->ticks, icons);
+        goto team_menus;
+    }
+
     /* faces of the characters under the cursors */
     if (g->skip_draw == 0) {
         for (t = 0; t < 2; t++) {
@@ -1761,6 +1772,7 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
         }
     }
 
+team_menus:
     /* team menus */
     for (t = 0; t < 2; t++) {
         TeamMenu *menu = &st->menus[t];

@@ -14,6 +14,28 @@ select = data/select.def
 fight = fight.def
 font1 = glass.def
 
+[MugenA Extensions]
+version = 1
+ui.sff = interface.sff
+ui.font = 1
+select.advanced = 1
+select.layout = panes.def
+grid.start = 20
+portrait.mask = 1
+character.preview = 1
+character.action = 0
+stage.preview = 1
+reflection.period = 180
+transition.enabled = 1
+options.advanced = 1
+options.rows = 640,337,87,572
+options.card.1 = 0,65
+options.card.2 = 0,244
+options.card.3 = 0,423
+options.card.4 = 890,65
+options.card.5 = 890,244
+options.card.6 = 890,423
+
 [Title Info]
 fadein.time = 10
 fadeout.time = 3
@@ -259,15 +281,6 @@ bgclearcolor = 9,17,34
 type = normal
 spriteno = 2,0
 start = -640,0
-
-[SelectBG 1]
-type = normal
-spriteno = 6,2
-start = -640,0
-layerno = 1
-mask = 1
-trans = addalpha
-alpha = 46,233
 
 [OptionBGdef]
 bgclearcolor = 9,17,34

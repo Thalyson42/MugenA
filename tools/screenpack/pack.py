@@ -124,6 +124,18 @@ def export(browser, url):
                 font.add(number, i, img.crop((x, y, x+20, y+28)))
         else:
             sprites.add(group, number, img)
+    # Expose the local drawing functions only in the export page.
+    options = (ART/'options.js').read_text().split('  return {prepare,reveal};')[0]
+    page.add_script_tag(content=options.replace('const optionsView', 'window.exportOptions') + """
+      return {section,category,heading,row:settingRow,
+              meter(n){section(2);state.master= Math.round(n*102/20)-1;meter();}};
+    })();""")
+    ui = page.evaluate((HERE/'interface.js').read_text())
+    interface = Sprites()
+    for group, number, png in ui['images']:
+        interface.add(group, number, Image.open(io.BytesIO(base64.b64decode(png))))
+    interface.save('interface.sff')
+    (DEST/'panes.def').write_text(ui['config']+'\n', encoding='ascii')
     font.save('glass.sff')
     sprites.save('system.sff')
     sound()

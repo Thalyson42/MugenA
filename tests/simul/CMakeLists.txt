@@ -15,11 +15,13 @@ add_test(NAME simul_tests COMMAND simul_tests)
 add_executable(engine_tests test_engine.c "${ROOT}/src/playerrel.c")
 # Selection integration with in-memory INI data and the real engine's script, palette and input paths.
 add_executable(motif_tests test_motif.c "${ROOT}/src/system.c" "${ROOT}/src/select.c" "${ROOT}/src/ini.c" "${ROOT}/src/util.c"
+    "${ROOT}/src/motif_ui.c" "${ROOT}/src/stream.c"
     "${ROOT}/src/explod.c" "${ROOT}/src/sctrl.c" "${ROOT}/src/playerstate.c")
 target_compile_options(motif_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(motif_tests PRIVATE -Wl,--gc-sections
     -Wl,--wrap=Sound_PlaySystem,--wrap=Precache_QueueChar,--wrap=Precache_Start)
 add_test(NAME motif_tests COMMAND motif_tests)
+set_tests_properties(motif_tests PROPERTIES WORKING_DIRECTORY "${ROOT}/data/MugenA")
 
 foreach(test engine_tests motif_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"

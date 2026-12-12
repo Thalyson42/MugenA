@@ -19,3 +19,35 @@ mídia externa. `menu.transition.spin` controla o giro inicial em ticks e
 A opção `mugena.glasshud = 1` em Files do fight.def usa o próprio SFF
 de luta e o layout hud-v2.def da mesma pasta. A referência de tamanho
 dos retratos em Info é expressa em unidades de personagem com largura 320.
+
+## Interface opcional do motif
+
+A seção `[MugenA Extensions]` com `version = 1` habilita a leitura das
+opções extras. As chaves `select.advanced` e `options.advanced` habilitam
+cada tela separadamente. Options em categorias é específico do Android.
+Ausência da seção, versão desconhecida ou falta do SFF preservam as telas
+padrão. Uma máscara inválida afeta somente a seleção. A chave
+`transition.enabled = 0` desliga a transição de saída do menu.
+
+O exportador usa `interface.js` para gerar `interface.sff` e `panes.def`.
+Os painéis 0–9 e 10–19 representam as formações de um a quatro jogadores
+de cada lado. A grade inicia em `grid.start` (20 ou 36) e ocupa até 64
+painéis em ordem de leitura. O painel 100 pertence ao cenário.
+
+- `box` define x, y, largura e altura nas coordenadas do motif. `mask`
+  recebe de 3 a 16 pares x,y relativos à caixa quando `portrait.mask = 1`.
+- `transform` aceita zoom, ângulo e cisalhamento horizontal. O padrão é 1,0,0.
+- `name` define centro x, referência y, largura e altura do texto.
+  `character` define eixo x, base y e tamanho máximo do sprite animado.
+- `character.preview` lê até 16 quadros da ação AIR em `character.action`.
+  Use 0 em `character.preview` para economizar memória em elencos grandes.
+- `stage.preview` usa um sprite do SFF do cenário. Para escolher a imagem,
+  defina `preview.spr = grupo,número` em `[BGdef]`. A engine usa o primeiro
+  `spriteno` de uma camada BG quando essa chave está ausente.
+- `reflection.period` é a duração do reflexo em ticks. Zero desliga o movimento.
+- `options.rows` define centro x, centro y, espaçamento e largura das linhas.
+  `options.card.1` até `options.card.6` definem as posições x,y das categorias.
+
+O grupo 1 contém o fundo e o cabeçalho da seleção. Os grupos 10 a 13
+guardam base, reflexo e contornos dos dois lados. Os grupos 30 a 35
+guardam os elementos de Options. Os valores e comandos vêm da engine.

@@ -1,6 +1,7 @@
 /* Host integration tests. No SDL window or audio device required. */
 #include "mugen.h"
 #include "motif_extras.h"
+#include "motif_ui.h"
 #include "fight_extras.h"
 #include "select_extras.h"
 #include <stdlib.h>
@@ -15,6 +16,74 @@ SelectInfo *g_selectInfo;
 int g_selectColumns, g_selectRows, g_quitRequested, g_iniCaseSensitive, g_sysElemSerial;
 unsigned char g_inputState[INPUT_CODE_COUNT];
 static int last_group, last_number;
+/* Parse the real screenpack DEF and geometry. Only sprite availability is simulated. */
+#undef fopen
+FILE *Mugen_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+int unzClose(unzFile f) { abort(); }
+int unzCloseCurrentFile(unzFile f) { abort(); }
+char g_iniLang[3];
+int g_outOfMemory, g_streamError;
+TitleExtras g_titleExtras;
+static int art_loads, art_missing, missing_group;
+static KeyedArray sprites;
+static SpriteSet art = {.sprites = &sprites};
+SpriteSet *Sff_Load(const char *path)
+{
+    CHECK(!strcmp(path, "interface.sff"));
+    art_loads++;
+    return art_missing ? NULL : &art;
+}
+int SpriteSet_Free(SpriteSet *set) { CHECK(set == &art); return 1; }
+int KeyedArray_Find(KeyedArray *list, int group, int key)
+{
+    CHECK(list == &sprites);
+    return group == missing_group ? -1 : 0;
+}
+
+static void ui_extensions(void)
+{
+    Ini *classic = Ini_Open("system-classic.def");
+    Ini *regular = Ini_Open("system.def");
+    Ini *large = Ini_Open("system-64.def");
+    CHECK(classic && regular && large);
+    game.motif_fonts[1] = &art;
+    g_selectRows = g_selectColumns = game.select_info.rows = game.select_info.columns = 4;
+    MotifUI_Load(regular);
+    CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    MotifUI_Unload();
+    CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled);
+    MotifUI_Reload();
+    CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    int loads = art_loads;
+    MotifUI_Load(classic);
+    CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled && art_loads == loads);
+
+    g_selectRows = g_selectColumns = game.select_info.rows = game.select_info.columns = 8;
+    MotifUI_Load(large);
+    CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    missing_group = 10;
+    MotifUI_Load(large);
+    CHECK(!MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    missing_group = 30;
+    MotifUI_Load(large);
+    CHECK(MotifUI_SelectionEnabled() && !g_motifOptions.enabled);
+    missing_group = 0;
+    art_missing = 1;
+    MotifUI_Load(large);
+    CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled);
+    art_missing = 0;
+    CHECK(Ini_SelectGroup(regular, "MugenA Extensions") >= 0);
+    char *version = Ini_GetValue(regular, "version");
+    CHECK(version && *version == '1');
+    *version = '9';
+    loads = art_loads;
+    MotifUI_Load(regular);
+    CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled && art_loads == loads);
+    MotifUI_Free();
+    Ini_Free(regular);
+    Ini_Free(large);
+    Ini_Free(classic);
+}
 int Random_Next(void) { return 5; }
 int Mugen_snprintf(char *buf, size_t size, const char *fmt, ...)
 {
@@ -206,6 +275,7 @@ int main(void)
     selection();
     hud();
     power();
+    ui_extensions();
     puts("Selection, variations, voices, timeout, transition and power OK");
     return 0;
 }

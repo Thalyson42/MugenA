@@ -21,6 +21,7 @@
 #include <SDL_ttf.h>
 #include "mugen.h"
 #include "motif_extras.h"
+#include "motif_ui.h"
 
 /* [Title Info] menu.itemname.<key> and the default names, by TITLE_ITEM_*. */
 static const char *const title_item_keys[TITLE_ITEM_COUNT] = {
@@ -500,6 +501,7 @@ int System_LoadMotif(void)
         return 0;
     }
     Log_Printf("OK\n");
+    MotifUI_Load(ini);
     Ini_Free(ini);
     g->motif_loaded = 1;
 
@@ -518,6 +520,7 @@ int System_LoadMotif(void)
 /* 0x0045D8F0: frees everything System_LoadMotif loaded (not fight.def). */
 void System_FreeMotif(void)
 {
+    MotifUI_Free();
     GameVars *g = g_game;
     int i;
 
@@ -632,6 +635,7 @@ void System_ReloadMotif(void)
         Ini_Free(ini);
         Log_Printf("OK\n");
     }
+    MotifUI_Reload();
     g->motif_loaded = 1;
 }
 
@@ -643,6 +647,7 @@ void System_UnloadMotif(void)
     if (!g->motif_loaded) {
         return;
     }
+    MotifUI_Unload();
     Log_Printf("Unloading system background data...");
     Bg_Free(g->option_bg);
     g->option_bg = NULL;

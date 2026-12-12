@@ -1,0 +1,27 @@
+#ifndef MUGEN_MOTIF_UI_H
+#define MUGEN_MOTIF_UI_H
+
+/* Extra pairs reserved in the selection loader for a short AIR preview. */
+#define UI_PREVIEW_FRAMES 16
+#define UI_MAX_CELLS 64
+
+void MotifUI_Load(Ini *ini);
+void MotifUI_Unload(void);
+void MotifUI_Reload(void);
+void MotifUI_Free(void);
+void MotifUI_Preview(Ini *def, Stream *zip, const char *dir, int cell, int *pairs);
+int MotifUI_SelectionEnabled(void);
+void MotifUI_Select(CharselState *state, int ticks, const int *icons);
+void MotifUI_ClearStage(void);
+
+typedef struct {
+    int enabled, tab, row, side, center_x, center_y, spacing, width;
+    int cards[6][2];
+} MotifOptions;
+
+extern MotifOptions g_motifOptions;
+void MotifUI_Text(const char *text, float x, float y, float width, float height, int bank);
+void MotifUI_Art(int group, int number, float x, float y);
+void MotifUI_Row(int id, float x, float y, float scale);
+void MotifUI_Meter(int level);
+#endif

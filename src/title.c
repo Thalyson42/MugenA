@@ -17,6 +17,7 @@
 
 #include "mugen.h"
 #include "motif_extras.h"
+#include "motif_ui.h"
 #ifdef __ANDROID__
 #include "title_video.h"
 #endif
@@ -674,6 +675,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     Font *font;
 
     memset(st, 0, sizeof(*st));
+    g_motifOptions.tab = g_motifOptions.row = g_motifOptions.side = 0;
     font = Options_GetFont();
     st->font = font;
     st->line_h = font->spacing_y + font->size_h;
@@ -924,6 +926,77 @@ static void Options_RunKeyConfig(ScreenLoop *screen, const OptionInfo *oi, int j
     Title_PlaySnd(oi->cancel_snd);
 }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+/* Each row routes to an existing native menu and item, including the
+ * Android controls and restart confirmation. Values stay in GameVars. */
+typedef struct {
+    const char *label;
+    int menu, item;
+} OptionLink;
+
+enum { TAB_GAME, TAB_TEAM, TAB_SOUND, TAB_INPUT, TAB_VIDEO, TAB_SYSTEM, TAB_COUNT };
+static const OptionLink option_tabs[TAB_COUNT][6] = {
+    {{"Difficulty", OPTIONS_MENU_MAIN, OPTIONS_DIFFICULTY}, {"Life", OPTIONS_MENU_MAIN, OPTIONS_LIFE},
+     {"Time Limit", OPTIONS_MENU_MAIN, OPTIONS_TIME}, {"Game Speed", OPTIONS_MENU_MAIN, OPTIONS_GAME_SPEED}},
+    {{"Single vs Simul", OPTIONS_MENU_TEAM, 0}, {"If player KO", OPTIONS_MENU_TEAM, 1},
+     {"Team defaults", OPTIONS_MENU_TEAM, 2}},
+    {{"Master", OPTIONS_MENU_MAIN, OPTIONS_MASTER_VOLUME}, {"Wave SFX", OPTIONS_MENU_MAIN, OPTIONS_WAV_VOLUME},
+     {"BGM", OPTIONS_MENU_MAIN, OPTIONS_BGM_VOLUME}},
+    {{"Key Config", OPTIONS_MENU_INPUT, 0}, {"Joystick", OPTIONS_MENU_INPUT, 1},
+     {"Joystick Config", OPTIONS_MENU_INPUT, 2}, {"Touch Config", OPTIONS_MENU_MAIN, OPTIONS_TOUCH_CONFIG},
+     {"Reset joystick", OPTIONS_MENU_INPUT, 3}},
+    {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1}},
+    {{"Game Folder", OPTIONS_MENU_MAIN, OPTIONS_GAME_FOLDER}, {"About", OPTIONS_MENU_MAIN, OPTIONS_ABOUT},
+     {"Default Values", OPTIONS_MENU_MAIN, OPTIONS_DEFAULTS}, {"Return to Main Menu", OPTIONS_MENU_MAIN, OPTIONS_RETURN}}
+};
+
+static int Options_RowCount(int tab)
+{
+    int n = 0;
+    while (option_tabs[tab][n].label) n++;
+    return n;
+}
+
+static int Options_NavigateTabs(OptionsState *st, int input, int *key)
+{
+    MotifOptions *ui = &g_motifOptions;
+    if (st->menu == OPTIONS_MENU_ABOUT || st->prompt) return input;
+    int prev = input & (1 << (KEY_X - 1)), next = input & (1 << (KEY_Y - 1));
+    if (*key == SDLK_ESCAPE || g_quitRequested) {
+        st->menu = OPTIONS_MENU_MAIN;
+        st->cursor[0] = st->cursor[1] = OPTIONS_RETURN;
+        return 0;
+    }
+    if (input & SCREEN_IN_START) {
+        st->menu = OPTIONS_MENU_MAIN;
+        st->cursor[0] = st->cursor[1] = OPTIONS_DEFAULTS;
+        return SCREEN_IN_START;
+    }
+    if (prev || next || *key == SDLK_F1 || *key == SDLK_F2) {
+        if (*key == SDLK_F1) ui->tab = TAB_INPUT;
+        else if (*key == SDLK_F2) ui->tab = TAB_TEAM;
+        else ui->tab = (ui->tab + (prev ? TAB_COUNT - 1 : 1)) % TAB_COUNT;
+        ui->row = 0;
+        *key = 0;
+        input = 0;
+        Title_PlaySnd(g_game->option_info.move_snd);
+    }
+    if (input & (SCREEN_IN_UP | SCREEN_IN_DOWN)) {
+        int n = Options_RowCount(ui->tab);
+        ui->row = (ui->row + ((input & SCREEN_IN_UP) ? n - 1 : 1)) % n;
+        Title_PlaySnd(g_game->option_info.move_snd);
+    }
+    const OptionLink *row = &option_tabs[ui->tab][ui->row];
+    st->menu = row->menu;
+    st->cursor[0] = st->cursor[1] = row->item;
+    /* A confirm on a value should not invoke the native submenu exit. */
+    if ((row->menu == OPTIONS_MENU_TEAM && row->item < 2) ||
+        (row->menu == OPTIONS_MENU_INPUT && row->item == 1))
+        input &= ~TITLE_IN_BUTTONS;
+    return input & ~(SCREEN_IN_UP | SCREEN_IN_DOWN);
+}
+#endif
+
 /*
  * 0x00429F90. Quirk kept: in the input and team menus, a button pressed on
  * an item without an action ("Joystick", the team values) leaves accept set,
@@ -955,6 +1028,13 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->lock_frames--;
         key = 0;
     }
+    int input = screen->input;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (g_motifOptions.enabled) {
+        if (input) g_motifOptions.side = side;
+        input = Options_NavigateTabs(st, input, &key);
+    }
+#endif
     switch (st->menu) {
     case OPTIONS_MENU_MAIN:
         st->row_h = st->line_gap + st->line_h;
@@ -1007,7 +1087,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     st->box_y = st->line_h + 40;
 
     if (!st->prompt || (cursor[side] == OPTIONS_LOAD_SAVE && st->menu == OPTIONS_MENU_MAIN)) {
-        if (screen->input & SCREEN_IN_UP) {
+        if (input & SCREEN_IN_UP) {
             if (--cursor[side] < 0) {
                 cursor[side] = st->item_count - 1;
             }
@@ -1015,7 +1095,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             st->prompt = 0;
             Title_PlaySnd(oi->move_snd);
         }
-        if (screen->input & SCREEN_IN_DOWN) {
+        if (input & SCREEN_IN_DOWN) {
             if (++cursor[side] >= st->item_count) {
                 cursor[side] = 0;
             }
@@ -1027,14 +1107,14 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     if (st->columns == 1) {
         cursor[1 - side] = cursor[side];
     }
-    if (screen->input & TITLE_IN_BUTTONS) {
+    if (input & TITLE_IN_BUTTONS) {
         st->accept = 1;
         st->accept_side = side + 1;
     } else {
         st->accept = 0;
     }
-    right = (screen->input & SCREEN_IN_RIGHT) != 0;
-    left = (screen->input & SCREEN_IN_LEFT) != 0;
+    right = (input & SCREEN_IN_RIGHT) != 0;
+    left = (input & SCREEN_IN_LEFT) != 0;
     prompt = st->prompt;
     if (prompt) {
         /* left / right choose No / Yes, a button or escape answers */
@@ -1434,6 +1514,98 @@ static int Options_HasGap(int menu, int item)
     return 0;
 }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+static int Options_TabValue(const OptionLink *row, int side, char text[64])
+{
+    int i = row->item;
+    text[0] = '\0';
+    if (row->menu == OPTIONS_MENU_MAIN && i <= OPTIONS_BGM_VOLUME) {
+        int v = *Options_Value(g_game, i);
+        Options_MainValueText(i, v, text);
+        switch (i) {
+        case OPTIONS_DIFFICULTY: return (v * 20 + 4) / 8;
+        case OPTIONS_LIFE: return (v - 30) * 20 / 270;
+        case OPTIONS_TIME: return v < 0 ? 20 : (v / 20 + (v == 99)) * 20 / 6;
+        case OPTIONS_GAME_SPEED: return (v + 9) * 20 / 18;
+        default: return (v + 1) * 20 / 102;
+        }
+    }
+    if (row->menu == OPTIONS_MENU_TEAM) {
+        if (i == 0) {
+            snprintf(text, 64, "%i%%", g_game->team_1vs2_life);
+            return (g_game->team_1vs2_life - 100) / 10;
+        }
+        if (i == 1) {
+            int ko = g_game->team_lose_on_ko;
+            strcpy(text, ko == 0 ? "Team loses" : ko == 1 ? "AI fights on" : "Control AI");
+            return ko ? 20 : 0;
+        }
+    }
+    if (row->menu == OPTIONS_MENU_INPUT && i == 1) {
+        int v = *Options_InputValue(g_game, side, i);
+        snprintf(text, 64, "P%d %s", side + 1, v ? "ON" : "OFF");
+        return v ? 20 : 0;
+    }
+    if (row->menu == OPTIONS_MENU_VIDEO) {
+        if (i == 0) {
+            snprintf(text, 64, "%s", Options_VideoRendererName(g_androidVideoRenderer));
+            return g_androidVideoRenderer * 10;
+        }
+        if (g_androidVideoRes < 0) strcpy(text, "Custom");
+        else {
+            int w, h;
+            Options_VideoResolution(g_androidVideoRes, &w, &h);
+            snprintf(text, 64, "%ix%i", w, h);
+        }
+        return g_androidVideoRes < 0 ? 0 : g_androidVideoRes * 10;
+    }
+    return -1;
+}
+
+static void Options_DrawTabs(OptionsState *st)
+{
+    MotifOptions *ui = &g_motifOptions;
+    MotifUI_Art(1, 0, 0, 0);
+    for (int i = 0; i < TAB_COUNT; i++)
+        MotifUI_Art(i == ui->tab ? 31 : 32, i, ui->cards[i][0], ui->cards[i][1]);
+    MotifUI_Art(30, ui->tab, 355, 0);
+    MotifUI_Art(35, 0, 0, 619);
+    int n = Options_RowCount(ui->tab);
+    float cx = ui->center_x, k = ui->width / 572.0f;
+    float spacing = ui->spacing;
+    if (n > 4) {
+        k *= .85f;
+        spacing *= .75f;
+    }
+    for (int i = 0; i < n; i++) {
+        const OptionLink *row = &option_tabs[ui->tab][i];
+        float y = ui->center_y + (i - (n - 1) * .5f) * spacing;
+        int focused = i == ui->row;
+        char value[64];
+        int level = Options_TabValue(row, ui->side, value);
+        int action = level < 0;
+        MotifUI_Row(2 * action + !focused, cx - ui->width*.5f, y - 50*k, k);
+        MotifUI_Text(row->label, action ? cx : cx - 120*k, y - 2*k,
+                     (action ? 353 : 209)*k, (focused ? 34 : 31)*k, 0);
+        if (!action) {
+            MotifUI_Text(value, cx + 110*k, y - k, 144*k, 32*k, focused ? 1 : 2);
+            if (focused) MotifUI_Meter(level);
+        }
+    }
+    if (ui->tab == TAB_VIDEO)
+        MotifUI_Text("Restart to apply", 640, 600, 384, 25, 0);
+    if (ui->tab == TAB_INPUT && s_android_pads == 0)
+        MotifUI_Text("Connect a gamepad for joystick config", 640, 593, 465, 24, 0);
+    if (st->prompt) {
+        MotifUI_Art(35, 1, 300, 220);
+        const char *question = st->cursor[0] == OPTIONS_GAME_FOLDER ? "Restart and choose folder?" : "Reset all settings?";
+        MotifUI_Text(question, 640, 315, 480, 36, 0);
+        MotifUI_Text("NO", 520, 394, 96, 37, st->prompt_yes ? 0 : 1);
+        MotifUI_Text("YES", 760, 394, 96, 37, st->prompt_yes ? 1 : 0);
+    }
+}
+#endif
+
 /* 0x0042AB00 */
 int Options_Draw(ScreenLoop *screen, OptionsState *st)
 {
@@ -1465,6 +1637,12 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
         return 1;
     }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (g_motifOptions.enabled && menu != OPTIONS_MENU_ABOUT) {
+        Options_DrawTabs(st);
+        return 1;
+    }
+#endif
     /* the panel */
     {
         int x1 = box_x - margin;
