@@ -161,6 +161,8 @@ int g_titleInfoShown; /* 0x005040f8 */
 struct lua_State * g_luaState; /* 0x005040fc */
 int g_playerCacheSerial; /* 0x00504100 */
 int g_outOfMemory; /* 0x0050410c */
+int g_teamCoopSize = 2;      /* MUGEN-UNLEASHED (P16): [Options] Team.CoopSize 2..4, the characters of the co-op team (2 humans + AI) */
+int g_helperCreatedFlag;        /* MUGEN-UNLEASHED (P16): a helper was created this tick (was GameVars.player_tick[64]) */
 int g_libraryError; /* 0x00504110 */
 int g_palConvertCount; /* 0x00504138 */
 PalFx * g_palFxCur; /* 0x0050413c */

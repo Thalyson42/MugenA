@@ -52,6 +52,7 @@ int Result_Init(ScreenLoop *screen, ResultState *st)
     if (other != NULL && other->active) {
         Players_SetActive(other->index, 0);
     }
+    Players_DeactivateExtra();     /* MUGEN-UNLEASHED (P16): P5..P8 are not part of these scenes */
     state = st->wins < g->survival_results.roundstowin ? RESULT_STATE_LOSE : RESULT_STATE_WIN;
     if (st->p1 != NULL) {
         Player *p = st->p1;
