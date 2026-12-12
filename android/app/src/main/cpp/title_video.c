@@ -24,7 +24,8 @@ typedef struct VideoMailbox {
 } VideoMailbox;
 
 struct TitleVideo {
-    const char *path;
+    char path[64];
+    int first_tick;
     int item;
     int active;
     SpriteSet *art;
@@ -57,28 +58,36 @@ void TitleVideo_Bind(JNIEnv *env, JavaVM *vm)
 TitleVideo *TitleVideo_Create(int item)
 {
     static const char *const paths[TITLE_ITEM_COUNT] = {
-        [TITLE_ITEM_ARCADE] = "data/title-ring/arcade.mp4",
-        [TITLE_ITEM_VERSUS] = "data/title-ring/versus.mp4",
-        [TITLE_ITEM_TEAM_ARCADE] = "data/title-ring/team-arcade.mp4",
-        [TITLE_ITEM_TEAM_VERSUS] = "data/title-ring/team-versus.mp4",
-        [TITLE_ITEM_TEAM_COOP] = "data/title-ring/team-coop.mp4",
-        [TITLE_ITEM_SURVIVAL] = "data/title-ring/survival.mp4",
-        [TITLE_ITEM_SURVIVAL_COOP] = "data/title-ring/survival-coop.mp4",
-        [TITLE_ITEM_TRAINING] = "data/title-ring/training.mp4",
-        [TITLE_ITEM_WATCH] = "data/title-ring/watch.mp4",
-        [TITLE_ITEM_OPTIONS] = "data/title-ring/options.mp4",
-        [TITLE_ITEM_EXIT] = "data/title-ring/exit.mp4",
+        [TITLE_ITEM_ARCADE] = "data/title-ring/arcade",
+        [TITLE_ITEM_VERSUS] = "data/title-ring/versus",
+        [TITLE_ITEM_TEAM_ARCADE] = "data/title-ring/team-arcade",
+        [TITLE_ITEM_TEAM_VERSUS] = "data/title-ring/team-versus",
+        [TITLE_ITEM_TEAM_COOP] = "data/title-ring/team-coop",
+        [TITLE_ITEM_SURVIVAL] = "data/title-ring/survival",
+        [TITLE_ITEM_SURVIVAL_COOP] = "data/title-ring/survival-coop",
+        [TITLE_ITEM_TRAINING] = "data/title-ring/training",
+        [TITLE_ITEM_WATCH] = "data/title-ring/watch",
+        [TITLE_ITEM_OPTIONS] = "data/title-ring/options",
+        [TITLE_ITEM_EXIT] = "data/title-ring/exit",
     };
-    struct stat info;
-    if (item < 0 || item >= TITLE_ITEM_COUNT || s_decoder_class == NULL || stat(paths[item], &info) != 0 || !S_ISREG(info.st_mode)) {
+    static const char *const extensions[] = { "mp4", "png", "webp", "jpg", "jpeg" };
+    if (item < 0 || item >= TITLE_ITEM_COUNT || s_decoder_class == NULL) {
         return NULL;
     }
     TitleVideo *video = calloc(1, sizeof(*video));
-    if (video != NULL) {
-        video->item = item;
-        video->path = paths[item];
+    if (video == NULL) {
+        return NULL;
     }
-    return video;
+    video->item = item;
+    for (size_t i = 0; i < sizeof(extensions) / sizeof(extensions[0]); i++) {
+        struct stat info;
+        snprintf(video->path, sizeof(video->path), "%s.%s", paths[item], extensions[i]);
+        if (stat(video->path, &info) == 0 && S_ISREG(info.st_mode)) {
+            return video;
+        }
+    }
+    free(video);
+    return NULL;
 }
 
 static void TitleVideo_Notify(const TitleVideo *video, jlong generation)
@@ -165,6 +174,51 @@ static unsigned char ClipColor(int value)
     return (unsigned char)value;
 }
 
+static jboolean PublishFrame(jint item, jlong generation, VideoFrame *frame)
+{
+    VideoMailbox *mailbox = &s_frames[item];
+    pthread_mutex_lock(&s_mailbox);
+    if (generation == mailbox->generation) {
+        free(mailbox->latest);
+        mailbox->latest = frame;
+        frame = NULL;
+        mailbox->failed = 0;
+    }
+    pthread_mutex_unlock(&s_mailbox);
+    free(frame);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_io_github_thalyson42_mugen_MenuVideo_publishStill(
+    JNIEnv *env, jclass cls, jint item, jlong generation, jint width, jint height, jintArray pixels)
+{
+    (void)cls;
+    if (item < 0 || item >= TITLE_ITEM_COUNT || width < 1 || height < 1 || width > 1024 || height > 1024 ||
+        !pixels || (*env)->GetArrayLength(env, pixels) != width * height) {
+        return JNI_FALSE;
+    }
+    VideoFrame *frame = malloc(sizeof(*frame) + (size_t)width * height * 3);
+    if (!frame) {
+        return JNI_FALSE;
+    }
+    jint *argb = (*env)->GetIntArrayElements(env, pixels, NULL);
+    if (!argb) {
+        free(frame);
+        return JNI_FALSE;
+    }
+    frame->width = width;
+    frame->height = height;
+    for (int i = 0; i < width * height; i++) {
+        unsigned int color = (unsigned int)argb[i];
+        unsigned int alpha = color >> 24;
+        for (int c = 0; c < 3; c++) {
+            frame->rgb[3 * i + c] = (((color >> (16 - 8 * c)) & 255) * alpha + 127) / 255;
+        }
+    }
+    (*env)->ReleaseIntArrayElements(env, pixels, argb, JNI_ABORT);
+    return PublishFrame(item, generation, frame);
+}
+
 JNIEXPORT jboolean JNICALL Java_io_github_thalyson42_mugen_MenuVideo_publish(
     JNIEnv *env, jclass cls, jint item, jlong generation, jobject y_buffer, jobject u_buffer, jobject v_buffer,
     jint y_layout, jint u_layout, jint v_layout, jint left, jint top, jint width, jint height,
@@ -229,17 +283,7 @@ JNIEXPORT jboolean JNICALL Java_io_github_thalyson42_mugen_MenuVideo_publish(
             dst[2] = ClipColor((luma + b_u * u + 128) >> 8);
         }
     }
-    VideoMailbox *mailbox = &s_frames[item];
-    pthread_mutex_lock(&s_mailbox);
-    if (generation == mailbox->generation) {
-        free(mailbox->latest);
-        mailbox->latest = frame;
-        frame = NULL;
-        mailbox->failed = 0;
-    }
-    pthread_mutex_unlock(&s_mailbox);
-    free(frame);
-    return JNI_TRUE;
+    return PublishFrame(item, generation, frame);
 }
 
 JNIEXPORT void JNICALL Java_io_github_thalyson42_mugen_MenuVideo_failed(JNIEnv *env, jclass cls, jint item, jlong generation)
@@ -340,6 +384,11 @@ static void TitleVideo_Update(TitleVideo *video, VideoFrame *frame)
 
 int TitleVideo_Draw(TitleVideo *video, float width, float height)
 {
+    return TitleVideo_DrawSlide(video, width, height, 0, 0, 0.0f);
+}
+
+int TitleVideo_DrawSlide(TitleVideo *video, float width, float height, int ticks, int duration, float distance)
+{
     if (video == NULL || !video->active) {
         return 0;
     }
@@ -356,6 +405,9 @@ int TitleVideo_Draw(TitleVideo *video, float width, float height)
         video->art = NULL;
     }
     if (frame != NULL) {
+        if (!video->art) {
+            video->first_tick = ticks;
+        }
         TitleVideo_Update(video, frame);
         free(frame);
     }
@@ -364,6 +416,8 @@ int TitleVideo_Draw(TitleVideo *video, float width, float height)
     }
     const Sprite *sprite = SpriteSet_FindSprite(video->art, 0, 0);
     float scale = fminf(width / sprite->w, height / sprite->h);
-    Sprite_DrawAt(video->art, 0, width * 0.5f, (height + sprite->h * scale) * 0.5f, scale, scale);
+    int age = ticks - video->first_tick;
+    float t = duration > age && duration > 0 ? 1.0f - (float)age / duration : 0.0f;
+    Sprite_DrawAt(video->art, 0, width * 0.5f + distance * t * t, (height + sprite->h * scale) * 0.5f, scale, scale);
     return 1;
 }

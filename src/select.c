@@ -9,8 +9,11 @@
  * select screen's .rdata block (0x4F0670), and ends before CmdLine_Parse.
  */
 #include <float.h>
+#include <limits.h>
 
 #include "mugen.h"
+#include "motif_extras.h"
+#include "select_extras.h"
 
 #define SELECT_MAX_MATCHES      30      /* entries of [Options] arcade/team.maxmatches */
 #define SELECT_PAL_COUNT        12
@@ -30,6 +33,130 @@ static void Select_OutOfMemory(void)
     } else {
         fprintf(stderr, "Out of memory");
     }
+}
+
+static SelectExtras extras;
+
+void SelectExtras_Free(void)
+{
+    if (extras.cells) {
+        for (int i = 0; i < extras.size; i++) {
+            free(extras.cells[i]);
+        }
+        free(extras.cells);
+    }
+    memset(&extras, 0, sizeof(extras));
+}
+
+static CellExtras *SelectExtras_Cell(int idx)
+{
+    return extras.cells && idx >= 0 && idx < extras.size ? extras.cells[idx] : NULL;
+}
+
+/* The draw list is shared by the HUD, title and character selection. Reserve
+ * a slot per animated tile plus one face and cursor per side. */
+int SelectExtras_AnimationSlots(void)
+{
+    int tiles = 0, portraits = 0;
+    for (int i = 0; extras.cells && i < extras.size; i++) {
+        CellExtras *cell = extras.cells[i];
+        if (!cell) {
+            continue;
+        }
+        if (cell->icon.type == SYSELEM_ANIM || cell->count) {
+            tiles++;
+        }
+        if (cell->face.type == SYSELEM_ANIM || cell->done.type == SYSELEM_ANIM ||
+            cell->cursor.type == SYSELEM_ANIM) {
+            portraits = 4;
+        }
+    }
+    return tiles + portraits;
+}
+
+static void SelectExtras_ReadCell(Ini *ini, CellExtras *cell, int n)
+{
+    char key[64];
+    const char *value;
+    sprintf(key, "cell.%i.icon", n);
+    SysElem_Read(&cell->icon, key, ini);
+    sprintf(key, "cell.%i.face", n);
+    SysElem_Read(&cell->face, key, ini);
+    sprintf(key, "cell.%i.done", n);
+    SysElem_Read(&cell->done, key, ini);
+    sprintf(key, "cell.%i.cursor", n);
+    SysElem_Read(&cell->cursor, key, ini);
+    sprintf(key, "cell.%i.snd", n);
+    Sound_ReadRef(&cell->voice[0], &cell->voice[1], ini, key);
+    sprintf(key, "cell.%i.switchtime", n);
+    Ini_GetInt(ini, key, &cell->interval);
+    sprintf(key, "cell.%i.variants", n);
+    value = Ini_GetValue(ini, key);
+    while (value && cell->count < VARIANT_LIMIT) {
+        char *end;
+        long id = strtol(value, &end, 10);
+        if (end == value) {
+            break;
+        }
+        if (id > 0 && id <= extras.size && id != n) {
+            int j = 0;
+            while (j < cell->count && cell->variants[j] != id - 1) {
+                j++;
+            }
+            if (j == cell->count) {
+                cell->variants[cell->count++] = (int)id - 1;
+            }
+        }
+        while (*end == ' ' || *end == '\t') {
+            end++;
+        }
+        value = *end == ',' ? end + 1 : NULL;
+    }
+}
+
+static int SelectExtras_Load(Ini *ini, int size)
+{
+    const char *line;
+    SelectExtras_Free();
+    extras.size = size;
+    extras.stage_group = -1;
+    Ini_GetInt(ini, "stage.announce.group", &extras.stage_group);
+    Ini_GetInt(ini, "select.timer", &extras.timer);
+    Ini_GetInt(ini, "select.hold", &extras.hold);
+    Ini_Scanf(ini, "face.slide", "%i,%i", &extras.slide, &extras.distance);
+    /* Keep large classic grids cheap. Ini_GetValue moves the line cursor, so read keys in a second pass. */
+    for (line = Ini_FirstLine(ini); line; line = Ini_NextLine(ini)) {
+        char *end;
+        long id;
+        if (!Str_PrefixMatchI(line, "cell.", 5)) {
+            continue;
+        }
+        id = strtol(line + 5, &end, 10);
+        if (id < 1 || id > size || *end != '.') {
+            continue;
+        }
+        if (!extras.cells) {
+            extras.cells = calloc(size, sizeof(*extras.cells));
+            if (!extras.cells) {
+                return 0;
+            }
+        }
+        if (!extras.cells[id - 1]) {
+            extras.cells[id - 1] = calloc(1, sizeof(CellExtras));
+            if (!extras.cells[id - 1]) {
+                SelectExtras_Free();
+                return 0;
+            }
+        }
+    }
+    if (extras.cells) {
+        for (int i = 0; i < size; i++) {
+            if (extras.cells[i]) {
+                SelectExtras_ReadCell(ini, extras.cells[i], i + 1);
+            }
+        }
+    }
+    return 1;
 }
 
 /* 0x004036A0: finds and parses select.def; the grid size comes from the layout loaded before. */
@@ -737,6 +864,15 @@ int Charsel_Init(ScreenLoop *screen, CharselState *st)
     SelectInfo *info = &g->select_info;
 
     memset(st, 0, sizeof(*st));
+    extras.variant[0] = extras.variant[1] = 0;
+    extras.last_face[0] = extras.last_face[1] = -1;
+    extras.face_id[0] = extras.face_id[1] = -1;
+    extras.cursor_id[0] = extras.cursor_id[1] = -1;
+    for (int i = 0; extras.cells && i < extras.size; i++) {
+        if (extras.cells[i]) {
+            extras.cells[i]->icon_id = -1;
+        }
+    }
     st->stage = -1;
     Charsel_SetupMode(st, g->game_mode, g->game_mode_side);
     Charsel_ResetBoxes(&st->phase);
@@ -861,6 +997,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
             int entered;
             int sel = -1;
             int advanced;
+            int expired = SelectDeadline(extras.timer, sc->ticks, auto_play);
 
             if (sc->current >= sc->count) {
                 st->side_done[side] = 1;
@@ -919,6 +1056,9 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                         sel = menu->item;
                     }
                 }
+                if (expired && sel == -1) {
+                    sel = menu->item;
+                }
                 if (sel == -1) {
                     goto stay;
                 }
@@ -964,6 +1104,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                 CharselBox *box;
                 if (entered) {
                     Charsel_StartChars(side, st, step);
+                    extras.variant[side] = 0;
                 }
                 if (step->mode == TEAM_SIMUL && step->count >= 2 && cur->slot == 1 && step->simul_mode == 1) {
                     swap = 1;
@@ -984,7 +1125,15 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                         cur->auto_timer--;
                     }
                 }
+                if (expired && sel == -1 && g->char_count > 0) {
+                    if (cur->col < 0 || cur->row < 0 ||
+                        g_selectCells[cur->row * g_selectColumns + cur->col].char_index == SELECT_CELL_EMPTY) {
+                        Select_FindCell(0, &cur->col, &cur->row);
+                    }
+                    sel = 0;
+                }
                 if (old_col != cur->col || old_row != cur->row) {
+                    extras.variant[side] = 0;
                     Select_PlaySnd(&info->cursor_move_snd[0][side], &info->cursor_move_snd[1][side], -1);
                 }
                 cell = NULL;
@@ -994,8 +1143,16 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     GameVars *g2 = g_game;
                     if (g2->char_count > 0) {
                         if (!auto_play && g_selectCells[row * g_selectColumns + col].char_index != SELECT_CELL_RANDOM) {
-                            cur->sel_col = col;
-                            cur->sel_row = row;
+                            int base = row * g_selectColumns + col;
+                            CellExtras *cfg = SelectExtras_Cell(base);
+                            if (cfg && cfg->count && screen->input_side == (swap ? 1 - side : side) &&
+                                (screen->input & SCREEN_IN_START)) {
+                                extras.variant[side]++;
+                                Select_PlaySnd(&info->cursor_move_snd[0][side], &info->cursor_move_snd[1][side], -1);
+                            }
+                            int idx = SelectVariant(cfg, base, screen->ticks, extras.variant[side], g_selectCells);
+                            cur->sel_col = idx % g_selectColumns;
+                            cur->sel_row = idx / g_selectColumns;
                         } else {
                             int ci = g_selectCells[cur->sel_row * g_selectColumns + cur->sel_col].char_index;
                             int t = info->cell_random_switchtime;
@@ -1031,10 +1188,14 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                 box->sel_row = cur->sel_row;
                 box->state = CHARSEL_BOX_ACTIVE;
                 box->side = swap ? 1 - side : side;
-                if (sel == -1 || cell == NULL || cell->char_index == SELECT_CELL_EMPTY) {
+                if (sel == -1 || cell == NULL || cell->char_index < 0) {
                     goto stay;
                 }
                 Select_PlaySnd(&info->cursor_done_snd[0][side], &info->cursor_done_snd[1][side], -1);
+                CellExtras *choice = SelectExtras_Cell((int)(cell - g_selectCells));
+                if (!auto_play && choice && choice->voice[0] >= 0) {
+                    Sound_PlaySystem(g->motif_snd, choice->voice[0], -1, choice->voice[1], 100.0);
+                }
                 st->boxes[team][cur->slot].state = CHARSEL_BOX_DONE;
                 {
                     CursorMember *cm = &cur->members[cur->slot];
@@ -1053,17 +1214,22 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     slot->side = cur->members[cur->slot].side;
                     Log_Printf("Selected char %i on teamslot %i.%i\n", cell->char_index, m, member->count);
                     slot->pal = PalReserve_Request(slot->char_index, slot->pal);
-                    k = cur->slot + step->team * 4;
-                    if (g_game->arcade_side == 0) {
+                    k = cur->slot;
+                    CellExtras *origin = SelectExtras_Cell(cur->row * g_selectColumns + cur->col);
+                    if (g_game->arcade_side == 0 || (origin && origin->count)) {
                         r = cur->row;
                         c = cur->col;
                     } else {
                         r = cur->sel_row;
                         c = cur->sel_col;
                     }
-                    g_selectInfo->last_col[0][k] = c;
-                    g_selectInfo->last_row[0][k] = r;
-                    Charsel_FlashCell(&st->phase, cur->sel_col, cur->sel_row);
+                    g_selectInfo->last_col[step->team][k] = c;
+                    g_selectInfo->last_row[step->team][k] = r;
+                    if (origin && origin->count) {
+                        Charsel_FlashCell(&st->phase, cur->col, cur->row);
+                    } else {
+                        Charsel_FlashCell(&st->phase, cur->sel_col, cur->sel_row);
+                    }
                     if (g_game->precache_enabled && ts->member_count == 0) {
                         Precache_QueueChar(member->slots[member->count].char_index);
                         Precache_Start();
@@ -1090,6 +1256,8 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                         }
                     }
                     if (cur->slot < cur->count) {
+                        sc->ticks = 0;
+                        extras.variant[side] = 0;
                         goto stay;
                     }
                     ts->member_count++;
@@ -1126,7 +1294,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                 was_done = st->stage_done;
                 old_stage = st->stage;
                 if (!was_done) {
-                    st->stage_done = StageSelect_Move(&st->stage, screen->input, screen->input_side, side);
+                    st->stage_done = StageSelect_Move(&st->stage, screen->input, screen->input_side, side) || expired;
                 }
                 if (old_stage != st->stage) {
                     Select_PlaySnd(&info->stage_move_snd[0], &info->stage_move_snd[1], -1);
@@ -1136,6 +1304,12 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                         goto stay;
                     }
                     Select_PlaySnd(&info->stage_done_snd[0], &info->stage_done_snd[1], -1);
+                    if (extras.stage_group >= 0 && g->stage_count > 0) {
+                        if (st->stage == -1) {
+                            st->stage = Random_Next() % g->stage_count;
+                        }
+                        Sound_PlaySystem(g->motif_snd, extras.stage_group, -1, st->stage, 100.0);
+                    }
                 }
                 if (!st->stage_done) {
                     goto stay;
@@ -1189,7 +1363,8 @@ int Charsel_Tick(ScreenLoop *screen, CharselState *st)
         st->flash[1].ticks--;
     }
     st->phase_ticks++;
-    if (st->phase == 1 && st->flash[0].ticks <= 0 && st->flash[1].ticks <= 0) {
+    if (st->phase == 1 && st->flash[0].ticks <= 0 && st->flash[1].ticks <= 0 &&
+        (g_game->demo_mode || g_game->stresstest || st->phase_ticks >= extras.hold)) {
         st->phase = 2;
     }
     return 1;
@@ -1255,6 +1430,53 @@ typedef struct CharselBoxRef {
     int slot;
 } CharselBoxRef;
 
+static int Select_DrawArt(const SysElem *art, int *previous, int owner, float x, float y, int facing)
+{
+    int id = art && Motif_HasArt(art) ? art->id : -1;
+    if (*previous != id) {
+        Motif_StopArt(*previous, owner);
+        *previous = id;
+    }
+    if (id < 0) {
+        return 0;
+    }
+    SysElem elem = *art;
+    elem.owner_id = owner;
+    if (facing == -1) {
+        elem.facing = elem.facing == -1 ? 1 : -1;
+    }
+    Select_DrawMotifElem(&elem, x, y);
+    return 1;
+}
+
+static void Select_DrawCursor(SelectInfo *info, CharselBox *box, int side, int x, int y)
+{
+    CellExtras *cfg = SelectExtras_Cell(box->sel_cell);
+    if (!Select_DrawArt(cfg ? &cfg->cursor : NULL, &extras.cursor_id[side], side + 1, (float)x, (float)y, 1)) {
+        Select_DrawMotifElem(&info->cursor_active[side], (float)x, (float)y);
+    }
+}
+
+static void Select_DrawTimer(CharselState *st)
+{
+    if (extras.timer <= 0 || g_game->demo_mode || g_game->stresstest || g_game->skip_draw) {
+        return;
+    }
+    for (int side = 0; side < 2; side++) {
+        CharselScript *sc = &st->scripts[side];
+        if (sc->current < sc->count) {
+            int type = sc->steps[sc->current].type;
+            if (type == CHARSEL_STEP_CHARS || type == CHARSEL_STEP_STAGE || type == CHARSEL_STEP_TEAM_MENU) {
+                char text[32];
+                int remaining = extras.timer - sc->ticks / 60;
+                sprintf(text, "P%i  %02i", side + 1, remaining > 0 ? remaining : 0);
+                Font_DrawText(text, g_game->font_medium, g_targetWidth * (1 + 2 * side) / 4, g_targetHeight - 8,
+                              FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+            }
+        }
+    }
+}
+
 /* 0x00406E10 */
 int Charsel_Draw(ScreenLoop *screen, CharselState *st)
 {
@@ -1312,11 +1534,32 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
             if (active_slot[t] == -1) {
                 continue;
             }
-            cell = &g_selectCells[st->boxes[t][active_slot[t]].sel_cell];
-            if (cell->sprites == NULL || KeyedArray_Find(cell->sprites->sprites, 9000, 1) == -1) {
+            CharselBox *box = &st->boxes[t][active_slot[t]];
+            int idx = box->sel_cell;
+            if (idx < 0 || idx >= g_selectRows * g_selectColumns) {
                 continue;
             }
-            Select_DrawElem(&info->faces[t].face, cell->sprites, NULL, NULL, 0.0f, 0.0f, cell->scale);
+            SysElem *face = &info->faces[t].face;
+            CellExtras *cfg = SelectExtras_Cell(idx);
+            SysElem *art = cfg ? &cfg->face : NULL;
+            if (cfg && box->state == CHARSEL_BOX_DONE && Motif_HasArt(&cfg->done)) {
+                art = &cfg->done;
+            }
+            if (extras.last_face[t] != idx) {
+                extras.last_face[t] = idx;
+                extras.since[t] = screen->ticks;
+            }
+            float slide = Motif_Slide(screen->ticks - extras.since[t], extras.slide, extras.distance);
+            if (t == 0) {
+                slide = -slide;
+            }
+            if (Select_DrawArt(art, &extras.face_id[t], t + 1, face->x + slide, face->y, face->facing)) {
+                continue;
+            }
+            cell = &g_selectCells[idx];
+            if (cell->sprites && KeyedArray_Find(cell->sprites->sprites, 9000, 1) >= 0) {
+                Select_DrawElem(face, cell->sprites, NULL, NULL, slide, 0.0f, cell->scale);
+            }
         }
     }
 
@@ -1325,7 +1568,21 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
     y = info->pos_y;
     for (r = 0; r < g_selectRows; r++) {
         for (c = 0; c < g_selectColumns; c++) {
-            SelectCell *cell = &g_selectCells[g_selectColumns * r + c];
+            int base = g_selectColumns * r + c;
+            CellExtras *slot = SelectExtras_Cell(base);
+            int idx = SelectVariant(slot, base, screen->ticks, 0, g_selectCells);
+            if (slot && slot->count && g_selectCells[base].char_index >= 0) {
+                /* A shared tile shows P1 first. The two large portraits stay independent. */
+                for (int j = 0; j < counts[1]; j++) {
+                    CharselBoxRef *ref = &lists[1][j];
+                    CharselBox *box = &st->boxes[ref->team][ref->slot];
+                    if (box->cell == base && box->sel_cell >= 0) {
+                        idx = box->sel_cell;
+                        break;
+                    }
+                }
+            }
+            SelectCell *cell = &g_selectCells[idx];
             if (cell->char_index != SELECT_CELL_EMPTY || info->show_empty_boxes) {
                 Select_DrawMotifElem(&info->cell_bg, (float)x, (float)y);
             }
@@ -1334,7 +1591,10 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
                 float ry = info->portrait.y + y;
                 Select_DrawMotifElem(&info->cell_random, rx, ry);
             }
-            if (g_game->skip_draw == 0 && cell->sprites != NULL) {
+            CellExtras *cfg = SelectExtras_Cell(idx);
+            int custom = slot && Select_DrawArt(cfg ? &cfg->icon : NULL, &slot->icon_id, base + 1,
+                                                 (float)x + info->portrait.x, (float)y + info->portrait.y, 1);
+            if (!custom && g_game->skip_draw == 0 && cell->sprites != NULL) {
                 Select_DrawElem(&info->portrait, cell->sprites, NULL, NULL, (float)x, (float)y, cell->scale);
             }
             x += info->cell_spacing + info->cell_size[0];
@@ -1418,12 +1678,12 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
                     CharselBox *b0 = &st->boxes[lists[1][0].team][lists[1][0].slot];
                     if (b0->col == b1->col && b0->row == b1->row) {
                         if (((screen->ticks & 7) < 4) == s) {
-                            Select_DrawMotifElem(&info->cursor_active[ref->side], (float)bx, (float)by);
+                            Select_DrawCursor(info, b, ref->side, bx, by);
                         }
                         continue;
                     }
                 }
-                Select_DrawMotifElem(&info->cursor_active[ref->side], (float)bx, (float)by);
+                Select_DrawCursor(info, b, ref->side, bx, by);
             }
         }
     }
@@ -1441,6 +1701,9 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
                 const char *name;
                 if (idx == -1) {
                     continue;
+                }
+                if (SelectExtras_Cell(idx) && g_selectCells[idx].char_index >= 0 && st->boxes[t][s].sel_cell >= 0) {
+                    idx = st->boxes[t][s].sel_cell;
                 }
                 cell = &g_selectCells[idx];
                 name = cell->name;
@@ -1542,6 +1805,7 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
     }
 
     Select_DrawMotifElem(&info->sysexplod0, 0.0f, 0.0f);
+    Select_DrawTimer(st);
 
     g = g_game;
     if (g->skip_draw == 0 && g->game_mode >= GAME_MODE_ARCADE && g->game_mode <= GAME_MODE_WATCH) {
@@ -2146,6 +2410,11 @@ int Select_LoadLayout(Ini *ini)
     }
     SysElem_Read(&info->sysexplod0, "sysexplod0", ini);
     info = g_selectInfo;
+    if (info->rows < 1 || info->columns < 1 || info->rows > INT_MAX / info->columns ||
+        !SelectExtras_Load(ini, info->columns * info->rows)) {
+        Error_Printf("Invalid grid or insufficient memory for selection\n");
+        return 0;
+    }
     info->cells = calloc(info->columns * info->rows, sizeof(SelectCell));
     if (info->cells == NULL) {
         Error_Printf("Out of memory\n");

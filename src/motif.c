@@ -20,6 +20,7 @@
 #include "platform/platform.h"
 #include <SDL_ttf.h>
 #include "mugen.h"
+#include "motif_extras.h"
 
 /* [Title Info] menu.itemname.<key> and the default names, by TITLE_ITEM_*. */
 static const char *const title_item_keys[TITLE_ITEM_COUNT] = {
@@ -31,12 +32,17 @@ static const char *const title_item_defaults[TITLE_ITEM_COUNT] = {
     "Survival Co-op", "Training", "Watch", "Options", "Exit",
 };
 
+TitleExtras g_titleExtras;
+
 /* [Title Info] */
 static void load_title_info(Ini *ini, TitleInfo *ti)
 {
     char key[0x100];
     int i;
 
+    memset(&g_titleExtras, 0, sizeof(g_titleExtras));
+    Ini_GetInt(ini, "menu.horizontal", &g_titleExtras.horizontal);
+    Ini_Scanf(ini, "menu.preview.slide", "%i,%i", &g_titleExtras.slide, &g_titleExtras.distance);
     ti->pos_x = 159;
     ti->pos_y = 158;
     ti->item_spacing[1] = 13;
@@ -64,6 +70,10 @@ static void load_title_info(Ini *ini, TitleInfo *ti)
         if (title_item_keys[i][0] == '\0') {
             continue;
         }
+        sprintf(key, "menu.preview.%s", title_item_keys[i]);
+        SysElem_Read(&g_titleExtras.preview[i], key, ini);
+        sprintf(key, "menu.preview.%s.snd", title_item_keys[i]);
+        Sound_ReadRef(&g_titleExtras.voice[i][0], &g_titleExtras.voice[i][1], ini, key);
         sprintf(key, "menu.itemname.%s", title_item_keys[i]);
         if (Ini_GetValue(ini, key) != NULL) {
             Ini_ReadString(ini, key, sizeof(ti->item_names[i]) - 1, ti->item_names[i]);
@@ -491,6 +501,7 @@ void System_FreeMotif(void)
     Bg_Free(g->title_bg);
     g->title_bg = NULL;
     Bg3D_FreeMotifModel();  /* mugen-unleashed */
+    SelectExtras_Free();
     if (g->select_info.cells != NULL) {
         for (i = 0; i < g->select_info.rows * g->select_info.columns; i++) {
             if (g->select_info.cells[i].sprites != NULL) {

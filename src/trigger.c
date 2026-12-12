@@ -32,6 +32,7 @@
  *   (stack buffers of 0x100 bytes, as in the original; the layout differs).
  */
 #include "mugen.h"
+#include "fight_extras.h"
 
 /* Triggers that compare by themselves (Trigger.op/value), see Trigger_Eval. */
 static int Trigger_SelfCompares(const Trigger *t)
@@ -1580,12 +1581,7 @@ void Trigger_Eval(Player *p, const Trigger *t)
         } else {
             p3 = Player_GetNextTeammate(target);
         }
-        if (target->team_side == 1) {
-            leader = g->players[1];
-        }
-        if (target->team_side == 2) {
-            leader = g->players[2];
-        }
+        leader = Player_PowerOwner(target);
     }
 
     switch (t->id) {

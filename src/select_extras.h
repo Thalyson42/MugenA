@@ -1,0 +1,39 @@
+#ifndef MUGEN_SELECT_EXTRAS_H
+#define MUGEN_SELECT_EXTRAS_H
+
+#define VARIANT_LIMIT 16
+typedef struct CellExtras {
+    int variants[VARIANT_LIMIT], count, interval, voice[2], icon_id;
+    SysElem icon, face, done, cursor;
+} CellExtras;
+
+typedef struct SelectExtras {
+    CellExtras **cells;
+    int size, slide, distance, timer, hold, stage_group;
+    int variant[2], last_face[2], since[2], face_id[2], cursor_id[2];
+} SelectExtras;
+
+/* The base cell is always first. No recursion, even for cyclic references. */
+static inline int SelectVariant(const CellExtras *cell, int base, int ticks, int manual, const SelectCell *grid)
+{
+    if (!cell || grid[base].char_index < 0) {
+        return base;
+    }
+    int valid[VARIANT_LIMIT + 1], count = 1;
+    valid[0] = base;
+    for (int i = 0; i < cell->count; i++) {
+        int idx = cell->variants[i];
+        if (grid[idx].char_index >= 0) {
+            valid[count++] = idx;
+        }
+    }
+    int timed = cell->interval > 0 ? ticks / cell->interval : 0;
+    return valid[(timed % count + manual % count) % count];
+}
+
+static inline int SelectDeadline(int seconds, int ticks, int automatic)
+{
+    return !automatic && seconds > 0 && ticks / 60 >= seconds;
+}
+
+#endif

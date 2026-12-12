@@ -16,6 +16,7 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#include "motif_extras.h"
 #ifdef __ANDROID__
 #include "title_video.h"
 #endif
@@ -95,6 +96,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
     size_t len;
 
     memset(st, 0, sizeof(*st));
+    g_titleExtras.item = -1;
     st->chosen = 0;
     st->chosen_side = 1;
     st->item = g->game_mode;
@@ -215,21 +217,27 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         return 1;
     }
     if (!st->box_shown && !st->chosen) {
-        if (screen->input & SCREEN_IN_UP) {
+        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_LEFT : SCREEN_IN_UP)) {
             do {
                 if (--st->item < 0) {
                     st->item = TITLE_ITEM_COUNT - 1;
                 }
             } while (st->items[st->item] == NULL);
             Title_PlaySnd(ti->move_snd);
+            if (g_titleExtras.voice[st->item][0] >= 0) {
+                Title_PlaySnd(g_titleExtras.voice[st->item]);
+            }
         }
-        if (screen->input & SCREEN_IN_DOWN) {
+        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_RIGHT : SCREEN_IN_DOWN)) {
             do {
                 if (++st->item >= TITLE_ITEM_COUNT) {
                     st->item = 0;
                 }
             } while (st->items[st->item] == NULL);
             Title_PlaySnd(ti->move_snd);
+            if (g_titleExtras.voice[st->item][0] >= 0) {
+                Title_PlaySnd(g_titleExtras.voice[st->item]);
+            }
         }
         if (screen->input & TITLE_IN_BUTTONS) {
             st->chosen = 1;
@@ -427,6 +435,16 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
         return 1;
     }
 
+    TitleExtras *extras = &g_titleExtras;
+    if (extras->item != st->item) {
+        if (extras->item >= 0) {
+            Motif_StopArt(extras->preview[extras->item].id, 0);
+        }
+        extras->item = st->item;
+        extras->since = ticks;
+    }
+    float slide = Motif_Slide(ticks - extras->since, extras->slide, extras->distance);
+    int displayed = 0;
 #ifdef __ANDROID__
     if (st->item != st->video_item) {
         TitleVideo_Free(st->video);
@@ -434,8 +452,12 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
         st->video = TitleVideo_Create(st->item);
     }
     TitleVideo_SetPlayback(st->video, !st->chosen && !st->box_moving && !g->demo_mode && !g->defocus_paused);
-    TitleVideo_Draw(st->video, (float)g_targetWidth, (float)g_targetHeight);
+    displayed = TitleVideo_DrawSlide(st->video, (float)g_targetWidth, (float)g_targetHeight, ticks,
+                                     extras->slide, extras->distance * (float)g->motif_scale);
 #endif
+    if (!displayed && Motif_HasArt(&extras->preview[st->item])) {
+        SysElem_DrawMotif(&extras->preview[st->item], slide, 0.0f);
+    }
 
     /* the menu, clipped to its window; items slide out sideways while the info box shows */
     {

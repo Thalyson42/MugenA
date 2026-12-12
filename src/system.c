@@ -19,6 +19,9 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "fight_extras.h"
+#include "motif_extras.h"
+#include <limits.h>
 #if defined(MUGEN_PLATFORM_ANDROID)
 #include "render/vk_core.h"   /* D-054: VkCore_Probe */
 #endif
@@ -658,6 +661,7 @@ static void Fight_LoadOldBg(Ini *ini, SysElem *e, char *key, char *spr_key, char
 }
 
 FightSimulExt g_fightSimulExt;
+FightExtras g_fightExtras;
 
 /* p<n>.pos, .bg0..bg2, .bg, .face and .facing of player index i, read as player number `player`. */
 static void Fight_LoadFaceN(Ini *ini, FightFace *face, int i, int player, char *key, char *spr_key, char *anim_key)
@@ -700,12 +704,6 @@ static void Fight_LoadName(Ini *ini, FightName *name, int i, char *key)
     Fight_LoadNameN(ini, name, i, i + 1, key);
 }
 
-/*
- * MUGEN-UNLEASHED (P16, D-086): p5..p8 of the [Simul Lifebar], [Simul Face] and [Simul Name] groups. Each is read when
- * the screenpack has its "p<n>.pos"; otherwise it is the entry of the previous teammate of the side (P3 for P5, P5
- * for P7...) moved by the P3 - P1 (P4 - P2) step, so a screenpack made for four players still draws eight.
- * `what`: 0 lifebar, 1 face, 2 name; the ini group is already selected.
- */
 /* A copied element gets its own serial number, as the draw list tells elements apart by it. */
 static void Fight_NewIds(SysElem *e, int n)
 {
@@ -715,6 +713,111 @@ static void Fight_NewIds(SysElem *e, int n)
     }
 }
 
+/* Only entries with a position override the normal Simul group. The two sides
+ * can select different layouts in the same fight, e.g. three against four. */
+static void Fight_LoadTeamLayout(Ini *ini, SimulLayout *layout, int members)
+{
+    char key[64], spr[64], anim[64];
+    const char *groups[] = { "Simul Lifebar", "Simul Face", "Simul Name" };
+    for (int part = 0; part < 3; part++) {
+        sprintf(key, "%s %i", groups[part], members);
+        if (Ini_SelectGroup(ini, key) == -1) {
+            continue;
+        }
+        for (int i = 0; i < members * 2; i++) {
+            sprintf(key, "p%i.pos", i + 1);
+            if (!Ini_GetValue(ini, key)) {
+                continue;
+            }
+            if (part == 0) {
+                Fight_LoadBar(ini, &layout->life[i], i + 1, key);
+                layout->has_life[i] = 1;
+            } else if (part == 1) {
+                FightFace *face = &layout->faces[i / 4];
+                face->facing[i % 4] = i % 2 ? -1 : 1;
+                Fight_LoadFaceN(ini, face, i % 4, i + 1, key, spr, anim);
+                layout->has_face[i] = 1;
+            } else {
+                Fight_LoadNameN(ini, &layout->names[i / 4], i % 4, i + 1, key);
+                layout->has_name[i] = 1;
+            }
+        }
+    }
+}
+
+void Fight_LoadExtras(Ini *ini, FightDef *fd)
+{
+    FightExtras *ex = &g_fightExtras;
+    char key[64];
+    int i, dx = 0, dy = -12;
+    memset(ex, 0, sizeof(*ex));
+    Fight_LoadTeamLayout(ini, &ex->layout[0], 3);
+    Fight_LoadTeamLayout(ini, &ex->layout[1], 4);
+    if (Ini_SelectGroup(ini, "Simul Powerbar") != -1) {
+        Ini_GetInt(ini, "individual", &ex->individual);
+        Ini_Scanf(ini, "spacing", "%i,%i", &dx, &dy);
+        for (i = 0; ex->individual && i < MUGEN_MAIN_PLAYERS; i++) {
+            FightBar *bar = &ex->power[i];
+            SysElem *counter = &ex->counter[i];
+            sprintf(key, "p%i.range.x", i + 1);
+            if (Ini_GetValue(ini, key)) {
+                Fight_LoadBar(ini, bar, i + 1, key);
+            } else {
+                *bar = fd->powerbar[i % 2];
+                Fight_NewIds(bar->bg, 3);
+                Fight_NewIds(&bar->mid, 1);
+                Fight_NewIds(&bar->front, 1);
+                bar->pos[0] += dx * (i / 2);
+                bar->pos[1] += dy * (i / 2);
+                sprintf(key, "p%i.pos", i + 1);
+                Ini_Scanf(ini, key, "%i,%i", &bar->pos[0], &bar->pos[1]);
+            }
+            sprintf(key, "p%i.counter", i + 1);
+            SysElem_Read(counter, key, ini);
+            if (counter->type == SYSELEM_NONE) {
+                *counter = fd->powerbar_counter[i % 2];
+                Fight_NewIds(counter, 1);
+            }
+        }
+    }
+    if (Ini_SelectGroup(ini, "MugenA HUD") == -1) {
+        return;
+    }
+    for (i = 1; i <= FIGHT_OVERLAYS; i++) {
+        FightOverlay *o = &ex->overlays[ex->count];
+        sprintf(key, "item%i", i);
+        SysElem_Read(&o->elem, key, ini);
+        if (o->elem.type == SYSELEM_NONE) {
+            continue;
+        }
+        sprintf(key, "item%i.player", i);
+        Ini_GetInt(ini, key, &o->player);
+        sprintf(key, "item%i.members", i);
+        Ini_GetInt(ini, key, &o->members);
+        if (o->player >= 0 && o->player <= MUGEN_MAIN_PLAYERS) {
+            if (o->player && o->elem.type == SYSELEM_FONT) {
+                if (strcmp(o->elem.text, "{life}") == 0) {
+                    o->value = HUD_LIFE;
+                } else if (strcmp(o->elem.text, "{power}") == 0) {
+                    o->value = HUD_POWER;
+                }
+                if (o->value != HUD_STATIC) {
+                    o->elem.displaytime = 1;
+                }
+            }
+            ex->count++;
+        } else {
+            memset(o, 0, sizeof(*o));
+        }
+    }
+}
+
+/*
+ * MUGEN-UNLEASHED (P16, D-086): p5..p8 of the [Simul Lifebar], [Simul Face] and [Simul Name] groups. Each is read when
+ * the screenpack has its "p<n>.pos"; otherwise it is the entry of the previous teammate of the side (P3 for P5, P5
+ * for P7...) moved by the P3 - P1 (P4 - P2) step, so a screenpack made for four players still draws eight.
+ * `what`: 0 lifebar, 1 face, 2 name; the ini group is already selected.
+ */
 static void Fight_LoadSimulExt(Ini *ini, FightDef *fd, int what, char *key, char *spr_key, char *anim_key)
 {
     FightSimulExt *ex = &g_fightSimulExt;
@@ -1038,6 +1141,8 @@ int Fight_Load(const char *path)
         Ini_Scanf(ini, spr_key, "%i,%i", &fd->level_snd_group[i], &fd->level_snd_number[i]);
     }
 
+    Fight_LoadExtras(ini, fd);
+
     /* Faces. */
     Log_Printf("\n    [Face]...");
     if (!Fight_SelectGroup(ini, "face", "Missing face info\n")) {
@@ -1290,7 +1395,16 @@ int Fight_Load(const char *path)
         Error_Printf("Can't allocate explods\n");
         return 0;
     }
-    g_game->sysexplods = Explods_Create(g_game->sysexplod_max, NULL);
+    int extra = SelectExtras_AnimationSlots();
+    int hud_slots = g_fightExtras.count + (g_fightExtras.individual ? 6 * 5 : 0);
+    if (extra < hud_slots) {
+        extra = hud_slots;
+    }
+    if (extra > INT_MAX - g_game->sysexplod_max) {
+        Error_Printf("Too many system animations\n");
+        return 0;
+    }
+    g_game->sysexplods = Explods_Create(g_game->sysexplod_max + extra, NULL);
     if (g_game->sysexplods == NULL) {
         Error_Printf("Can't allocate sysexplods\n");
         return 0;

@@ -507,7 +507,7 @@ typedef int (MUGEN_CDECL *ScreenFn)(struct ScreenLoop *screen, void *state);
 #define SCREEN_IN_DOWN      0x004
 #define SCREEN_IN_LEFT      0x008
 #define SCREEN_IN_BUTTONS   0x7F0   /* a, b, c, x, y, z, start */
-#define SCREEN_IN_START     0x200
+#define SCREEN_IN_START     0x400   /* 1 << (KEY_START - 1), Z is 0x200 */
 
 typedef struct ScreenLoop {
     int kind;                       /* 0x00 SCREEN_KIND_* (2 for the select screen), copied to GameVars.screen_kind */

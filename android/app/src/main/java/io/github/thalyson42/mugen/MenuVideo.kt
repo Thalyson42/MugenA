@@ -1,5 +1,6 @@
 package io.github.thalyson42.mugen
 
+import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
 import android.media.Image
 import android.media.MediaCodec
@@ -15,7 +16,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-/** Muted MP4 previews. Only the selected clip is decoded, off the game and UI threads. */
+/** Muted MP4 and still previews. Only the selected clip is decoded, off the game and UI threads. */
 object MenuVideo {
     private const val TAG = "mugen-menu-video"
     private const val CODEC_POLL_US = 10_000L
@@ -64,13 +65,41 @@ object MenuVideo {
         if (playback != null) worker.execute {
             if (active !== playback) return@execute
             try {
-                decode(playback)
+                if (playback.file.extension == "mp4") decode(playback) else decodeStill(playback)
             } catch (e: Exception) {
                 if (active === playback) {
                     Log.w(TAG, "Falha ao abrir ou decodificar ${playback.file.name}", e)
                     failed(playback.item, playback.generation)
                 }
             }
+        }
+    }
+
+    @JvmStatic private external fun publishStill(
+        item: Int, generation: Long, width: Int, height: Int, pixels: IntArray
+    ): Boolean
+
+    private fun decodeStill(playback: Playback) {
+        val path = playback.file.absolutePath
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, options)
+        val edge = maxOf(options.outWidth, options.outHeight)
+        require(edge in 1..65536)
+        options.inJustDecodeBounds = false
+        options.inSampleSize = 1
+        while (edge > 1024 * options.inSampleSize) options.inSampleSize *= 2
+        if (active !== playback) return
+        val bitmap = requireNotNull(BitmapFactory.decodeFile(path, options))
+        try {
+            if (active !== playback) return
+            val w = bitmap.width
+            val h = bitmap.height
+            require(w in 1..1024 && h in 1..1024)
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            if (active === playback) check(publishStill(playback.item, playback.generation, w, h, pixels))
+        } finally {
+            bitmap.recycle()
         }
     }
 
