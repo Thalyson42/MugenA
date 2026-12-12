@@ -63,10 +63,28 @@
   </svg>
   <div class="assembly">
     <svg class="mirror" viewBox="0 0 1280 720" aria-hidden="true">
-      <!-- Avesso da faixa nas duas voltas, ocluído pelo corpo do espelho. -->
-      <g class="wheel" fill="#1d2b43" stroke="#101829" stroke-width="2">
-        <path d="M594 130 Q584 130 586 141 L594 154 H690 L692 130Z"/>
-        <path d="M594 700 Q584 700 586 689 L594 676 H690 L692 700Z"/>
+      <defs>
+        <linearGradient id="drum-metal" x1="0" y1="0" x2=".25" y2="1">
+          <stop stop-color="#587397"/>
+          <stop offset=".27" stop-color="#263d61"/>
+          <stop offset=".72" stop-color="#15233d"/>
+          <stop offset="1" stop-color="#395579"/>
+        </linearGradient>
+        <path id="drum-notch" d="M-6 -270 H6 L4 -245 H-4Z"/>
+      </defs>
+      <!-- O disco fica atrás do espelho e encontra a faixa na elipse interna. -->
+      <g class="wheel">
+        <g id="drum" stroke="#0b1429" stroke-width="5">
+          <circle r="285" fill="url(#drum-metal)"/>
+          <circle r="274" fill="none" stroke="#869eb6" stroke-width="3"/>
+          <g id="drum-marks" stroke="none"></g>
+          <circle r="237" fill="#0f1e37"/>
+          <circle r="228" fill="url(#drum-metal)" stroke="#d79553" stroke-width="7"/>
+          <circle r="221" fill="none" stroke="#ffdb93" stroke-width="3"/>
+          <circle r="204" fill="url(#face-dots)" color="#030c20" opacity=".46" stroke="none"/>
+          <circle r="92" fill="#14223a" stroke="#526a8d" stroke-width="6"/>
+          <circle r="68" fill="url(#drum-metal)"/>
+        </g>
       </g>
       <circle cx="640" cy="415" r="282" fill="#0e1728"/>
       <circle cx="640" cy="415" r="278" fill="#c98756"/>

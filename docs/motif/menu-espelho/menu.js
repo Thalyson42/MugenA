@@ -63,6 +63,16 @@ function band(lo, hi, inner, outer) {
     'A' + arcRadius(outer) + ' ' + radius + ' 0 0 1 ' + point(outer, hi) +
     'L' + point(inner, hi) + 'A' + arcRadius(inner) + ' ' + radius + ' 0 0 0 ' + point(inner, lo) + 'Z';
 }
+// O verso gira no mesmo eixo das opções. A projeção vem depois da rotação.
+const drum = document.querySelector("#drum");
+drum.setAttribute("transform", `translate(${poleX(innerEdge)} 415) scale(${arcRadius(innerEdge)/radius} 1)`);
+const marks = document.querySelector("#drum-marks");
+for (let i=0; i<32; i++) {
+  node(marks, "use", {
+    href: "#drum-notch", transform: `rotate(${i*360/32})`,
+    fill: i%8 === 0 ? "#ffdb93" : "#87a7c7"
+  });
+}
 const rail = document.querySelector("#rail");
 const wheelBacking = band(-90, 90, innerEdge, outerEdge);
 const castShadow = document.querySelector("#cast-shadow");
@@ -88,6 +98,7 @@ const rows = modes.map((mode, i) => {
 });
 
 function draw(wheelPosition = position) {
+  marks.setAttribute("transform", `rotate(${-wheelPosition * stepAngle})`);
   rows.forEach(({ g, bevel, face, grain, stripes, word }, i) => {
     const offset = wrap(i - wheelPosition + 5.5) - 5.5;
     const angle = offset * stepAngle;

@@ -8,7 +8,7 @@ coating.scale(2, 2);
 coating.clip(surface);
 const burst = document.querySelector('#burst');
 const lens = burst.getContext('2d');
-const magnification = 1.26;
+const magnification = 1.38;
 const paneRadius = magnification * 268;
 // Tempos em ms. O voo começa na ruptura e tem seu próprio relógio.
 const crackStart = 760;
@@ -339,12 +339,13 @@ function scatter(mesh,elapsed,texture) {
 }
 
 function approachMirror(elapsed, wheels, assembly, mesh) {
-  const turn=progress(elapsed,0,510);
-  if (turn<1) {
-    // Gira as opções pelo próprio trilho vertical sem alterar o modo escolhido.
+  const exit=progress(elapsed,145,575);
+  if (exit<1) {
+    // O giro vertical é independente do deslocamento lateral do conjunto.
+    const turn=elapsed/510;
     draw(position+5*turn+10*turn**2);
-    const lift=progress(elapsed,225,510)**2;
-    for (const wheel of wheels) wheel.style.transform='translateY('+(-655*lift)+'px)';
+    const shift=665*exit**1.55;
+    for (const wheel of wheels) wheel.style.transform='translateX('+shift+'px)';
   } else {
     for (const wheel of wheels) wheel.style.display='none';
   }
