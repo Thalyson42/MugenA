@@ -122,14 +122,15 @@ item2.layerno = 2
 
 No Linux, execute os testes de `tests/simul` com CMake e CTest. O alvo `motif_tests` lê seções em memória, executa o roteiro da seleção e verifica escolhas independentes, paleta, som, tempo, leitura do HUD, combinações de equipes e energia. A conferência visual exige o jogo e um dispositivo Android.
 
-## APK para avaliar o HUD de vidro
+## APK para avaliar o HUD de vidro v2
 
-A partir da pasta `android`, execute `./gradlew -PmugenHudTest=1 assembleDebug`. O APK em `app/build/outputs/apk/debug/MugenA-HUD-debug.apk` instala o **MugenA HUD** com o sufixo de pacote `.glasshud`. Sem essa propriedade, a compilação mantém o HUD do motivo em uso.
+Na pasta `android`, execute `./gradlew -PmugenHudTest=1 -PmugenVersionCode=2 -PmugenVersionName=0.1.0-hud2 assembleDebug`. O arquivo `app/build/outputs/apk/debug/MugenA-HUD-debug.apk` instala o **MugenA HUD** com o sufixo `.glasshud`. A compilação comum mantém o HUD do motivo em uso.
 
-A arte de teste está no APK. Selecione a pasta do jogo normalmente. Para isolar também configurações e saves, escolha uma cópia da pasta. Entre em **Team Arcade** ou **Team Versus**, selecione **Simul** e ajuste o tamanho de cada equipe com o direcional horizontal antes de confirmar. Confira também **Versus** para o 1×1.
+Copie `data/MugenA/hud-v2.def` e `data/MugenA/hud-v2.sff` para os mesmos caminhos na pasta do jogo. O APK de teste carrega os dois arquivos ao ler a definição da luta. Se um dos arquivos estiver ausente, a engine usa o HUD habitual. Esta etapa testa apenas a interface da luta e exige a versão v2 do aplicativo de teste. Para isolar configurações e saves, escolha uma cópia da pasta do jogo.
 
-- O teste substitui o desenho das barras, retratos, nomes, tempo e vitórias. As sobreposições de `[MugenA HUD]` ficam desativadas nesse desenho. O menu, a seleção, as regras e a configuração de energia continuam os da instalação escolhida.
-- A escala usa a menor proporção entre as dimensões da área de renderização e 1280×720. No 2×2, a área de vida de cada integrante mede 26 pixels nessa referência e as duas linhas começam com 101 pixels de diferença.
-- O desenho usa vida em 40 intervalos e efeito de estilhaços ao zerar. A energia acompanha o saldo do jogo, que pode ser compartilhado. Os retratos vêm dos sprites 9000,0 ou 9000,1. A fonte desta versão cobre letras de A a Z, dígitos, espaço e hífen.
+- Em **Team Arcade** ou **Team Versus**, selecione **Simul** e ajuste o tamanho de cada equipe com o direcional horizontal. Confira também **Versus** para o 1×1.
+- As posições em `hud-v2.def` usam uma área de 1280×720. O 2×2 tem duas barras de vida de 23 pixels de altura por equipe. No 3×3 e no 4×4, `spacing` define a distância horizontal entre os centros dos retratos. Os IDs são os índices de jogador da engine, com ímpares à esquerda e pares à direita.
+- A vida tem 40 intervalos e produz estilhaços ao zerar. O retrato (9000,0 ou 9000,1) e seus reflexos perdem a cor até o lutador recuperar vida. A energia acompanha o saldo individual ou compartilhado do jogo. A fonte cobre A a Z, dígitos, espaço e hífen.
+- Enquanto o HUD de teste estiver ativo, ele substitui o desenho das barras, retratos, nomes, tempo, vitórias e sobreposições de `[MugenA HUD]`. O menu e a seleção continuam os da instalação escolhida.
 
-Para regenerar a arte a partir de `docs/motif/menu-espelho/fight.html`, execute `python3 tools/glass-hud/pack.py` na raiz com Playwright para Python e Chromium instalados. O script gera `glass.sff.z`, um SFF v2 indexado comprimido com zlib e prefixado com seu tamanho original de 32 bits em little-endian. Mantenha os recortes de `export.js` alinhados às coordenadas em `src/glass_hud.c`. Não é preciso instalar Python para compilar com a arte já exportada.
+Para regenerar os dois arquivos em `data/MugenA` a partir de `docs/motif/menu-espelho/fight.html`, execute `python3 tools/glass-hud/pack.py` na raiz com Playwright para Python e Chromium instalados. O script exporta os recortes e as posições de `export.js` em SFF v2 indexado e DEF. A geração substitui ajustes manuais nesses dois arquivos. Para testar alterações na arte e nas posições, copie os dois arquivos atualizados e reinicie o jogo.

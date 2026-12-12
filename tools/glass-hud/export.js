@@ -38,22 +38,38 @@
   // Only the frame and fixed labels. The runtime supplies the dynamic text.
   const drawType=type,drawLabel=label,drawPortrait=portrait;
   type=(word,...args)=>{if(word==='TIME')drawType(word,...args);};
-  clear();clockFace();save(1,0,520,4,240,128);
+  clear();clockFace(false);save(1,0,520,4,240,128);
+  clear();clockFace(true);save(1,7,520,4,240,128);
+  for(let i=0;i<8;i++){
+    clear();drawType('P'+(i+1),24,16,17,colors[i%2],35);
+    save(2,i+1,0,0,48,32);
+  }
   type=drawType;
-  label=(f,word,...args)=>{if(word==='P1'||word==='P2'||word==='POWER')drawLabel(f,word,...args);};
+  label=(f,word,...args)=>{if((count<3&&(word==='P1'||word==='P2'))||word==='POWER')drawLabel(f,word,...args);};
   atlas=()=>{};
   portrait=(f,...args)=>drawPortrait({...f,hp:100},...args);
   const bars=health,arcHud=compactHud;
+  const layout={};
   const configs=[
-    // size, slot, face strip crop, HP crop, power crop
-    [1,0,[6,4,590,136],[127,52,447,36],[98,661,337,27]],
-    [2,0,[6,3,580,100],[98,42,467,26],[103,80,244,13]],
-    [2,1,[6,104,580,100],[98,143,428,26],[103,181,244,13]],
-    [3,0,[8,10,300,128],[19,19,110,110],[126,101,154,14]],
-    [4,0,[6,10,276,124],[17,19,106,106],[120,98,128,14]]
+    // size, slot, base frame, life, power, portrait, name, level
+    [1,0,[6,4,590,136],[127,52,447,36],[98,661,337,27],[18,16,125,116],[200,27,27,185],[66,666,44]],
+    [2,0,[6,3,580,100],[98,42,467,23],[103,80,244,13],[18,12,92,83],[155,24,21,155],[363,86,23]],
+    [2,1,[6,104,580,100],[98,143,428,23],[103,181,244,13],[18,113,92,83],[155,125,21,155],[363,187,23]]
   ];
-  for(const [j,[size,slot,box,hp,pw]] of configs.entries()){
+  for(count of [3,4]){
+    const {x,y,r,w,px,py}=compactLayout(0), half=r-17;
+    configs.push([count,0,[px-4,0,w+8,195],[x-r,y-r,2*r,2*r],[px,py,w,13],
+      [x-half,y-half,2*half,2*half],[x,174,19,w-32],[x,128,26]]);
+  }
+  for(const [j,[size,slot,box,hp,pw,face,name,level]] of configs.entries()){
     count=size;
+    const id=['Single','Simul 2.1','Simul 2.2','Simul 3','Simul 4'][j];
+    layout[id]={frame:box.slice(0,2),life:hp,power:pw,face,name,level};
+    if(size>2){
+      const x=compactLayout(0).x;
+      layout[id].player=[x,15];
+      layout[id].spacing=[compactLayout(1).x-x];
+    }
     const f={id:0,slot,hp:0,side:0,power:0,trail:0};
     const draw=()=>size>2?arcHud(f):railHud(f);
     for(let t=0;t<2;t++){
@@ -63,7 +79,7 @@
     }
     f.side=0;
     // The game draws its own portrait. Bake the film over black for additive blending.
-    const [w,h]=[[125,116],[92,83],[92,83],[76,76],[72,72]][j];
+    const [,,w,h]=face;
     clear();
     atlas=()=>{ctx.fillStyle='black';ctx.fillRect(0,0,w,h);};
     portrait(f,0,0,w,h,size>=3);
@@ -98,5 +114,5 @@
   poly([[1,1],[20,5],[8,9]],ice);save(1,4,0,0,22,31);
   clear();star(ctx,14,14,9);save(1,5,0,0,28,28);
   clear();ctx.font='bold 50px sans-serif';ctx.fillStyle='white';ctx.fillText('∞',4,47);save(1,6,0,0,60,60);
-  return sprites;
+  return {sprites,layout};
 }

@@ -5,7 +5,8 @@
 Extraia a pasta inteira e abra `fight.html` no navegador. Para usar o elenco e o cenário que você montou, toque em **Ready** ao confirmar duas equipes do mesmo tamanho na seleção.
 
 - Os botões **1×1** a **4×4** ou as teclas **1** a **4** mudam a formação. Cada uma começa com níveis de vida e de energia variados.
-- Toque no retrato para tirar 20 pontos de vida. As rachaduras aumentam até o vidro da vida se soltar em cacos no K.O. Toque novamente para restaurar a vida.
+- No 3×3 e no 4×4, cada equipe ocupa uma fileira. Acima da vida aparecem os slots ímpares à esquerda e os pares à direita. O nome fica sob a energia.
+- Toque no retrato para tirar 20 pontos de vida. As rachaduras aumentam até o vidro da vida se soltar em cacos no K.O. O retrato fica em preto e branco. Toque novamente para restaurar a vida e a cor.
 - Toque na energia para carregar meio nível. Ao atingir três níveis, mais um toque esvazia o medidor. A energia permanece intacta no K.O.
 - **Demonstração** ou **D** mostra o dano gradual e a quebra. **Reiniciar** ou **R** restaura todos os lutadores com vida cheia e energia vazia.
 - **Cenário** percorre as quatro arenas. **Pausar** ou **P** congela a animação e o cronômetro de 99 segundos. Use Esc para voltar à seleção.

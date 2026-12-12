@@ -3,9 +3,8 @@
 #include "mugen.h"
 #include "fight_extras.h"
 #include "glass_hud.h"
-#include <zlib.h>
 
-extern const unsigned char glass_sff[], glass_sff_end[];
+#define HUD_PATH "data/MugenA/hud-v2"
 static SpriteSet *art;
 static struct {
     int alive, broken;
@@ -19,41 +18,63 @@ void GlassHud_Free(void)
     memset(state, 0, sizeof(state));
 }
 
+/* Art and coordinates belong to the screenpack. Missing or incomplete
+ * installations leave the fight.def HUD active. */
+typedef struct {
+    float frame_x, frame_y, hp_x, hp_y, hp_width, hp_height;
+    float power_x, power_y, power_width, power_height;
+    float face_x, face_y, face_width, face_height;
+    float name_x, name_y, name_h, name_width, level_x, level_y, level_h;
+    float player_x, player_y, spacing;
+} Slot;
+static Slot slots[5];
+
+static int load_layout(Ini *ini)
+{
+    static const char *groups[] = {"Single","Simul 2.1","Simul 2.2","Simul 3","Simul 4"};
+    for (int i=0;i<5;i++) {
+        Slot *s=&slots[i];
+        if (Ini_SelectGroup(ini,groups[i])<0 ||
+            Ini_Scanf(ini,"frame","%f,%f",&s->frame_x,&s->frame_y)!=2 ||
+            Ini_Scanf(ini,"life","%f,%f,%f,%f",&s->hp_x,&s->hp_y,&s->hp_width,&s->hp_height)!=4 ||
+            Ini_Scanf(ini,"power","%f,%f,%f,%f",&s->power_x,&s->power_y,&s->power_width,&s->power_height)!=4 ||
+            Ini_Scanf(ini,"face","%f,%f,%f,%f",&s->face_x,&s->face_y,&s->face_width,&s->face_height)!=4 ||
+            Ini_Scanf(ini,"name","%f,%f,%f,%f",&s->name_x,&s->name_y,&s->name_h,&s->name_width)!=4 ||
+            Ini_Scanf(ini,"level","%f,%f,%f",&s->level_x,&s->level_y,&s->level_h)!=3)
+            return 0;
+        if (i>=3 && (Ini_Scanf(ini,"player","%f,%f",&s->player_x,&s->player_y)!=2 ||
+                     Ini_Scanf(ini,"spacing","%f",&s->spacing)!=1 || s->spacing<=0))
+            return 0;
+        if (s->hp_width<=0 || s->hp_height<=0 || s->power_width<=0 || s->power_height<=0 ||
+            s->face_width<=0 || s->face_height<=0 || s->name_h<=0 || s->name_width<=0 || s->level_h<=0)
+            return 0;
+    }
+    return 1;
+}
+
 void GlassHud_Load(void)
 {
     GlassHud_Free();
-    unsigned int size;
-    memcpy(&size, glass_sff, sizeof(size));
-    if (!size || size > 16 * 1024 * 1024) return;
-    void *raw = malloc(size);
-    if (!raw) return;
-    uLongf len = size;
-    size_t packed = (uintptr_t)glass_sff_end - (uintptr_t)glass_sff - sizeof(size);
-    if (uncompress(raw, &len, glass_sff + sizeof(size), packed) == Z_OK && len == size) {
-        Stream *in = Stream_OpenMemory(raw, size);
-        if (in) {
-            art = Sff_LoadStream(in);
-            Stream_Close(in);
+    Stream *file=Stream_OpenFile(HUD_PATH ".def","rt");
+    if (!file) return;
+    Ini *ini=Ini_Parse(file,INI_MODE_READ);
+    Stream_Close(file);
+    if (!ini) return;
+    int ok=load_layout(ini);
+    Ini_Free(ini);
+    if (ok) {
+        file=Stream_OpenFile(HUD_PATH ".sff","rb");
+        if (file) {
+            art=Sff_LoadStream(file);
+            Stream_Close(file);
+            if (art && (KeyedArray_Find(art->sprites,1,7)<0 ||
+                        KeyedArray_Find(art->sprites,2,8)<0))
+                GlassHud_Free();
         }
     }
-    free(raw);
-    Log_Printf("Glass HUD: %s\n", art ? "loaded" : "using normal motif");
+    Log_Printf("Glass HUD v2: %s\n",art ? "loaded" : "using normal motif");
 }
 
-/* Coordinates match the cropped layers from tools/glass-hud/export.js.
- * Insets from the outer edges are retained for non-16:9 render targets. */
-typedef struct {
-    float frame_x, frame_y, hp_x, hp_y, hp_width, power_x, power_y, power_width;
-    float face_x, face_y, face_width, face_height, name_x, name_y, name_h, level_x, level_y, level_h;
-} Slot;
-
-static const Slot slots[] = {
-    {6,4,127,52,447,98,661,337, 18,16,125,116,200,27,27,66,666,44},
-    {6,3,98,42,467,103,80,244, 18,12,92,83,155,24,21,363,86,23},
-    {6,104,98,143,428,103,181,244, 18,113,92,83,155,125,21,363,187,23},
-    {8,10,19,19,110,126,101,154, 36,36,76,76,141,80,19,114,106,26},
-    {6,10,17,19,106,120,98,128, 34,36,72,72,135,78,19,109,103,26}
-};
 typedef struct {
     float scale, x, y, dir;
 } View;
@@ -151,7 +172,7 @@ static void energy(const View *v, const Slot *s, Player *p, int side)
         }
         if (amount>=max) {
             float x=s->power_x+s->power_width-30;
-            blit(v,1,2,x-v->dir*23,s->power_y+(kind ? -6 : 0),.55f,.55f,0);
+            blit(v,1,2,x-v->dir*23,s->power_y+s->power_height*.5f-13,.55f,.55f,0);
         }
     }
     char number[16];
@@ -168,7 +189,7 @@ static void fragments(const View *v, const Slot *s, int index)
     for (int i=0; i<20; i++) {
         float u=(i+.5f)/20, a=2.33f+4.87f*u;
         float x=s->hp_x+s->hp_width*(circular ? .5f+.42f*cosf(a) : u);
-        float y=s->hp_y+(circular ? s->hp_width*(.5f+.42f*sinf(a)) : 13);
+        float y=s->hp_y+s->hp_height*(circular ? .5f+.42f*sinf(a) : .5f);
         float spread=(i*71%101-50)*t;
         float fall=(i*37%131-42)*t+186*t*t;
         float k=(1-t)*(.53f+(i%5)*.11f);
@@ -182,12 +203,10 @@ static void fighter(View v, Player *p, int index, int members, int pos)
     int side=index&1;
     int kind=members==1 ? 0 : members==2 ? 1+pos : members;
     const Slot *s=&slots[kind];
-    if (members==3) v.y+=121*pos*v.scale;
-    if (members==4) {
-        v.x+=v.dir*274*(pos%2)*v.scale;
-        v.y+=120*(pos/2)*v.scale;
-    }
+    if (members>=3) v.x+=v.dir*s->spacing*pos*v.scale;
     tile(&v,10+kind,side,s->frame_x,s->frame_y);
+    if (members>=3)
+        blit(&v,2,index+1,s->player_x-v.dir*24,s->player_y-16,1,1,0);
     int life=p->life_max>0 ? p->life : 0;
     if (life>0) {
         int step=life>=p->life_max ? 40 : 1+(int)(((long long)life*40-1)/p->life_max);
@@ -199,10 +218,19 @@ static void fighter(View v, Player *p, int index, int members, int pos)
         state[index].broken=1;
         state[index].frame=g_game->frames;
     }
+    /* Desaturate just the portrait and its reflections, even if this
+     * character shares sprite data with a living teammate. */
+    PalFx gray;
+    PalFx *saved=g_palFxCur;
+    if (life<=0) {
+        PalFx_Init(&gray,NULL);
+        gray.color=0;
+        g_palFxCur=&gray;
+    }
     portrait(&v,s,p,members>=3);
+    g_palFxCur=saved;
     if (p->data)
-        word(&v,p->data->displayname,s->name_x,s->name_y,s->name_h,
-             members>=3 ? 96 : members==2 ? 155 : 185,0,0);
+        word(&v,p->data->displayname,s->name_x,s->name_y,s->name_h,s->name_width,0,members>=3);
     if (life<=0) {
         float k=s->face_width/103;
         blit(&v,1,1,s->face_x+s->face_width*.5f-v.dir*42*k,s->face_y+s->face_height*.6f-24*k,k,k,0);
@@ -237,7 +265,8 @@ int GlassHud_Draw(int layer)
             else memset(&state[i],0,sizeof(state[i]));
         }
     }
-    tile(&clock,1,0,520,4);
+    int compact=Fight_SideSize(0)>=3 || Fight_SideSize(1)>=3;
+    tile(&clock,1,compact ? 7 : 0,520,4);
     int unit=g_game->fight.time.frames_per_count;
     if (g_game->round_time<0 || unit<=0) {
         tile(&clock,1,6,610,43);
@@ -249,7 +278,7 @@ int GlassHud_Draw(int layer)
     }
     for (int side=0;side<2;side++) {
         for (int i=0;i<2 && i<g_game->rounds_won[side];i++)
-            tile(&clock,1,3,624+(side?1:-1)*(69+24*i),86);
+            tile(&clock,1,3,624+(side?1:-1)*(compact ? 60+23*i : 69+24*i),86);
     }
     g_palRemapCur=old_map;
     g_palFxCur=old_fx;

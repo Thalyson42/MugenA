@@ -274,17 +274,18 @@ function portrait(f,x,y,w,h,round=false){
     paint(path,null,border,6);
   }
   withClip(path,()=>{
+    if(!f.hp)ctx.filter='grayscale(1)';
     atlas(f.id,x,y-(w-h)*.5,w,w);
     glassFilm(ctx,x,y,w,h);
-    if(!f.hp){ctx.fillStyle='#0a143c8a';ctx.fillRect(x,y,w,h);}
+    if(!f.hp){ctx.fillStyle='#00000050';ctx.fillRect(x,y,w,h);}
   });
   paint(path,null,round?'#d6f7ff':border,2);
-  highlight(path,x+w*.36,y+h*.01,8);
+  if(f.hp)highlight(path,x+w*.36,y+h*.01,8);
   if(!f.hp)label(f,'KO',x+w/2,y+h*.6,w*.31,gold,w*.72,-.11);
 }
 function railHud(f){
   const solo=count===1, y=solo?52:42+f.slot*101;
-  const x=solo?127:98, w=(solo?574:565-f.slot*39)-x, h=solo?36:26;
+  const x=solo?127:98, w=(solo?574:565-f.slot*39)-x, h=solo?36:23;
   const color=colors[f.side];
   // É a mesma lâmina, com um rebaixo para a energia nas duplas.
   poly([[14,y-7],[x-10,y-23],[x+w*.46,y-20],[x+w*.53,y-10],
@@ -313,14 +314,16 @@ function railHud(f){
   label(f,'P'+(f.side+1),x+(solo?42:33),y-(solo?23:16),solo?20:15,color,41,-.04);
   label(f,name,x+(solo?73:57)+nameW/2,y-(solo?25:18),solo?27:21,'silver',nameW,-.025);
 }
-// Três arcos acompanham as laterais. O quarto fecha uma segunda coluna
-// para deixar livres os rostos e a linha de ação no centro da arena.
+// Os identificadores seguem os slots da engine. Cada time parte da borda.
+function playerId(f){return 'P'+(1+f.side+2*f.slot);}
 function compactLayout(slot){
-  if(count===3)return {x:74,y:74+slot*121,r:55,w:151};
-  return {x:70+274*(slot%2),y:72+120*Math.floor(slot/2),r:53,w:127};
+  const triple=count===3;
+  const x=triple?96+185*slot:72+136*slot;
+  const w=triple?151:127;
+  return {x,y:81,r:triple?55:53,w,px:x-Math.floor(w/2),py:146};
 }
 function compactHud(f){
-  const {x,y,r,w}=compactLayout(f.slot);
+  const {x,y,r,w,px,py}=compactLayout(f.slot);
   const h=15, a=tau*.37, span=tau*.775;
   const mid=r-h*.5, len=mid*span, color=colors[f.side];
   const point=(u,v)=>{
@@ -335,10 +338,20 @@ function compactHud(f){
   }
   const path=arc(0);
   f.skin={path,len,h,point};
-  const px=x+r*.54,py=y+r*.44;
-  poly([[px-12,y+1],[px+w-10,y-2],[px+w-22,py-2],[px+w+34,py-2],
-    [px+w+17,py+21],[px+21,py+23],[px-36,py+31]],ink,ink,4);
-  poly([[px+50,py+21],[px+w+23,py+17],[px+w+18,py+23],[px+w-54,py+26]],color);
+  // A aba superior e o encaixe da energia acompanham as facetas do vidro.
+  poly([[x-50,10],[x+51,10],[x+28,26],[x+13,31],[x-26,28]],ink);
+  poly([[x-51,10],[x-26,10],[x-19,17],[x-36,17]],color);
+  poly([[x+51,10],[x+26,10],[x+19,17],[x+36,17]],color);
+  poly([[x-38,20],[x-19,20],[x-14,25],[x-26,25]],color);
+  poly([[x+38,20],[x+19,20],[x+14,25],[x+26,25]],color);
+  label(f,playerId(f),x,15,17,color,35);
+  poly([[px+5,141],[x-31,136],[x-19,113],[x+19,113],[x+31,136],
+    [px+w+3,141],[px+w-6,164],[px+w-17,187],[x,192],[px+12,187],[px-3,162]],ink);
+  poly([[px+3,162],[px+w-5,162],[px+w-15,184],[x,188],[px+14,184]],
+    gradient(0,162,0,188,'#254264','#121d3d','#0d172c'));
+  poly([[px+2,165],[px+8,165],[px+17,183],[px+11,179]],color);
+  poly([[px+w-3,165],[px+w-9,165],[px+w-18,183],[px+w-12,179]],color);
+  poly([[x-28,188],[x+29,188],[x,192]],color);
   circle(x,y,r-h+1,'#07142b',ink,8);
   paint(path,'#20152c',ink,10);
   paint(path,null,color,4.5);
@@ -357,24 +370,25 @@ function compactHud(f){
   }
   const half=r-h-2;
   portrait(f,x-half,y-half,half*2,half*2,true);
-  power(f,px+22,py+3,w,13);
-  label(f,String(Math.floor(f.power/100)),px+10,py+8,26,color);
-  const name=names[f.id], textWidth=name.length*14;
-  label(f,name,x+r+12+textWidth/2,y+6,19,'silver',textWidth,-.025);
-  label(f,'P'+(f.side+1),x-3,y+half+8,14,color,32);
-  if(f.power===300)label(f,'MAX',px+w-10,py+10,12,gold);
+  power(f,px,py,w,13);
+  label(f,String(Math.floor(f.power/100)),x,128,26,color,33);
+  label(f,names[f.id],x,174,19,'silver',w-32,-.025);
+  if(f.power===300)label(f,'MAX',px+w-28,py+6,12,gold);
 }
-function clockFace(){
+function clockFace(compact=count>2){
   ctx.save();ctx.translate(640,69);
   const warning=seconds<=10;
   for(const dir of [-1,1]){
     ctx.save();ctx.scale(dir,1);
+    ctx.save();
+    if(compact)ctx.scale(.76,1);
     poly([[16,-6],[63,-17],[116,28],[74,17],[61,33],[31,12]],ink,ink,4);
     poly([[30,11],[63,-8],[104,23],[66,10],[55,28]],gradient(40,0,90,26,'#235089','#a4ddf5','#204484'),ink,3);
     poly([[33,11],[63,-8],[90,12],[49,4]],'#d3faffad');
     poly([[70,22],[101,31],[45,37],[14,27]],ink);
+    ctx.restore();
     for(const d of [0,1]){
-      const u=69+d*24;
+      const u=compact?60+d*23:69+d*24;
       poly([[u-9,34],[u+1,24],[u+10,32],[u,43]],'#263253',ink,5);
       poly([[u-7,34],[u+1,25],[u+7,32],[u,40]],'#17213d','#89a5bf',1.7);
       poly([[u-6,33],[u+1,26],[u+6,32]],'#d8fbff57');
@@ -408,7 +422,7 @@ function renderHud(){
 }
 
 function announce(f) {
-  const info='P'+(f.side+1)+' · '+names[f.id]+' · Vida '+f.hp+'% · Energia '+f.power+'/300';
+  const info=(count>2?playerId(f):'P'+(f.side+1))+' · '+names[f.id]+' · Vida '+f.hp+'% · Energia '+f.power+'/300';
   live.textContent=info;
   f.damageButton.setAttribute('aria-label',info+(f.hp?' · Aplicar dano':' · Restaurar vida'));
   f.powerButton.setAttribute('aria-label',info+' · Alterar energia');
@@ -451,9 +465,9 @@ function bindFighter(f){
     const portraitEnd=hitArea(f,14,74+i*101,87,26,damage);
     portraitEnd.tabIndex=-1;portraitEnd.setAttribute('aria-label','Dano em '+names[f.id]);
   }else{
-    const {x,y,r,w}=compactLayout(i);
+    const {x,y,r,w,px,py}=compactLayout(i);
     f.damageButton=hitArea(f,x-r-6,y-r-5,2*r+12,2*r+10,damage);
-    f.powerButton=hitArea(f,x+r,y+12,w+13,44,charge);
+    f.powerButton=hitArea(f,px,py-5,w,32,charge);
   }
   announce(f);
 }
