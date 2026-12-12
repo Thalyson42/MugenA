@@ -63,6 +63,11 @@ object GamepadInput {
         return -1
     }
 
+    private fun isActButton(code: Int): Boolean {
+        for (i in Act.A until Act.COUNT) if (InputPrefs.padMap[i] == code) return true
+        return false
+    }
+
     /** True when the event belonged to a gamepad and was consumed (it must not reach SDL). */
     fun onKey(e: KeyEvent): Boolean {
         if (!isPadKey(e.keyCode) || !(isPad(e.source) || isPad(e.device?.sources ?: 0))) return false
@@ -70,6 +75,11 @@ object GamepadInput {
         val s = slotFor(e.deviceId)
         if (s < 0) return true
         val down = e.action == KeyEvent.ACTION_DOWN
+        // P17 (D-096): the pause button (when that button is not also one of the game's actions)
+        if (e.keyCode == InputPrefs.padPause && InputPrefs.padPause != 0 && !isActButton(e.keyCode)) {
+            if (down) PauseControl.toggle()
+            return true
+        }
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> dpad[s][Act.UP] = down
             KeyEvent.KEYCODE_DPAD_DOWN -> dpad[s][Act.DOWN] = down

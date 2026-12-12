@@ -40,6 +40,14 @@ object Native {
     @JvmStatic
     external fun setStartMode(mode: Int)
 
+    /** P17 (D-095): the engine's state for the pause menu: bit 0 a fight is running, 1 paused, 2 debug keys allowed, 3 console open. */
+    @JvmStatic
+    external fun fightFlags(): Int
+
+    /** P17 (D-095): the app's "allow debug keys" switch: the debug shortcuts work as with [Debug] AllowDebugKeys = 1. */
+    @JvmStatic
+    external fun setDebugForce(on: Boolean)
+
     /** P13b (D-072): gamepads connected now; the engine thread asks for it (Options > Input Config). */
     @JvmStatic
     fun padCount(): Int {

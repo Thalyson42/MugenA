@@ -859,3 +859,6 @@ Corrigidos: `Player_FindEnemy` (3+ candidatos), flag de helper no índice 64 (`g
 
 ### P16 — auditoria 3 (2026-12-11, branch `android/p16-simul-auditoria3`, NÃO mesclado)
 Posição de P5..P8 (padrão x explícito, direção, extras presentes) e fallback de HUD de barra/retrato/nome com ocupação e unidade do motif. D-093, D-094; `07-simul-expandido.md` §5.
+
+### P17 — botão de pausa e atalhos de debug (2026-12-12, branch `android/p17-atalhos-debug`, NÃO mesclado)
+Catálogo de 31 atalhos tirado do motor (console, `Game_DebugKeys`, `Game_ReadInput`), botões extras do tipo "Atalho de debug", botão de pausa (toque e controle) e menu de pausa sobre a superfície do SDL; chave "Permitir as teclas de debug" (`g_androidDebugForce`) e estado da luta para o app (`g_androidFightFlags`, `Native.fightFlags`). Teste de consistência com o motor no CI (`tests/android/check_debug_shortcuts.py`). D-095, D-096. Kotlin/JNI só compilam no CI; nada verificado no aparelho.

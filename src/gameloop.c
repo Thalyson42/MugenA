@@ -102,8 +102,21 @@ int Game_LoopDeinit(ScreenLoop *screen)
         Match_Unload();
     }
     g_gfxPrePresent = NULL;
+    g_androidFightFlags = 0;
     Log_Printf("Game loop deinit\n");
     return 1;
+}
+
+/*
+ * MUGEN-UNLEASHED (P17, D-095): the debug keys are on when a match is loaded with [Debug] Debug, with [Debug]
+ * AllowDebugKeys, or with the Android app's "allow debug keys" switch (g_androidDebugForce), which lets the touch /
+ * pause-menu shortcuts work without editing mugen.cfg. The original expression is `debug_player || allow_debug_keys`.
+ */
+int Game_DebugKeysAllowed(void)
+{
+    GameVars *g = g_game;
+
+    return g->debug_player != 0 || g->allow_debug_keys != 0 || g_androidDebugForce != 0;
 }
 
 /*
@@ -116,6 +129,10 @@ int Game_ReadInput(ScreenLoop *screen)
 {
     GameVars *g = g_game;
     int key = screen->key;
+
+    /* what the app's pause menu reads (Native.fightFlags): this loop runs only in a fight */
+    g_androidFightFlags = 1 | (g->defocus_paused != 0 ? 2 : 0) | (Game_DebugKeysAllowed() ? 4 : 0) |
+                          (g->console_open != 0 ? 8 : 0);
 
     if (g->console_open != 0) {
         return 1;
@@ -151,7 +168,7 @@ int Game_ReadInput(ScreenLoop *screen)
 int Game_DebugKeys(ScreenLoop *screen)
 {
     GameVars *g = g_game;
-    int keys = g->debug_player != 0 || g->allow_debug_keys != 0;
+    int keys = Game_DebugKeysAllowed();
     int key = screen->key;
 
     if (!g_keyState[SDLK_RCTRL] && !g_keyState[SDLK_LCTRL]) {
@@ -195,7 +212,7 @@ int Game_DebugKeys(ScreenLoop *screen)
     if (!g_keyState[SDLK_RCTRL] && !g_keyState[SDLK_LCTRL]) {
         return 1;
     }
-    if (key == 'd' && g->allow_debug_mode != 0) {
+    if (key == 'd' && (g->allow_debug_mode != 0 || g_androidDebugForce != 0)) {
         if (g->match_loaded != 0) {
             Player *p;
             do {

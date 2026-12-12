@@ -17,7 +17,7 @@ object InputPrefs {
     const val G_ESC = 3
 
     /** P13b (D-074): extra buttons / macros of the touch overlay. Each one presses the actions of its mask together. */
-    const val MAX_EXTRA = 6
+    const val MAX_EXTRA = 9
     const val EXTRA_ACTS = 11               // Act.UP .. Act.START can be in an extra button (Esc stays out)
     private val SHORT = arrayOf("\u2191", "\u2193", "\u2190", "\u2192", "A", "B", "C", "X", "Y", "Z", "St")
 
@@ -41,6 +41,7 @@ object InputPrefs {
     /** The text on extra button [k]. */
     fun extraText(k: Int): String {
         if (exLabel[k].isNotEmpty()) return exLabel[k]
+        if (exDbg[k] >= 0) return DebugShortcuts.byId(exDbg[k])?.short ?: "?"
         val sb = StringBuilder()
         for (a in 0 until EXTRA_ACTS) {
             if ((exMask[k] and (1 shl a)) != 0) {
@@ -56,6 +57,7 @@ object InputPrefs {
         if (extraCount >= MAX_EXTRA) return -1
         val k = extraCount++
         exMask[k] = 1 shl Act.A
+        exDbg[k] = -1
         exLabel[k] = ""
         exScale[k] = 1f
         exOffX[k] = 0f
@@ -68,14 +70,24 @@ object InputPrefs {
         if (k < 0 || k >= extraCount) return
         for (i in k until MAX_EXTRA - 1) {
             exMask[i] = exMask[i + 1]
+            exDbg[i] = exDbg[i + 1]
             exLabel[i] = exLabel[i + 1]
             exScale[i] = exScale[i + 1]
             exOffX[i] = exOffX[i + 1]
             exOffY[i] = exOffY[i + 1]
         }
+        exDbg[MAX_EXTRA - 1] = -1
         extraCount--
         save()
     }
+
+    /** P17 (D-095, D-096): the pause button, the pause menu with the debug shortcuts, the debug switch, the pad's pause button. */
+    var pauseButton = true      // the round "II" button of the touch controls (next to Esc)
+    var pauseMenu = true        // pause opens the pause menu (off: pause / unpause directly)
+    var debugForce = false      // the engine's debug keys on without editing mugen.cfg (Native.setDebugForce)
+    var padPause = KeyEvent.KEYCODE_BUTTON_THUMBR       // gamepad button of the pause (menu); 0 = none
+    /** Extra button k fires debug shortcut exDbg[k] (see [DebugShortcuts]) instead of pressing game actions; -1 = actions. */
+    val exDbg = IntArray(MAX_EXTRA) { -1 }
 
     /** Gamepad button (Android key code) for Act.A .. Act.ESC; index = Act.*, entries below Act.A are unused. */
     val padMap = IntArray(Act.COUNT)
@@ -106,9 +118,14 @@ object InputPrefs {
         val d = defaultPadMap()
         for (i in Act.A until Act.COUNT) padMap[i] = p.getInt("pad$i", d[i])
         extraCount = p.getInt("exn", 0).coerceIn(0, MAX_EXTRA)
+        pauseButton = p.getBoolean("pausebtn", true)
+        pauseMenu = p.getBoolean("pausemenu", true)
+        debugForce = p.getBoolean("dbgforce", false)
+        padPause = p.getInt("padpause", KeyEvent.KEYCODE_BUTTON_THUMBR)
         for (k in 0 until MAX_EXTRA) {
+            exDbg[k] = p.getInt("exd$k", -1).let { if (it >= 0 && DebugShortcuts.byId(it) == null) -1 else it }
             exMask[k] = p.getInt("exm$k", 1 shl Act.A) and ((1 shl EXTRA_ACTS) - 1)
-            if (exMask[k] == 0) exMask[k] = 1 shl Act.A
+            if (exMask[k] == 0 && exDbg[k] < 0) exMask[k] = 1 shl Act.A
             exLabel[k] = (p.getString("exl$k", "") ?: "").take(4)
             exScale[k] = p.getFloat("exs$k", 1f).coerceIn(0.6f, 1.6f)
             exOffX[k] = p.getFloat("exx$k", 0f).coerceIn(-1f, 1f)
@@ -123,8 +140,10 @@ object InputPrefs {
         for (g in 0 until GROUPS) e.putFloat("offx$g", offX[g]).putFloat("offy$g", offY[g])
         for (i in Act.A until Act.COUNT) e.putInt("pad$i", padMap[i])
         e.putInt("exn", extraCount)
+        e.putBoolean("pausebtn", pauseButton).putBoolean("pausemenu", pauseMenu).putBoolean("dbgforce", debugForce)
+            .putInt("padpause", padPause)
         for (k in 0 until MAX_EXTRA) {
-            e.putInt("exm$k", exMask[k]).putString("exl$k", exLabel[k]).putFloat("exs$k", exScale[k])
+            e.putInt("exd$k", exDbg[k]).putInt("exm$k", exMask[k]).putString("exl$k", exLabel[k]).putFloat("exs$k", exScale[k])
                 .putFloat("exx$k", exOffX[k]).putFloat("exy$k", exOffY[k])
         }
         e.apply()
@@ -144,6 +163,7 @@ object InputPrefs {
     }
 
     fun resetPadMap() {
+        padPause = KeyEvent.KEYCODE_BUTTON_THUMBR
         val d = defaultPadMap()
         for (i in Act.A until Act.COUNT) padMap[i] = d[i]
         save()
