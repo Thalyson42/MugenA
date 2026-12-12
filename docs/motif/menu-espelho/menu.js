@@ -8,7 +8,7 @@ const modes = [
 ];
 const svg = document.querySelector(".menu");
 const items = document.querySelector("#items");
-const glass = document.querySelector("#glass");
+const mediaWindow = document.querySelector("#glass");
 const letters = document.querySelector("#letters");
 const wrap = n => (n % modes.length + modes.length) % modes.length;
 const stepAngle = 23;
@@ -64,13 +64,13 @@ function band(lo, hi, inner, outer) {
     'L' + point(inner, hi) + 'A' + arcRadius(inner) + ' ' + radius + ' 0 0 0 ' + point(inner, lo) + 'Z';
 }
 const rail = document.querySelector("#rail");
-const backing = band(-90, 90, innerEdge, outerEdge);
+const wheelBacking = band(-90, 90, innerEdge, outerEdge);
 const castShadow = document.querySelector("#cast-shadow");
 node(castShadow, "path", {
-  d: backing, fill: "#07121f", opacity: ".56", transform: "translate(-16 9)", filter: "url(#penumbra)"
+  d: wheelBacking, fill: "#07121f", opacity: ".56", transform: "translate(-16 9)", filter: "url(#penumbra)"
 });
-node(castShadow, "path", { d: backing, fill: "#081523", opacity: ".45", transform: "translate(-5 3)" });
-node(rail, "path", { d: backing, fill: "#172338", stroke: "#101829", "stroke-width": 2 });
+node(castShadow, "path", { d: wheelBacking, fill: "#081523", opacity: ".45", transform: "translate(-5 3)" });
+node(rail, "path", { d: wheelBacking, fill: "#172338", stroke: "#101829", "stroke-width": 2 });
 
 const rows = modes.map((mode, i) => {
   const g = node(items, "g", { class: "item", role: "option", id: "mode-" + i, "aria-label": mode.name });
@@ -80,7 +80,7 @@ const rows = modes.map((mode, i) => {
   const stripes = node(g, "path", {});
   const word = makeWord(g, mode.name);
   g.addEventListener("click", () => {
-    if (performance.now() < ignoreClickUntil) return;
+    if (leaving || performance.now() < ignoreClickUntil) return;
     if (i === wrap(target)) openSelection();
     else move(wrap(i - wrap(target) + 5) - 5);
   });
@@ -120,13 +120,13 @@ function draw() {
 
 function changeMedia() {
   const media = modes[wrap(target)].media;
-  glass.replaceChildren();
+  mediaWindow.replaceChildren();
   if (!media) return;
   const el = document.createElement(media.type === "video" ? "video" : "img");
   if (media.type === "video") el.muted = el.loop = el.autoplay = el.playsInline = true;
   else el.alt = "";
   el.src = media.src;
-  glass.append(el);
+  mediaWindow.append(el);
 }
 
 function move(delta) {
@@ -147,13 +147,34 @@ function move(delta) {
 }
 
 // A prévia termina na confirmação de cenário, sem iniciar uma partida.
+let leaving = false;
 function openSelection() {
   const i = wrap(target);
-  if (i > 8) return;
+  if (leaving || i > 8) return;
   const count = [2,3,4,6].includes(i) ? 2 : 1;
-  location.href = "selecao.html?times=" + count;
+  leaving = true;
+  drag = null;
+  cancelAnimationFrame(frame);
+  position = target;
+  draw();
+  svg.blur();
+  const destination = 'selecao.html?times=' + count;
+  const ready = prepareSelection(count).then(() => true, () => false);
+  playMirrorBreak(ready, prepared => {
+    if (!prepared) return location.assign(destination);
+    mediaWindow.querySelector('video')?.pause();
+    // Nos arquivos locais o navegador pode limitar o histórico ao próprio HTML.
+    try {
+      history.pushState(null, '', destination);
+    } catch {
+      history.pushState(null, '', '#' + destination);
+    }
+    window.addEventListener('popstate', () => location.reload(), {once:true});
+    revealSelection();
+  }).catch(() => location.assign(destination));
 }
 document.addEventListener("keydown", event => {
+  if (leaving) return;
   if (event.key === "Enter" && !event.repeat) {
     event.preventDefault();
     openSelection();
@@ -166,7 +187,7 @@ document.addEventListener("keydown", event => {
 let drag = null;
 let ignoreClickUntil = 0;
 svg.addEventListener("pointerdown", event => {
-  if (event.isPrimary && event.button === 0) drag = { y: event.clientY, id: event.pointerId };
+  if (!leaving && event.isPrimary && event.button === 0) drag = { y: event.clientY, id: event.pointerId };
 });
 window.addEventListener("pointerup", event => {
   if (event.pointerId !== drag?.id) return;

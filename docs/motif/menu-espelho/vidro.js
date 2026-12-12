@@ -12,12 +12,6 @@ for (const c of [ctx, fx]) {
   c.lineJoin = 'round';
   c.imageSmoothingQuality = 'high';
 }
-function loop(points) {
-  const path = new Path2D();
-  for(const [x,y] of points) path.lineTo(x,y);
-  path.closePath();
-  return path;
-}
 function paint(path, fill, stroke, weight = 1) {
   if (fill) { ctx.fillStyle = fill; ctx.fill(path); }
   if (stroke) { ctx.lineWidth = weight; ctx.strokeStyle = stroke; ctx.stroke(path); }
@@ -48,12 +42,6 @@ function dots(path,x,y,w,h,step,col) {
     for(let row=0;row*step<h;row++) for(let colNo=0;colNo*step<w;colNo++)
       circle(x+(colNo+(row%2)*.5)*step,y+row*step,step*.24,col);
   });
-}
-function star(c,x,y,r,angle=-.22) {
-  c.save(); c.translate(x,y); c.rotate(angle);
-  c.fillStyle = '#f4ffff';
-  c.fill(loop([[-r,0],[-.13*r,-.12*r],[0,-1.45*r],[r*.11,-r*.13],[r,0],[r*.1,r*.1],[0,1.45*r],[-r*.11,r*.12]]));
-  c.restore();
 }
 // Os mesmos contornos do menu, com novos glifos, facetas e cortes de reflexo.
 const forms = {...letterShapes,
@@ -108,18 +96,7 @@ function glass(points, box, image, {color,depth=5,glint=0,grid=false}={}) {
   withClip(path,()=>{
     ctx.fillStyle='#0d263f';ctx.fillRect(x,y,w,h);
     image();
-    // Refração no bordo inferior, película azul e dois reflexos de janela.
-    paint(path,gradient(x,y,x+w*.35,y+h,'#8edcff44','#2269a006','#03183c27','#48c4fe55'));
-    const stripe = (start,width,alpha) => {
-      const l=x+w*start;
-      poly([[l,y],[l+w*width,y],[l+w*width-h*.64,y+h],[l-h*.64,y+h]],alpha);
-    };
-    stripe(.32,.19,'#ebffff30');stripe(.53,.028,'#ffffff90');
-    stripe(.59,.011,'#ffffff54');stripe(1,.08,'#b4eaff26');
-    if(!grid) {
-      poly([[x,y+h],[x+w,y+.71*h],[x+w,y+h]],'#00244e32');
-      poly([[x+w*.7,y+h],[x+w,y+.35*h],[x+w,y+h]],'#dcfcff22');
-    }
+    glassFilm(ctx,x,y,w,h,grid);
     // Biseau taillé face par face plutôt qu'un filet régulier.
     const inner=points.map(([a,b])=>[a+(x+w/2-a)*depth*2/w,b+(y+h/2-b)*depth*2/h]);
     points.forEach((p,i)=>{
@@ -148,14 +125,7 @@ function reflections(ms) {
   lastTime=ms;
   fx.clearRect(0,0,1280,720);
   if(reduce.matches) return;
-  const x=(ms%6400)*.47-200;
-  if(x<1780) {
-    const glare=fx.createLinearGradient(x,0,x+95,60);
-    for(const [at,col] of [[0,'#ffffff00'],[.6,'#c9faff23'],[.7,'#fff4'],[.72,'#ffffff00'],[.8,'#e5ffff32'],[1,'#ffffff00']])
-      glare.addColorStop(at,col);
-    fx.fillStyle=glare;
-    for(const path of panes) fx.fill(path);
-  }
+  sweep(fx,ms,panes);
   sparkles.forEach(([x,y,r],i)=>{
     const a=Math.pow(Math.max(0,Math.sin(ms*.0024+i*4.2)),10);
     if(a>.01) star(fx,x,y,r*a,ms*.0004);

@@ -3,6 +3,7 @@ const names = ['KAI','NAYA','JAGUAR','AYAME','BRONX','FREYA','REN','ATLAS',
 const arenas = ['SUNSET SHRINE','NEON CITY','LOST FALLS','SKY TEMPLE'];
 const files = ['mugena','retratos','poses','arenas'];
 const art = {};
+const selectionView = document.querySelector('#selection');
 const actions = document.querySelector('#actions');
 const statusText = document.querySelector('output');
 const params = new URLSearchParams(location.search);
@@ -252,7 +253,7 @@ function back() {
   else location.href='./index.html';
 }
 document.addEventListener('keydown',e=>{
-  if(!loaded||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(selectionView.hidden||!loaded||e.altKey||e.ctrlKey||e.metaKey)return;
   if(e.repeat&&['Enter',' '].includes(e.key))return;
   if(e.target.matches('button')&&['Enter',' '].includes(e.key)) return;
   const k=e.key;
@@ -270,15 +271,34 @@ document.addEventListener('keydown',e=>{
   e.preventDefault();
   render();
 });
-Promise.all(files.map(async name=>{
+// O menu começa a decodificar as pranchas antes da confirmação.
+const selectionImages = Promise.all(files.map(async name=>{
   const img = new Image();
   img.src = name+'.webp';
   await img.decode();
   art[name]=img;
-})).then(()=>{
-  loaded=true;render();requestAnimationFrame(reflections);
-}).catch(error=>{
-  statusText.className='';
-  statusText.textContent='Falha ao carregar a seleção.';
-  console.error(error);
-});
+})).then(()=>true,()=>false);
+
+async function prepareSelection(count) {
+  if (count) {
+    for (let t=0; t<2; t++) teams[t]=preset[t].slice(0,count);
+  }
+  if (!await selectionImages) throw new Error('Falha ao carregar a seleção.');
+  loaded=true;
+  render();
+}
+
+function revealSelection() {
+  selectionView.hidden=false;
+  document.querySelector('main').classList.add('selecting');
+  document.querySelector('main').setAttribute('aria-label','Seleção de personagens');
+  document.title='MugenA • Seleção de personagens';
+  requestAnimationFrame(reflections);
+}
+
+if (!selectionView.hidden) {
+  prepareSelection().then(revealSelection).catch(error=>{
+    statusText.className='';
+    statusText.textContent=error.message;
+  });
+}

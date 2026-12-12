@@ -2,6 +2,7 @@
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="mugena.webp">
 <title>MugenA • Menu do espelho</title>
 <style>
   * { box-sizing:border-box }
@@ -21,8 +22,15 @@
   .menu:focus { outline:none } .menu:focus-visible .item[aria-selected="true"] > path:first-child { stroke:#fff4cc; stroke-width:3 }
   .glass { position:absolute; left:29.0625%; top:20.416667%; width:41.875%; aspect-ratio:1; border-radius:50%; overflow:hidden; pointer-events:none }
   .glass > * { width:100%; height:100%; object-fit:cover }
-  .item { cursor:pointer } .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .item { cursor:pointer }
+  #film { position:absolute; left:29.0625%; top:20.416667%; width:41.875%; aspect-ratio:1; pointer-events:none }
+  #burst { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+  main.selecting .assembly, main.selecting .scene { display:none }
+  .departing .menu { pointer-events:none }
+  .departing .assembly { will-change:transform }
+  .departing .wheel { transform-origin:50% 57.638889% }
 </style>
+<link rel="stylesheet" href="selecao.css">
 <main aria-label="Prévia do menu inicial MugenA">
   <div class="quadrinhos" aria-hidden="true"><div class="pagina"></div></div>
   <svg class="scene" viewBox="0 0 1280 720" aria-hidden="true">
@@ -55,7 +63,7 @@
   <div class="assembly">
     <svg class="mirror" viewBox="0 0 1280 720" aria-hidden="true">
       <!-- Avesso da faixa nas duas voltas, ocluído pelo corpo do espelho. -->
-      <g fill="#1d2b43" stroke="#101829" stroke-width="2">
+      <g class="wheel" fill="#1d2b43" stroke="#101829" stroke-width="2">
         <path d="M594 130 Q584 130 586 141 L594 154 H690 L692 130Z"/>
         <path d="M594 700 Q584 700 586 689 L594 676 H690 L692 700Z"/>
       </g>
@@ -66,7 +74,8 @@
       <circle cx="640" cy="415" r="268" fill="url(#glass-ink)"/>
     </svg>
     <div class="glass" id="glass"></div>
-    <p class="sr" id="instructions">Use as setas para cima e para baixo, toque em uma opção ou deslize na vertical para girar.</p>
+    <canvas id="film" width="1072" height="1072" aria-hidden="true"></canvas>
+    <p class="sr" id="instructions">Use as setas para cima e para baixo ou deslize na vertical para girar. Confirme o modo em destaque com Enter ou um toque.</p>
     <svg class="menu" viewBox="0 0 1280 720" tabindex="0" role="listbox" aria-label="Modos de jogo" aria-describedby="instructions">
       <defs>
         <g id="letters"></g>
@@ -85,18 +94,32 @@
           <path d="M409 523 q2 9 10 17-3-11-10-17Z" fill="#a1c4cc" opacity=".58"/>
           <path d="m419 542 3 2 1 4-3-2Z" fill="#d0e3de" opacity=".76"/>
         </g>
-        <g id="cast-shadow"></g>
+        <g id="cast-shadow" class="wheel"></g>
       </g>
-      <g id="rail" aria-hidden="true"></g>
-      <g id="items"></g>
-      <g aria-hidden="true" pointer-events="none" transform="translate(694 415)" stroke-linejoin="round">
-        <path d="m-11-15 24 15-24 15 4-15Z" fill="#12192b" stroke="#12192b" stroke-width="5"/>
-        <path d="m-12-12 22 12-22 12 4-12Z" fill="#ffde89" stroke="#ad512b" stroke-width="1.4"/>
+      <g class="wheel">
+        <g id="rail" aria-hidden="true"></g>
+        <g id="items"></g>
+        <g aria-hidden="true" pointer-events="none" transform="translate(694 415)" stroke-linejoin="round">
+          <path d="m-11-15 24 15-24 15 4-15Z" fill="#12192b" stroke="#12192b" stroke-width="5"/>
+          <path d="m-12-12 22 12-22 12 4-12Z" fill="#ffde89" stroke="#ad512b" stroke-width="1.4"/>
+        </g>
       </g>
     </svg>
   </div>
+  <div id="selection" hidden>
+    <canvas id="screen" aria-hidden="true"></canvas>
+    <canvas id="shine" aria-hidden="true"></canvas>
+    <div id="actions" aria-describedby="help"></div>
+    <p id="help" class="sr">Use as setas para escolher, Enter para confirmar, Tab para navegar pelos controles e Esc para voltar. Use 1 e 2 para alternar equipes. Clique no número de lutadores para alterar o tamanho de cada equipe.</p>
+    <output class="sr" aria-live="polite">Carregando seleção…</output>
+  </div>
+  <canvas id="burst" hidden aria-hidden="true"></canvas>
 </main>
 <script src="quadrinhos.js?v=2"></script>
 <script src="lettering.js"></script>
+<script src="reflexos.js"></script>
+<script src="vidro.js"></script>
+<script src="selecao.js"></script>
+<script src="transicao.js"></script>
 <script src="menu.js"></script>
 </html>
