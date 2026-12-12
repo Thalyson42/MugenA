@@ -28,7 +28,8 @@
   main.selecting .assembly, main.selecting .scene { display:none }
   .departing .menu { pointer-events:none }
   .departing .assembly { will-change:transform }
-  .departing .wheel { transform-origin:50% 57.638889% }
+  .assembly.broken #film, .assembly.broken #glass, .assembly.broken #reflections { visibility:hidden }
+  .assembly.broken .mirror circle:last-child { fill:#071731 }
 </style>
 <link rel="stylesheet" href="selecao.css">
 <main aria-label="Prévia do menu inicial MugenA">

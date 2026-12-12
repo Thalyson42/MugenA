@@ -87,9 +87,9 @@ const rows = modes.map((mode, i) => {
   return { g, bevel, face, grain, stripes, word };
 });
 
-function draw() {
+function draw(wheelPosition = position) {
   rows.forEach(({ g, bevel, face, grain, stripes, word }, i) => {
-    const offset = wrap(i - position + 5.5) - 5.5;
+    const offset = wrap(i - wheelPosition + 5.5) - 5.5;
     const angle = offset * stepAngle;
     const low = Math.max(-90, angle - stepAngle / 2);
     const high = Math.min(90, angle + stepAngle / 2);
