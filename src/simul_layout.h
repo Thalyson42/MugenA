@@ -78,18 +78,22 @@ SIMUL_INLINE int Simul_NextTeammate(int index, const int *present)
 /*
  * Same as below, with the half widths (stage units, index 1..8; halfw may be NULL = ignore widths).
  *
- * P5..P8 always stand BEHIND their team (away from the centre), one gap further than the previous teammate of the
- * side (P3 -> P5 -> P7). The gap is the stage's own P3-P1 step (the default 25 scaled by stepscale = localcoord / 320;
- * or the sum of the two half widths, if larger), but
- * when the stage's bound does not leave room for it the remaining room behind P3 is shared evenly by the extras;
- * a fighter is never moved in front of a teammate (toward the enemy) to find room. If P3 is already at or past
- * the bound the extras stack on it (the pushing between teammates separates them). 1v1 / 2v2 are never touched.
+ * P5..P8 always stand BEHIND the rearmost fighter of their team, away from the enemy team (the direction comes from
+ * which side the leaders start on, NOT from the sign of P3 - P1: a stage whose p3startx is in front of p1startx would
+ * otherwise send the extras to the enemy). The gap between them is the stage's P3-P1 spacing (or the sum of the two
+ * half widths if larger). When that spacing is the ENGINE DEFAULT (25 stage units, p3startx / p4startx absent), it is
+ * scaled by stepscale = localcoord / 320 so a 640-wide stage spaces the extras like a 320-wide one; a stage that sets
+ * p3startx / p4startx itself (explicit_mask bit 0 = P3, bit 1 = P4) is never scaled, even when it picks 25. When the
+ * bound does not leave room for the gap, the room behind the team is shared by the extras actually present on the
+ * side (present[1..8] != 0; NULL = all), never moving anyone in front of a teammate. 1v1 / 2v2 are never touched.
  */
 SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4], int leftbound, int rightbound,
-                                         const double *halfw, double stepscale, double x[MUGEN_MAIN_PLAYERS + 1],
+                                         const double *halfw, double stepscale, int explicit_mask,
+                                         const int *present, double x[MUGEN_MAIN_PLAYERS + 1],
                                          double y[MUGEN_MAIN_PLAYERS + 1])
 {
-    int n;
+    int n, j;
+    double enemy_dir = startx[0] <= startx[1] ? -1.0 : 1.0;     /* the way away from the enemy for side 0 */
 
     for (n = 1; n <= 4; n++) {
         x[n] = startx[n - 1];
@@ -97,35 +101,44 @@ SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4]
     }
     for (n = 5; n <= MUGEN_MAIN_PLAYERS; n++) {
         int side = (n - 1) & 1;                         /* 0: P1 P3 P5 P7, 1: P2 P4 P6 P8 */
-        double step = (double)(startx[side + 2] - startx[side]);
-        double dir, gap, room, back;
-        int bounded = leftbound < rightbound, left;
+        double step = fabs((double)(startx[side + 2] - startx[side]));
+        double dir = side == 0 ? enemy_dir : -enemy_dir;
+        double gap, room, back, rear;
+        int bounded = leftbound < rightbound, left = 0;
 
-        if (step == 0.0) {
-            step = side == 0 ? -25.0 : 25.0;            /* the stage default: away from the centre */
+        if (!((explicit_mask >> side) & 1) || step == 0.0) {
+            /* the engine default (or an unusable explicit 0): 25 stage units, scaled with the stage's localcoord */
+            step = 25.0 * (stepscale > 0.0 ? stepscale : 1.0);
         }
-        if (fabs(step) == 25.0 && stepscale > 0.0) {
-            /* the engine's default P3 / P4 offset (25) is in stage units: scale it with the stage's localcoord so a
-             * 640-wide stage spaces the extras like a 320-wide one does (a stage that sets p3startx is respected) */
-            step *= stepscale;
-        }
-        dir = step < 0.0 ? -1.0 : 1.0;
-        gap = fabs(step);
+        gap = step;
         if (halfw != 0 && halfw[n] + halfw[n - 2] > gap) {
             gap = halfw[n] + halfw[n - 2];
         }
+        rear = x[side + 1];                             /* the fighter of this side farthest from the enemy */
+        for (j = side + 3; j < n; j += 2) {
+            if (dir * x[j] > dir * rear) {
+                rear = x[j];
+            }
+        }
         if (bounded) {
             back = dir < 0.0 ? (double)leftbound : (double)rightbound;
-            room = dir * (back - x[n - 2]);
+            room = dir * (back - rear);
             if (room < 0.0) {
                 room = 0.0;
             }
-            left = n < 7 ? 2 : 1;                       /* extras of this side still to place, this one included */
+            for (j = n; j <= MUGEN_MAIN_PLAYERS; j += 2) {
+                if (present == 0 || present[j]) {
+                    left++;
+                }
+            }
+            if (left < 1) {
+                left = 1;
+            }
             if (gap > room / left) {
                 gap = room / left;
             }
         }
-        x[n] = x[n - 2] + dir * gap;
+        x[n] = rear + dir * gap;
         y[n] = starty[side + 2];
     }
 }
@@ -133,52 +146,123 @@ SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4]
 SIMUL_INLINE void Simul_StartPositions(const int startx[4], const int starty[4], int leftbound, int rightbound,
                                         double x[MUGEN_MAIN_PLAYERS + 1], double y[MUGEN_MAIN_PLAYERS + 1])
 {
-    Simul_StartPositionsW(startx, starty, leftbound, rightbound, 0, 1.0, x, y);
+    Simul_StartPositionsW(startx, starty, leftbound, rightbound, 0, 1.0, 3, 0, x, y);
+}
+
+/* A rectangle of the HUD in screenpack (motif localcoord) units: [l, r) x [t, b). */
+typedef struct SimulBox {
+    int l, t, r, b;
+} SimulBox;
+
+/* The area of the overlap of two boxes (0 when they do not meet). */
+SIMUL_INLINE long Simul_BoxOverlap(const SimulBox *a, const SimulBox *c)
+{
+    long w = (long)(a->r < c->r ? a->r : c->r) - (long)(a->l > c->l ? a->l : c->l);
+    long h = (long)(a->b < c->b ? a->b : c->b) - (long)(a->t > c->t ? a->t : c->t);
+
+    return w > 0 && h > 0 ? w * h : 0;
+}
+
+/* The overlap of the element (anchor x, y; extent ox, oy offsets of its box from the anchor, w x h) with the
+ * occupied boxes; the penalty is large when it leaves the screen [0, sw] x [0, sh] (sw <= 0: unknown screen). */
+SIMUL_INLINE long Simul_HudCost(int x, int y, int ox, int oy, int w, int h, int sw, int sh, const SimulBox *occ,
+                                int nocc)
+{
+    SimulBox e;
+    long cost = 0;
+    int i;
+
+    e.l = x + ox;
+    e.t = y + oy;
+    e.r = e.l + w;
+    e.b = e.t + h;
+    if (sw > 0 && sh > 0 && w <= sw && h <= sh) {
+        if (e.l < 0) { cost += 1000000L + (long)(-e.l); }
+        if (e.t < 0) { cost += 1000000L + (long)(-e.t); }
+        if (e.r > sw) { cost += 1000000L + (long)(e.r - sw); }
+        if (e.b > sh) { cost += 1000000L + (long)(e.b - sh); }
+    }
+    for (i = 0; i < nocc; i++) {
+        cost += Simul_BoxOverlap(&e, &occ[i]);
+    }
+    return cost;
 }
 
 /*
- * HUD fallback for the P5..P8 elements a screenpack does not define (D-086): the position follows the previous
- * teammate's by the P3-P1 delta (dx, dy). A zero delta would stack the element exactly on its neighbour, so it is
- * stacked down by 'stack'; an element that would leave the screen [0,w] x [0,h] (its extent ext = bar width or 0,
- * anchored towards 'dir' = +1 right / -1 left) is moved back inside with the row kept apart on the other axis.
- * screen_w <= 0 means unknown: no clamp. out[0] = x, out[1] = y.
+ * HUD fallback (D-086, D-093) for a P5..P8 element (lifebar, face or name) the screenpack does not define: the place
+ * is the previous teammate's element (prev) moved by the P3 - P1 spacing (dx, dy), which keeps the screenpack's own
+ * arrangement. When that spot leaves the screen or covers an already occupied box (occ[0..nocc-1]: the elements of the
+ * same kind already placed, in the same units), the next row/column candidates are tried (same column one row down or
+ * up, spacing-step rows), and then the whole screen is searched for the free place nearest to the original one. A zero
+ * spacing stacks by 'stack'. With no free place (a screen too small for the whole HUD) the place with the least overlap
+ * that is still on screen is used. Units: the screenpack's localcoord (motif_coord), NOT the game's. sw <= 0: unknown
+ * screen, only the plain continuation (no clamping). Returns the overlap area left at out[0..1] (0: clean).
  */
-SIMUL_INLINE void Simul_HudFallbackPos(int prev_x, int prev_y, int dx, int dy, int ext, int dir, int stack,
-                                        int screen_w, int screen_h, int out[2])
+SIMUL_INLINE long Simul_HudPlace(int prev_x, int prev_y, int dx, int dy, int ox, int oy, int w, int h, int stack,
+                                 int sw, int sh, const SimulBox *occ, int nocc, int out[2])
 {
-    int x, y, lo, hi;
+    int cx[6], cy[6], i, rs;
+    long best, c;
 
     if (dx == 0 && dy == 0) {
-        dy = stack;
+        dy = stack > 0 ? stack : 1;
     }
-    x = prev_x + dx;
-    y = prev_y + dy;
-    if (screen_w > 0) {
-        lo = dir >= 0 ? 0 : ext;
-        hi = dir >= 0 ? screen_w - ext : screen_w;
-        if (x < lo || x > hi) {
-            /* does not fit sideways: same column as the previous one, one row further down (or up) */
-            x = prev_x;
-            y = prev_y + (dy != 0 ? dy : stack);
+    rs = dy != 0 ? (dy < 0 ? -dy : dy) : (stack > 0 ? stack : 1);
+    cx[0] = prev_x + dx;  cy[0] = prev_y + dy;
+    cx[1] = prev_x;       cy[1] = prev_y + rs;
+    cx[2] = prev_x;       cy[2] = prev_y - rs;
+    cx[3] = prev_x + dx;  cy[3] = prev_y + rs;
+    cx[4] = prev_x + dx;  cy[4] = prev_y - rs;
+    cx[5] = prev_x + dx;  cy[5] = prev_y + 2 * rs;
+    out[0] = cx[0];
+    out[1] = cy[0];
+    if (sw <= 0 || sh <= 0) {
+        return 0;
+    }
+    best = Simul_HudCost(cx[0], cy[0], ox, oy, w, h, sw, sh, occ, nocc);
+    if (best == 0) {
+        return 0;
+    }
+    for (i = 1; i < 6; i++) {
+        c = Simul_HudCost(cx[i], cy[i], ox, oy, w, h, sw, sh, occ, nocc);
+        if (c == 0) {
+            out[0] = cx[i];
+            out[1] = cy[i];
+            return 0;
         }
-        if (x < lo) {
-            x = lo;
-        } else if (x > hi) {
-            x = hi;
+        if (c < best) {
+            best = c;
+            out[0] = cx[i];
+            out[1] = cy[i];
         }
-        if (y > screen_h && screen_h > 0) {
-            y = prev_y - (dy != 0 ? dy : stack);
-        }
-        if (screen_h > 0) {
-            if (y < 0) {
-                y = 0;
-            } else if (y > screen_h) {
-                y = screen_h;
+    }
+    if (w <= sw && h <= sh) {
+        /* search the whole screen for the free place nearest to the plain continuation */
+        long bestd = -1;
+        int x, y, fx = out[0], fy = out[1];
+        long bestc = best;
+
+        for (y = -oy; y <= sh - h - oy; y++) {
+            for (x = -ox; x <= sw - w - ox; x++) {
+                long d;
+                c = Simul_HudCost(x, y, ox, oy, w, h, sw, sh, occ, nocc);
+                if (c > bestc) {
+                    continue;
+                }
+                d = (long)(x - cx[0]) * (x - cx[0]) + (long)(y - cy[0]) * (y - cy[0]);
+                if (c < bestc || bestd < 0 || d < bestd) {
+                    bestc = c;
+                    bestd = d;
+                    fx = x;
+                    fy = y;
+                }
             }
         }
+        out[0] = fx;
+        out[1] = fy;
+        best = bestc;
     }
-    out[0] = x;
-    out[1] = y;
+    return best;
 }
 
 /* Whether the computer character in slot k (k >= 1) of a simul team counts for the KO of its team: not when a human
