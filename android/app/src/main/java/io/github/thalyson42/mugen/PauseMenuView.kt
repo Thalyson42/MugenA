@@ -85,7 +85,7 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
             text = "Pausa"
             setTextColor(Color.WHITE)
             textSize = 20f
-            isFakeBoldText = true
+            setTypeface(null, android.graphics.Typeface.BOLD)
         }
         status = TextView(context).apply { setTextColor(0xFFB0BEC5.toInt()); textSize = 12f }
         val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -125,7 +125,7 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
                 text = DebugShortcuts.GROUPS[g]
                 setTextColor(0xFF7FB0FF.toInt())
                 textSize = 13f
-                isFakeBoldText = true
+                setTypeface(null, android.graphics.Typeface.BOLD)
                 setPadding(dp(4f), dp(8f), 0, dp(2f))
             })
             val grid = GridLayout(context).apply { columnCount = 2 }
