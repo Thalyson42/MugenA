@@ -675,7 +675,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     Font *font;
 
     memset(st, 0, sizeof(*st));
-    g_motifOptions.tab = g_motifOptions.row = g_motifOptions.side = 0;
+    g_motifOptions.tab = g_motifOptions.row = g_motifOptions.side = g_motifOptions.entered = 0;
     font = Options_GetFont();
     st->font = font;
     st->line_h = font->spacing_y + font->size_h;
@@ -731,7 +731,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->menus[OPTIONS_MENU_ABOUT] = st->main_items;     /* never listed: the About screen draws its own text */
     Options_VideoRead();
 #endif
-    screen->bg = g->option_bg;
+    screen->bg = g_motifOptions.enabled ? MotifUI_Background(g->option_bg) : g->option_bg;
     screen->scale = (float)g->motif_scale;
     screen->bgm = NULL;
     g->fade.type = FADE_PALETTE;
@@ -957,13 +957,28 @@ static int Options_RowCount(int tab)
     return n;
 }
 
+/* Return -1 when the input was handled by the category picker. Otherwise,
+ * pass the selected row and its input on to the native settings handlers. */
 static int Options_NavigateTabs(OptionsState *st, int input, int *key)
 {
     MotifOptions *ui = &g_motifOptions;
-    if (st->menu == OPTIONS_MENU_ABOUT || st->prompt) return input;
-    int prev = input & (1 << (KEY_X - 1)), next = input & (1 << (KEY_Y - 1));
-    if (*key == SDLK_ESCAPE || g_quitRequested) {
+    const OptionInfo *oi = &g_game->option_info;
+    const int confirm = 1 << (KEY_A - 1), cancel = 1 << (KEY_B - 1);
+    int back = (input & cancel) || *key == SDLK_ESCAPE;
+    *key = 0;
+
+    if (st->menu == OPTIONS_MENU_ABOUT || st->prompt) {
+        if (back) *key = SDLK_ESCAPE;
+        return back ? 0 : input & (confirm | SCREEN_IN_LEFT | SCREEN_IN_RIGHT);
+    }
+    if (back || g_quitRequested) {
         st->menu = OPTIONS_MENU_MAIN;
+        if (ui->entered && !g_quitRequested) {
+            ui->entered = 0;
+            Title_PlaySnd(oi->cancel_snd);
+            return -1;
+        }
+        *key = SDLK_ESCAPE;
         st->cursor[0] = st->cursor[1] = OPTIONS_RETURN;
         return 0;
     }
@@ -972,28 +987,34 @@ static int Options_NavigateTabs(OptionsState *st, int input, int *key)
         st->cursor[0] = st->cursor[1] = OPTIONS_DEFAULTS;
         return SCREEN_IN_START;
     }
-    if (prev || next || *key == SDLK_F1 || *key == SDLK_F2) {
-        if (*key == SDLK_F1) ui->tab = TAB_INPUT;
-        else if (*key == SDLK_F2) ui->tab = TAB_TEAM;
-        else ui->tab = (ui->tab + (prev ? TAB_COUNT - 1 : 1)) % TAB_COUNT;
-        ui->row = 0;
-        *key = 0;
-        input = 0;
-        Title_PlaySnd(g_game->option_info.move_snd);
+    if (!ui->entered) {
+        int column = ui->tab / 3, row = ui->tab % 3;
+        int before = ui->tab;
+        if (input & SCREEN_IN_UP) row = (row + 2) % 3;
+        else if (input & SCREEN_IN_DOWN) row = (row + 1) % 3;
+        if (input & SCREEN_IN_LEFT) column = 0;
+        else if (input & SCREEN_IN_RIGHT) column = 1;
+        ui->tab = column * 3 + row;
+        if (ui->tab != before) Title_PlaySnd(oi->move_snd);
+        if (input & confirm) {
+            ui->entered = 1;
+            ui->row = 0;
+            Title_PlaySnd(oi->done_snd);
+        }
+        return -1;
     }
     if (input & (SCREEN_IN_UP | SCREEN_IN_DOWN)) {
         int n = Options_RowCount(ui->tab);
         ui->row = (ui->row + ((input & SCREEN_IN_UP) ? n - 1 : 1)) % n;
-        Title_PlaySnd(g_game->option_info.move_snd);
+        Title_PlaySnd(oi->move_snd);
     }
     const OptionLink *row = &option_tabs[ui->tab][ui->row];
     st->menu = row->menu;
     st->cursor[0] = st->cursor[1] = row->item;
-    /* A confirm on a value should not invoke the native submenu exit. */
     if ((row->menu == OPTIONS_MENU_TEAM && row->item < 2) ||
         (row->menu == OPTIONS_MENU_INPUT && row->item == 1))
-        input &= ~TITLE_IN_BUTTONS;
-    return input & ~(SCREEN_IN_UP | SCREEN_IN_DOWN);
+        input &= ~confirm;
+    return input & (confirm | SCREEN_IN_LEFT | SCREEN_IN_RIGHT);
 }
 #endif
 
@@ -1032,7 +1053,12 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     if (g_motifOptions.enabled) {
         if (input) g_motifOptions.side = side;
+        if (screen->fade_out && !g_quitRequested) return 1;
         input = Options_NavigateTabs(st, input, &key);
+        if (input < 0) {
+            st->accept = 0;
+            return 1;
+        }
     }
 #endif
     switch (st->menu) {
@@ -1568,9 +1594,9 @@ static void Options_DrawTabs(OptionsState *st)
     MotifUI_Art(1, 0, 0, 0);
     for (int i = 0; i < TAB_COUNT; i++)
         MotifUI_Art(i == ui->tab ? 31 : 32, i, ui->cards[i][0], ui->cards[i][1]);
-    MotifUI_Art(30, ui->tab, 355, 0);
-    MotifUI_Art(35, 0, 0, 619);
-    int n = Options_RowCount(ui->tab);
+    MotifUI_Art(30, ui->entered ? ui->tab : TAB_COUNT, 355, 0);
+    MotifUI_Art(35, 0, 1010, 650);
+    int n = ui->entered ? Options_RowCount(ui->tab) : 0;
     float cx = ui->center_x, k = ui->width / 572.0f;
     float spacing = ui->spacing;
     if (n > 4) {
@@ -1584,7 +1610,7 @@ static void Options_DrawTabs(OptionsState *st)
         char value[64];
         int level = Options_TabValue(row, ui->side, value);
         int action = level < 0;
-        MotifUI_Row(2 * action + !focused, cx - ui->width*.5f, y - 50*k, k);
+        MotifUI_Row(2 * action + !focused, cx - 286*k, y - 50*k, k);
         MotifUI_Text(row->label, action ? cx : cx - 120*k, y - 2*k,
                      (action ? 353 : 209)*k, (focused ? 34 : 31)*k, 0);
         if (!action) {
@@ -1592,9 +1618,9 @@ static void Options_DrawTabs(OptionsState *st)
             if (focused) MotifUI_Meter(level);
         }
     }
-    if (ui->tab == TAB_VIDEO)
+    if (ui->entered && ui->tab == TAB_VIDEO)
         MotifUI_Text("Restart to apply", 640, 600, 384, 25, 0);
-    if (ui->tab == TAB_INPUT && s_android_pads == 0)
+    if (ui->entered && ui->tab == TAB_INPUT && s_android_pads == 0)
         MotifUI_Text("Connect a gamepad for joystick config", 640, 593, 465, 24, 0);
     if (st->prompt) {
         MotifUI_Art(35, 1, 300, 220);

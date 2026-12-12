@@ -26,11 +26,12 @@ function arrow(x,y,dir,col) {
   const pts=[[-10,-15],[11,0],[-10,15],[-5,0]].map(([u,v])=>[x+u*dir,y+v]);
   poly(pts,col,ink,5);poly(pts,col);
 }
-function header() {
+function header(teamControls = true) {
   poly([[433,68],[575,37],[785,38],[805,61],[655,74]],ink);
   type('PLAYER',515,49,48,gold,246,-.033);
   type('SELECT',755,43,48,'silver',246,-.033);
   star(ctx,857,18,10);
+  if (!teamControls) return;
   for (let i=0;i<2;i++) {
     const x=1101+i*113;
     const change=()=>teamSize(i);

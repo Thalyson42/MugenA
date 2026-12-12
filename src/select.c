@@ -880,7 +880,7 @@ int Charsel_Init(ScreenLoop *screen, CharselState *st)
     Charsel_ResetBoxes(&st->phase);
     PalReserve_ResetAll();
     g = g_game;
-    screen->bg = g->select_bg;
+    screen->bg = MotifUI_SelectionEnabled() ? MotifUI_Background(g->select_bg) : g->select_bg;
     screen->scale = (float)g->motif_scale;
     screen->bgm = &g->select_bgm;
     g->fade.type = 1;

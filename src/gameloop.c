@@ -15,6 +15,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "motif_ui.h"
 
 #define SCREEN_LOCK(m)      pthread_mutex_lock((pthread_mutex_t *)(m))
 #define SCREEN_UNLOCK(m)    pthread_mutex_unlock((pthread_mutex_t *)(m))
@@ -660,7 +661,7 @@ int Screen_Start(ScreenLoop *screen)
     int fps;
 
     if (screen->bg != NULL) {
-        Bg_Reset(screen->bg);
+        MotifUI_StartBackground(screen->bg);
     }
     g = g_game;
     if (g->fade.type == FADE_NONE) {

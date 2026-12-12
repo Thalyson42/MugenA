@@ -7,7 +7,9 @@
 
 void MotifUI_Load(Ini *ini);
 void MotifUI_Unload(void);
-void MotifUI_Reload(void);
+void MotifUI_Reload(Ini *ini);
+Bg *MotifUI_Background(Bg *fallback);
+void MotifUI_StartBackground(Bg *bg);
 void MotifUI_Free(void);
 void MotifUI_Preview(Ini *def, Stream *zip, const char *dir, int cell, int *pairs);
 int MotifUI_SelectionEnabled(void);
@@ -15,7 +17,7 @@ void MotifUI_Select(CharselState *state, int ticks, const int *icons);
 void MotifUI_ClearStage(void);
 
 typedef struct {
-    int enabled, tab, row, side, center_x, center_y, spacing, width;
+    int enabled, tab, row, side, entered, center_x, center_y, spacing, width;
     int cards[6][2];
 } MotifOptions;
 

@@ -632,10 +632,10 @@ void System_ReloadMotif(void)
             }
         }
         Bg3D_SetModel(NULL);                /* mugen-unleashed */
+        MotifUI_Reload(ini);
         Ini_Free(ini);
         Log_Printf("OK\n");
     }
-    MotifUI_Reload();
     g->motif_loaded = 1;
 }
 

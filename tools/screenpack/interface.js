@@ -43,19 +43,10 @@ async () => {
     }
   }
   clear();
-  ctx.drawImage(window.comicStrip,0,-540);
-  ctx.fillStyle='#102956ca';ctx.fillRect(0,0,1280,720);
-  backdrop(art.mugena);
+  backdrop(art.mugena, false);
   save(1,0);
   clear();
-  header();
-  ctx.clearRect(1010,0,270,90);
-  ends();
-  ctx.clearRect(1050,640,230,80);
-  poly([[1066,666],[1280,654],[1280,720],[1095,714]],ink);
-  poly([[1076,669],[1280,660],[1280,720],[1099,708]],'#9a4123');
-  type('CONFIRM',1160,685,21,'silver',140,-.03);
-  arrow(1247,685,1,ice);
+  header(false);
   arrow(370,612,-1,gold);arrow(910,612,1,gold);
   save(1,1);
   for(let count=1;count<=4;count++){
@@ -88,9 +79,10 @@ async () => {
     pane(36+r*8+c,pts.map(([a,b])=>[mx+(a-mx)*.90,my+(b-my)*.90]),true);
   }
   const ui=window.exportOptions;
+  clear();ui.heading(false);save(30,6,355,0,570,90);
   for(let i=0;i<6;i++){
     ui.section(i);
-    clear();ui.heading();save(30,i,355,0,570,166);
+    clear();ui.heading(true, false);save(30,i,355,0,570,166);
     const x=i<3?0:890;
     const y=65+(i%3)*179;
     clear();ui.category(i);save(31,i,x,y,390,213);
@@ -109,13 +101,8 @@ async () => {
     clear();ui.meter(n);save(34,n,445,514,390,68);
   }
   clear();
-  poly([[0,654],[214,666],[185,714],[0,720]],ink);
-  poly([[0,660],[204,669],[181,708],[0,720]],'#274065');
-  type('BACK',110,685,21);
-  arrow(29,685,-1,gold);
-  type('X - Y   CATEGORY',640,648,21,blue);
   type('START   DEFAULTS',1118,684,20,gold);
-  save(35,0,0,619,1280,101);
+  save(35,0,1010,650,270,70);
   clear();
   glass([[335,269],[894,242],[945,298],[914,449],[383,474],[323,404]],
         [322,241,626,234],()=>{},{color:gold});

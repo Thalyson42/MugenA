@@ -138,13 +138,15 @@ function reflections(ms) {
     if(a>.01) star(fx,x,y,r*a,ms*.0004);
   });
 }
-function backdrop(logo) {
+function backdrop(logo, tint = true) {
   // Aro e vidro do menu. As fraturas convergem em dois pontos de impacto.
   let seed=7329;
   const rnd=()=> (seed=seed*16807%2147483647)/2147483647;
   const cx=640,cy=345;
-  ctx.fillStyle=gradient(0,0,1280,0,'#1c0d3336','#081638bf','#101938bb','#071d4536');
-  ctx.fillRect(0,0,1280,720);
+  if (tint) {
+    ctx.fillStyle=gradient(0,0,1280,0,'#1c0d3336','#081638bf','#101938bb','#071d4536');
+    ctx.fillRect(0,0,1280,720);
+  }
   for(let side=0;side<2;side++){
     ctx.save();
     if(side){ ctx.translate(1280,720);ctx.rotate(Math.PI); }

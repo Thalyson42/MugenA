@@ -17,6 +17,7 @@ font1 = glass.def
 [MugenA Extensions]
 version = 1
 ui.sff = interface.sff
+comic.bg = 1
 ui.font = 1
 select.advanced = 1
 select.layout = panes.def
@@ -240,7 +241,7 @@ bgclearcolor = 10,20,40
 type = normal
 spriteno = 1,0
 start = -640,0
-velocity = -0.15,0.6
+velocity = -0.45,0.6
 tile = 1,1
 tilespacing = 0,4080
 
@@ -248,7 +249,7 @@ tilespacing = 0,4080
 type = normal
 spriteno = 1,1
 start = -640,1360
-velocity = -0.15,0.6
+velocity = -0.45,0.6
 tile = 1,1
 tilespacing = 0,4080
 
@@ -256,7 +257,7 @@ tilespacing = 0,4080
 type = normal
 spriteno = 1,2
 start = -640,2720
-velocity = -0.15,0.6
+velocity = -0.45,0.6
 tile = 1,1
 tilespacing = 0,4080
 
@@ -264,7 +265,7 @@ tilespacing = 0,4080
 type = normal
 spriteno = 1,3
 start = -640,4080
-velocity = -0.15,0.6
+velocity = -0.45,0.6
 tile = 1,1
 tilespacing = 0,4080
 
@@ -273,6 +274,49 @@ type = normal
 spriteno = 1,4
 start = -640,0
 mask = 1
+
+[ComicBGdef]
+bgclearcolor = 16,33,67
+
+[ComicBG 0]
+type = normal
+spriteno = 1,0
+start = -640,0
+velocity = -0.45,0.6
+tile = 1,1
+tilespacing = 0,4080
+trans = addalpha
+alpha = 90,166
+
+[ComicBG 1]
+type = normal
+spriteno = 1,1
+start = -640,1360
+velocity = -0.45,0.6
+tile = 1,1
+tilespacing = 0,4080
+trans = addalpha
+alpha = 90,166
+
+[ComicBG 2]
+type = normal
+spriteno = 1,2
+start = -640,2720
+velocity = -0.45,0.6
+tile = 1,1
+tilespacing = 0,4080
+trans = addalpha
+alpha = 90,166
+
+[ComicBG 3]
+type = normal
+spriteno = 1,3
+start = -640,4080
+velocity = -0.45,0.6
+tile = 1,1
+tilespacing = 0,4080
+trans = addalpha
+alpha = 90,166
 
 [SelectBGdef]
 bgclearcolor = 9,17,34

@@ -45,6 +45,8 @@ painéis em ordem de leitura. O painel 100 pertence ao cenário.
   defina `preview.spr = grupo,número` em `[BGdef]`. A engine usa o primeiro
   `spriteno` de uma camada BG quando essa chave está ausente.
 - `reflection.period` é a duração do reflexo em ticks. Zero desliga o movimento.
+- `comic.bg = 1` usa o fundo configurado nos grupos `[ComicBG...]`
+  nas telas avançadas e mantém a fase da rolagem ao alternar com o título.
 - `options.rows` define centro x, centro y, espaçamento e largura das linhas.
   `options.card.1` até `options.card.6` definem as posições x,y das categorias.
 

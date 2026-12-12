@@ -39,7 +39,6 @@ async () => {
   for(let i=0;i<4;i++){
     reset(1360,1360);ctx.drawImage(strip,0,-1360*i);save(1,i);
   }
-  window.comicStrip=strip;
   function base(){
     reset();ctx.drawImage(strip,0,-540);
     ctx.fillStyle='#0a1e48b0';ctx.fillRect(0,0,1280,720);

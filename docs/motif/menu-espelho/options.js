@@ -149,7 +149,7 @@ const optionsView = (() => {
     ctx.restore();
     hit(caption,x,y,320,166,()=>section(i),pts,chosen);
   }
-  function heading(){
+  function heading(showCategory = true, categoryArrows = true){
     for(const d of [-1,1]){
       ctx.save();ctx.translate(640,48);ctx.scale(d,1);
       poly([[105,-15],[248,-22],[183,5],[134,9]],ink);
@@ -159,11 +159,12 @@ const optionsView = (() => {
     }
     type('OPTIONS',640,44,58,gold,342,-.04);
     star(ctx,798,14,9);
+    if (!showCategory) return;
     const label=current();
     poly([[487,115],[777,102],[753,154],[515,150]],ink,ink,4);
     poly([[492,113],[759,105],[703,111],[516,118]],blue);
     type(label,640,130,32,'silver',226,-.025);
-    if(!panel){
+    if(categoryArrows && !panel){
       for(const d of [-1,1]){
         const x=640+151*d;
         arrow(x,131,d,gold,.91);

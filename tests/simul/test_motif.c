@@ -27,6 +27,15 @@ TitleExtras g_titleExtras;
 static int art_loads, art_missing, missing_group;
 static KeyedArray sprites;
 static SpriteSet art = {.sprites = &sprites};
+static Bg comic_bg;
+Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Anim *anim)
+{
+    CHECK(!strcmp(name, "ComicBG"));
+    CHECK(Ini_SelectGroup(ini, "ComicBGdef") >= 0);
+    return &comic_bg;
+}
+void Bg_Reset(Bg *bg) { bg->ticks = 0; }
+void Bg_Free(Bg *bg) { CHECK(!bg || bg == &comic_bg); }
 SpriteSet *Sff_Load(const char *path)
 {
     CHECK(!strcmp(path, "interface.sff"));
@@ -50,9 +59,21 @@ static void ui_extensions(void)
     g_selectRows = g_selectColumns = game.select_info.rows = game.select_info.columns = 4;
     MotifUI_Load(regular);
     CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    CHECK(MotifUI_Background(NULL) == &comic_bg);
+    Bg title_bg = {0};
+    game.title_bg = &title_bg;
+    MotifUI_StartBackground(&title_bg);
+    title_bg.ticks = 250;
+    MotifUI_StartBackground(&comic_bg);
+    CHECK(comic_bg.ticks == 250);
+    comic_bg.ticks++;
+    MotifUI_StartBackground(&title_bg);
+    CHECK(title_bg.ticks == 251);
+    game.title_bg = NULL;
     MotifUI_Unload();
+    CHECK(!MotifUI_Background(NULL));
     CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled);
-    MotifUI_Reload();
+    MotifUI_Reload(regular);
     CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
     int loads = art_loads;
     MotifUI_Load(classic);

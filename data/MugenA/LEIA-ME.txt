@@ -65,11 +65,13 @@ ou a primeira camada BG com spriteno. Se não houver imagem compatível,
 o nome continua visível. Até entrar na escolha de cenário, a janela
 mostra o primeiro cenário da lista.
 
-No Android, X e Y do jogo alternam as categorias de Options. Use cima e
-baixo para escolher a linha, esquerda e direita para alterar o valor e A
-para confirmar ações. Start abre a confirmação de restaurar os padrões.
-Esc volta ao menu e salva os ajustes. As telas de mapeamento, controles
-de toque e informações do aplicativo mantêm a interface nativa.
+No Android, use o direcional para escolher uma categoria e A para
+abri-la. Dentro da categoria, cima e baixo selecionam a opção,
+esquerda e direita alteram valores e A confirma ações. B ou Esc
+volta às categorias. Pressione B ou Esc novamente para sair de
+Options e salvar os ajustes. Start abre a confirmação de restaurar
+os padrões. As telas de mapeamento, controles de toque e informações
+do aplicativo mantêm a interface nativa.
 
 Para voltar só à seleção ou só às opções tradicionais, use
 select.advanced = 0 ou options.advanced = 0 em [MugenA Extensions]

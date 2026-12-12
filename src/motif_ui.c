@@ -21,6 +21,8 @@ typedef struct {
 
 static struct {
     SpriteSet *art, *stage;
+    Bg *comic_bg, *active_comic_bg;
+    int comic;
     char file[512];
     int selection, options, masks, actors, stages, action, font, grid, cells, shine;
     int last_stage, stage_group, stage_number;
@@ -49,6 +51,8 @@ void MotifUI_ClearStage(void)
 void MotifUI_Unload(void)
 {
     MotifUI_ClearStage();
+    Bg_Free(ui.comic_bg);
+    ui.comic_bg = ui.active_comic_bg = NULL;
     if (ui.art) SpriteSet_Free(ui.art);
     ui.art = NULL;
     g_motifOptions.enabled = 0;
@@ -110,7 +114,23 @@ static int read_layout(const char *file)
     return ok;
 }
 
-void MotifUI_Reload(void)
+Bg *MotifUI_Background(Bg *fallback)
+{
+    return ui.comic_bg ? ui.comic_bg : fallback;
+}
+
+void MotifUI_StartBackground(Bg *bg)
+{
+    int comic = ui.comic_bg && (bg == ui.comic_bg || bg == g_game->title_bg);
+    int ticks = comic && ui.active_comic_bg ? ui.active_comic_bg->ticks : 0;
+    Bg_Reset(bg);
+    if (comic) {
+        bg->ticks = ticks;
+        ui.active_comic_bg = bg;
+    }
+}
+
+void MotifUI_Reload(Ini *ini)
 {
     if (ui.art || (!ui.selection && !ui.options)) return;
     ui.art = Sff_Load(ui.file);
@@ -119,7 +139,8 @@ void MotifUI_Reload(void)
         MotifUI_Unload();
         return;
     }
-    g_motifOptions.enabled = ui.options && find(ui.art, 35, 0) >= 0 && find(ui.art, 35, 1) >= 0;
+    g_motifOptions.enabled = ui.options && find(ui.art, 30, 6) >= 0 &&
+                             find(ui.art, 35, 0) >= 0 && find(ui.art, 35, 1) >= 0;
     for (int i = 0; i <= 20; i++) {
         if (find(ui.art, 34, i) < 0) g_motifOptions.enabled = 0;
     }
@@ -134,6 +155,8 @@ void MotifUI_Reload(void)
         for (int group = 10; group <= 13; group++)
             if (find(ui.art, group, i) < 0) ui.selection = 0;
     }
+    if (ui.comic && ini && (ui.selection || g_motifOptions.enabled))
+        ui.comic_bg = Bg_Load("ComicBG", ini, g_game->motif_dir, g_game->motif_sprites, g_game->motif_anims);
 }
 
 void MotifUI_Load(Ini *ini)
@@ -151,6 +174,7 @@ void MotifUI_Load(Ini *ini)
         !Ini_GetString(ini, "ui.sff", file, sizeof(file)))
         return;
     Path_Join(file, g_game->motif_dir, ui.file);
+    Ini_GetInt(ini, "comic.bg", &ui.comic);
     Ini_GetInt(ini, "select.advanced", &ui.selection);
     Ini_GetInt(ini, "portrait.mask", &ui.masks);
     Ini_GetInt(ini, "character.preview", &ui.actors);
@@ -179,7 +203,7 @@ void MotifUI_Load(Ini *ini)
         if (Ini_Scanf(ini, key, "%i,%i", &menu->cards[i][0], &menu->cards[i][1]) != 2) ui.options = 0;
     }
 #endif
-    MotifUI_Reload();
+    MotifUI_Reload(ini);
 }
 
 /* Read only the requested AIR action, with a bounded list of SFF pairs.
@@ -394,8 +418,6 @@ static void draw_team(CharselState *state, int team, int ticks)
     }
     for (int i = 0; i < 4; i++)
         if (state->boxes[team][i].state && count < i + 1) count = i + 1;
-    char number[2] = {(char)('0' + count), 0};
-    MotifUI_Text(number, 1101 + team * 113, 42, 50, 40, team + 1);
     for (int i = 0; i < count; i++) {
         CharselBox *box = &state->boxes[team][i];
         int id = team * 10 + count * (count - 1) / 2 + i;
@@ -465,7 +487,6 @@ void MotifUI_Select(CharselState *state, int ticks, const int *icons)
     if (g_game->skip_draw) return;
     MotifUI_Art(1, 0, 0, 0);
     MotifUI_Art(1, 1, 0, 0);
-    MotifUI_Text("VS", 1158, 42, 46, 25, 0);
     for (int t = 0; t < 2; t++)
         draw_team(state, t, ticks);
     for (int i = 0; i < ui.cells; i++) {
