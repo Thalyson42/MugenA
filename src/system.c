@@ -715,19 +715,61 @@ static void Fight_NewIds(SysElem *e, int n)
     }
 }
 
+/* The screenpack's screen in its own units (fight.def draws in the motif's localcoord): 0 when unknown. */
+static void Fight_HudScreen(int *sw, int *sh, double *scale)
+{
+    *sw = (int)g_game->motif_coord[0];
+    *sh = (int)g_game->motif_coord[1];
+    if (*sw <= 0 || *sh <= 0) {
+        *sw = *sh = 0;
+        *scale = 1.0;
+    } else {
+        *scale = (double)*sw / 320.0;
+    }
+}
+
+/* The box of a lifebar: from pos along its p<n>.range.x, w wide and h high. */
+static void Fight_BarBox(const FightBar *b, int w, int h, SimulBox *out)
+{
+    int r0 = b->range[0], r1 = b->range[1];
+
+    out->l = b->pos[0] + (r0 < r1 ? r0 : r1);
+    out->r = out->l + w;
+    out->t = b->pos[1];
+    out->b = out->t + h;
+}
+
+/* The box of a face / name whose anchor is (x, y) and whose size is w x h. */
+static void Fight_PointBox(int x, int y, int w, int h, SimulBox *out)
+{
+    out->l = x;
+    out->t = y;
+    out->r = x + w;
+    out->b = y + h;
+}
+
+/* How far the bar of slot i was moved from the plain continuation: its face and name move with it (aligned). */
+static int g_simulHudShift[4][2];
+
 static void Fight_LoadSimulExt(Ini *ini, FightDef *fd, int what, char *key, char *spr_key, char *anim_key)
 {
     FightSimulExt *ex = &g_fightSimulExt;
-    int i;
+    int i, k, sw, sh;
+    double scale;
 
+    Fight_HudScreen(&sw, &sh, &scale);
+    if (what == 0) {
+        memset(g_simulHudShift, 0, sizeof g_simulHudShift);
+    }
     if (what == 1) {
         ex->face.facing[0] = ex->face.facing[2] = 1;
         ex->face.facing[1] = ex->face.facing[3] = -1;
     }
     for (i = 0; i < 4; i++) {
         int player = i + 5, side = i & 1;
-        int *px, *py, *prev_x, *prev_y, *base_x, *base_y, *lead_x, *lead_y;
         char probe[16];
+        SimulBox occ[16];
+        int nocc = 0, o[2], dx, dy, bw, bh;
 
         sprintf(probe, "p%i.pos", player);
         if (what == 0) {
@@ -740,60 +782,105 @@ static void Fight_LoadSimulExt(Ini *ini, FightDef *fd, int what, char *key, char
             Fight_NewIds(ex->lifebar[i].bg, 3);
             Fight_NewIds(&ex->lifebar[i].mid, 1);
             Fight_NewIds(&ex->lifebar[i].front, 1);
-            {
-                int o[2], ext = abs(prev->range[1] - prev->range[0]);
-                Simul_HudFallbackPos(prev->pos[0], prev->pos[1],
-                                     fd->simul_lifebar[side + 2].pos[0] - fd->simul_lifebar[side].pos[0],
-                                     fd->simul_lifebar[side + 2].pos[1] - fd->simul_lifebar[side].pos[1],
-                                     ext, side == 0 ? 1 : -1, 12, (int)g_gameCoord[0], (int)g_gameCoord[1], o);
-                ex->lifebar[i].pos[0] = o[0];
-                ex->lifebar[i].pos[1] = o[1];
+            dx = fd->simul_lifebar[side + 2].pos[0] - fd->simul_lifebar[side].pos[0];
+            dy = fd->simul_lifebar[side + 2].pos[1] - fd->simul_lifebar[side].pos[1];
+            /* the size of a bar is estimated (range.x wide, 14 high) but never more than the screenpack's own spacing
+             * between P1 and P3, so the plain continuation can not overlap itself */
+            bw = abs(prev->range[1] - prev->range[0]);
+            if (bw == 0) {
+                bw = (int)(100.0 * scale);
             }
+            bh = (int)(14.0 * scale);
+            if (dx != 0 && abs(dx) < bw) {
+                bw = abs(dx);
+            }
+            if (dy != 0 && abs(dy) < bh) {
+                bh = abs(dy);
+            }
+            for (k = 0; k < 4; k++) {
+                Fight_BarBox(&fd->simul_lifebar[k], bw, bh, &occ[nocc++]);
+            }
+            for (k = 0; k < i; k++) {
+                Fight_BarBox(&ex->lifebar[k], bw, bh, &occ[nocc++]);
+            }
+            Simul_HudPlace(prev->pos[0], prev->pos[1], dx, dy,
+                           (prev->range[0] < prev->range[1] ? prev->range[0] : prev->range[1]), 0, bw, bh,
+                           (int)(12.0 * scale), sw, sh, occ, nocc, o);
+            g_simulHudShift[i][0] = o[0] - (prev->pos[0] + dx);
+            g_simulHudShift[i][1] = o[1] - (prev->pos[1] + dy);
+            ex->lifebar[i].pos[0] = o[0];
+            ex->lifebar[i].pos[1] = o[1];
             continue;
         }
         if (what == 1) {
             FightFace *f = &fd->simul_face;
+            int px, py;
+
             if (Ini_GetValue(ini, probe) != NULL) {
                 Fight_LoadFaceN(ini, &ex->face, i, player, key, spr_key, anim_key);
                 continue;
             }
             if (i < 2) {
-                prev_x = &f->pos_x[side + 2]; prev_y = &f->pos_y[side + 2];
+                px = f->pos_x[side + 2]; py = f->pos_y[side + 2];
                 ex->face.p[i] = f->p[side + 2];
             } else {
-                prev_x = &ex->face.pos_x[i - 2]; prev_y = &ex->face.pos_y[i - 2];
+                px = ex->face.pos_x[i - 2]; py = ex->face.pos_y[i - 2];
                 ex->face.p[i] = ex->face.p[i - 2];
             }
-            base_x = &f->pos_x[side + 2]; base_y = &f->pos_y[side + 2];
-            lead_x = &f->pos_x[side]; lead_y = &f->pos_y[side];
-            px = &ex->face.pos_x[i]; py = &ex->face.pos_y[i];
+            dx = f->pos_x[side + 2] - f->pos_x[side];
+            dy = f->pos_y[side + 2] - f->pos_y[side];
+            bw = dx != 0 ? abs(dx) : (int)(25.0 * scale);
+            bh = dy != 0 ? abs(dy) : (int)(25.0 * scale);
             Fight_NewIds(ex->face.p[i].bg, 3);
             Fight_NewIds(&ex->face.p[i].face, 1);
-            *px = *prev_x + *base_x - *lead_x;
-            *py = *prev_y + *base_y - *lead_y;
+            for (k = 0; k < 4; k++) {
+                Fight_PointBox(f->pos_x[k], f->pos_y[k], bw, bh, &occ[nocc++]);
+            }
+            for (k = 0; k < i; k++) {
+                Fight_PointBox(ex->face.pos_x[k], ex->face.pos_y[k], bw, bh, &occ[nocc++]);
+            }
+            /* the face follows its lifebar: the same displacement, then the same checks */
+            Simul_HudPlace(px + g_simulHudShift[i][0], py + g_simulHudShift[i][1], dx, dy, 0, 0, bw, bh,
+                           (int)(12.0 * scale), sw, sh, occ, nocc, o);
+            ex->face.pos_x[i] = o[0];
+            ex->face.pos_y[i] = o[1];
             /* the facing of P3 / P4 */
             ex->face.facing[i] = f->facing[side + 2];
             continue;
         }
         {
             FightName *n = &fd->simul_name;
+            int px, py;
+
             if (Ini_GetValue(ini, probe) != NULL) {
                 Fight_LoadNameN(ini, &ex->name, i, player, key);
                 continue;
             }
             if (i < 2) {
-                prev_x = &n->pos_x[side + 2]; prev_y = &n->pos_y[side + 2];
+                px = n->pos_x[side + 2]; py = n->pos_y[side + 2];
                 ex->name.bg[i] = n->bg[side + 2];
                 ex->name.name[i] = n->name[side + 2];
             } else {
-                prev_x = &ex->name.pos_x[i - 2]; prev_y = &ex->name.pos_y[i - 2];
+                px = ex->name.pos_x[i - 2]; py = ex->name.pos_y[i - 2];
                 ex->name.bg[i] = ex->name.bg[i - 2];
                 ex->name.name[i] = ex->name.name[i - 2];
             }
             Fight_NewIds(&ex->name.bg[i], 1);
             Fight_NewIds(&ex->name.name[i], 1);
-            ex->name.pos_x[i] = *prev_x + n->pos_x[side + 2] - n->pos_x[side];
-            ex->name.pos_y[i] = *prev_y + n->pos_y[side + 2] - n->pos_y[side];
+            dx = n->pos_x[side + 2] - n->pos_x[side];
+            dy = n->pos_y[side + 2] - n->pos_y[side];
+            bw = dx != 0 ? abs(dx) : (int)(60.0 * scale);
+            bh = dy != 0 ? abs(dy) : (int)(12.0 * scale);
+            for (k = 0; k < 4; k++) {
+                Fight_PointBox(n->pos_x[k], n->pos_y[k], bw, bh, &occ[nocc++]);
+            }
+            for (k = 0; k < i; k++) {
+                Fight_PointBox(ex->name.pos_x[k], ex->name.pos_y[k], bw, bh, &occ[nocc++]);
+            }
+            Simul_HudPlace(px + g_simulHudShift[i][0], py + g_simulHudShift[i][1], dx, dy, 0, 0, bw, bh,
+                           (int)(12.0 * scale), sw, sh, occ, nocc, o);
+            ex->name.pos_x[i] = o[0];
+            ex->name.pos_y[i] = o[1];
         }
     }
 }

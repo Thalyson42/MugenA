@@ -109,3 +109,15 @@ Aplicabilidade dos pontos pedidos (nada foi trocado pelas soluções do Cyber; s
 | Correções gerais de expressões/State Controllers | **fora do escopo** | avaliar em separado |
 
 Testes novos: `tests/simul/test_engine.c` compila o `src/playerrel.c` real e exercita `Player_FindEnemy` (3 candidatos, 2v2, inativos), `Player_GetNearEnemy` (1..4), `Player_GetNextTeammate`/`HasSimulPartner` (todos os tamanhos 1..4, os dois lados), `Players_DeactivateExtra` e tamanhos dos arrays; `test_simul.c` ganhou larguras e fallback de HUD. Continuam só no aparelho: partida real (IA, câmera, HUD, Versus, round) — as funções grandes (`Round_PlacePlayers`, KO em `round.c`, menus de `select.c`) ainda não rodam em host (dependem de ~100 símbolos).
+
+
+## 5. Auditoria complementar 3 (2026-12-11, branch `android/p16-simul-auditoria3`, sobre a `android/main` com D-081..D-092)
+| # | Ponto | Aplica? | Resultado |
+|---|---|---|---|
+| 1 | passo 25 padrão x `p3startx` explícito | sim | `g_stageStartExplicit` (D-093) |
+| 2 | segundo parceiro à frente do líder | sim | direção "longe do inimigo", atrás do mais recuado (D-093) |
+| 3 | espaço para 2 extras em equipe de 3 | sim | divide só entre os presentes (D-093) |
+| 4 | fallback só nas lifebars; unidade | sim | barra+retrato+nome juntos, na unidade do motif (D-094) |
+| 5 | ocupação / sem espaço | sim | `Simul_HudPlace` (D-094) |
+| 6 | testes | — | `test_positions_audit3` e `test_hud_place` (1556 verificações no total) |
+Continua só no aparelho: aparência do HUD com screenpacks reais (dimensões de sprites são estimadas), 4v4 em stage com `p3startx` explícito/à frente do líder, 3v3 com limites apertados. Nenhuma alteração no renderer Vulkan.

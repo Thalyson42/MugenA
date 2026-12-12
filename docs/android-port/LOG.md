@@ -856,3 +856,6 @@ Pendente: confirmar D-001..D-006; criar branch android/main e commitar estes doc
 
 ### P16 — 2ª auditoria (2026-12-11, mesma branch, NÃO mesclado)
 Corrigidos: `Player_FindEnemy` (3+ candidatos), flag de helper no índice 64 (`g_helperCreatedFlag`), co-op com 3/4 (`Team.CoopSize`), vitória 3–4, posicionamento com largura, fallback de HUD. Testes de engine real em `tests/simul/test_engine.c`. Detalhes: D-087..D-090 e `07-simul-expandido.md` §4.
+
+### P16 — auditoria 3 (2026-12-11, branch `android/p16-simul-auditoria3`, NÃO mesclado)
+Posição de P5..P8 (padrão x explícito, direção, extras presentes) e fallback de HUD de barra/retrato/nome com ocupação e unidade do motif. D-093, D-094; `07-simul-expandido.md` §5.
