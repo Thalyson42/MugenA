@@ -16,11 +16,7 @@
   #selection:not([hidden]) + img {display:none}
   .quadrinhos { position:absolute; inset:0; container-type:size; overflow:hidden; background:#fff;
     pointer-events:none }
-  .pagina { position:absolute; left:50%; top:50%; transform:rotate(15deg) }
-  .faixa { position:absolute; width:112.5cqw; left:-56.25cqw }
-  .coluna { position:absolute; width:28.125cqw; top:-44cqw }
-  .tira { position:absolute; width:100%; display:flex; background:white; padding:.32cqw; gap:.64cqw }
-  .tira img { display:block; width:0; flex:1; height:100%; object-fit:cover; border:.31cqw solid #101010 }
+  .pagina { position:absolute; inset:0; background-repeat:repeat }
 </style>
 <link rel="stylesheet" href="selecao.css">
 <main class="selecting" aria-label="Vitória">
@@ -34,7 +30,7 @@
   </div>
   <img src="mugena.webp" alt="Carregando MugenA">
 </main>
-<script src="quadrinhos.js?v=2"></script>
+<script src="quadrinhos.js?v=3"></script>
 <script src="lettering.js"></script>
 <script src="reflexos.js"></script>
 <script src="vidro.js"></script>

@@ -1,89 +1,84 @@
-(() => {
-  // Altura da tira em unidades do desenho de 1280 × 720, seguida das artes.
-  // As duas metades de cada sequência se alternam entre a lateral e o centro.
-  const esquerda = [
-    [410, 43], [265, 16], [306, 9, 15], [270, 42], [330, 38],
-    [390, 36], [265, 7], [360, 27], [260, 11], [344, 32],
-    [345, 21], [255, 5], [357, 20], [380, 12], [298, 6, 19],
-    [200, 39], [350, 17], [310, 34], [360, 30], [345, 24]
-  ];
-  const direita = [
-    [405, 4], [270, 25], [365, 33], [295, 14, 10], [230, 8],
-    [338, 37], [350, 1], [290, 28], [327, 29], [330, 44],
-    [354, 26], [232, 3], [355, 35], [340, 23], [305, 18, 13],
-    [350, 2], [337, 22], [350, 41], [267, 31], [310, 40]
-  ];
-  const pagina = document.querySelector(".pagina");
-  const largura = 360;
-  const velocidade = 36;
-  const carrossel = document.createElement("div");
-  carrossel.className = "faixa";
-  pagina.append(carrossel);
-  const medida = unidades => (unidades / 12.8) + "cqw";
-  const focoVertical = new Map([[1, 12], [4, 12], [6, 15], [9, 15], [10, 15], [13, 15],
-    [15, 12], [17, 7], [19, 15], [21, 25], [23, 18], [24, 26], [26, 20],
-    [27, 8], [29, 20], [30, 20], [32, 15], [33, 25], [43, 30], [44, 18]]);
+// A página se repete na diagonal, sobre uma malha de 1360 × 5440.
+const comicSize = {width: 1360, height: 5440, pageWidth: 1280};
+const comicRows = [3, 3, 3, 3, 4, 4, 4, 3, 3, 4, 4, 3, 3];
 
-  function criarTira([altura, ...artes], topo) {
-    const tira = document.createElement("div");
-    tira.className = "tira";
-    tira.style.top = medida(topo);
-    tira.style.height = medida(altura);
-    for (const numero of artes) {
-      const imagem = new Image();
-      imagem.alt = "";
-      imagem.src = "quadros/" + String(numero).padStart(2, "0") + ".webp";
-      imagem.style.objectPosition = "50% " + (focoVertical.get(numero) ?? 50) + "%";
-      tira.append(imagem);
-    }
-    return tira;
-  }
-
-  function coluna(faixas, lado, inicio) {
-    const trilho = document.createElement("div");
-    trilho.className = "coluna";
-    trilho.style.left = medida(lado * largura);
-    let ciclo = 0;
-    for (const faixa of faixas) {
-      trilho.append(criarTira(faixa, ciclo));
-      ciclo += faixa[0];
-    }
-    trilho.style.height = medida(ciclo);
-
-    // Cobre as duas metades da janela inclinada, inclusive durante a volta.
-    let repetido = 0;
-    for (const faixa of faixas) {
-      if (repetido >= 1128) break;
-      trilho.append(criarTira(faixa, ciclo + repetido));
-      repetido += faixa[0];
-    }
-    carrossel.append(trilho);
-    const animacao = trilho.animate(
-      [{ transform: "translateY(-100%)" }, { transform: "translateY(0)" }],
-      { duration: ciclo * 1000 / velocidade, iterations: Infinity, delay: -(ciclo - inicio) * 1000 / velocidade }
-    );
-    animacao.pause();
-    return animacao;
-  }
-
-  // A segunda página entra pela direita enquanto a primeira sai pela esquerda.
-  // Duas voltas horizontais por volta vertical fecham o ciclo na mesma imagem.
-  const animacoes = [];
-  for (const inicio of [0, 4]) {
-    animacoes.push(
-      coluna(esquerda, inicio, 5930), coluna(direita, inicio + 1, 3030),
-      coluna(esquerda, inicio + 2, 2620), coluna(direita, inicio + 3, 6110)
-    );
-  }
-  const duracao = animacoes[0].effect.getTiming().duration;
-  const lateral = carrossel.animate(
-    [{ transform: "translateX(0)" }, { transform: "translateX(-100%)" }],
-    { duration: duracao / 2, iterations: Infinity }
-  );
-  lateral.pause();
-  animacoes.push(lateral);
-  const imagens = Array.from(pagina.querySelectorAll("img"));
-  Promise.allSettled(imagens.map(imagem => imagem.decode())).then(() => {
-    for (const animacao of animacoes) animacao.play();
+function comicFrames(photos) {
+  const {pageWidth, height} = comicSize;
+  const gutter = 12, border = 3, inset = 10;
+  let next = 0;
+  const rows = comicRows.map(count => {
+    const ratios = photos.slice(next, next + count).map(photo => photo.width / photo.height);
+    next += count;
+    const gaps = (count - 1) * gutter + 2 * border * count;
+    const naturalHeight = (pageWidth - 2 * inset - gaps) / ratios.reduce((a, b) => a + b, 0);
+    return {ratios, gaps, naturalHeight};
   });
-})();
+  if (next !== photos.length) throw new Error('Missing comic panels');
+  const totalHeight = rows.reduce((sum, row) => sum + row.naturalHeight, 0);
+  const scale = Math.min(1, (height - rows.length * (gutter + 2 * border)) / totalHeight);
+  const rowGap = (height - totalHeight * scale) / rows.length;
+  let y = rowGap / 2;
+  return rows.flatMap(({ratios, gaps, naturalHeight}, row) => {
+    const h = naturalHeight * scale;
+    const w = (pageWidth - 2 * inset - gaps) * scale + gaps;
+    const slack = (pageWidth - w) / 2;
+    let x = slack + (row % 2 ? 1 : -1) * Math.min(12, slack - 4);
+    const frames = ratios.map(ratio => {
+      const frame = {x: x + border, y, w: h * ratio, h, border};
+      x += frame.w + 2 * border + gutter;
+      return frame;
+    });
+    y += h + rowGap;
+    return frames;
+  });
+}
+
+let comicStripPromise;
+function renderComicStrip() {
+  if (comicStripPromise) return comicStripPromise;
+  comicStripPromise = (async () => {
+    const photos = await Promise.all(Array.from({length: 44}, async (_, index) => {
+      const photo = new Image();
+      photo.src = 'quadros/' + String(index + 1).padStart(2, '0') + '.webp';
+      await photo.decode();
+      return photo;
+    }));
+    const {width, height, pageWidth} = comicSize;
+    const strip = document.createElement('canvas');
+    strip.width = width;
+    strip.height = height;
+    const ctx = strip.getContext('2d', {alpha: false});
+    ctx.fillStyle = '#e9e6de';
+    ctx.fillRect(0, 0, width, height);
+    const frames = comicFrames(photos);
+
+    // Em coordenadas da página, (1280,-320) vira (1360,0), e
+    // (0,5440) vira (-1360,5440). As cópias cobrem as emendas do loop.
+    for (let col = -1; col <= 2; col++) {
+      for (let row = -1; row <= 1; row++) {
+        ctx.setTransform(1, .25, -.25, 1, (col - row) * width, row * height);
+        frames.forEach(({x, y, w, h, border}, index) => {
+          ctx.fillStyle = '#161619';
+          ctx.fillRect(x - border, y - border, w + 2 * border, h + 2 * border);
+          ctx.drawImage(photos[index], x, y, w, h);
+        });
+      }
+    }
+    return strip;
+  })();
+  return comicStripPromise;
+}
+
+const comicPage = document.querySelector('.pagina');
+if (comicPage && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  renderComicStrip().then(strip => {
+    const measure = units => (units / 12.8) + 'cqw';
+    comicPage.style.backgroundImage = 'url(' + strip.toDataURL('image/webp', .95) + ')';
+    comicPage.style.backgroundSize = measure(strip.width) + ' ' + measure(strip.height);
+    // Mesma direção e velocidade do motif, em unidades de 1280 × 720.
+    comicPage.animate([
+      {backgroundPosition: '0 0'},
+      {backgroundPosition: measure(-9 * strip.width) + ' ' + measure(3 * strip.height)}
+    ], {duration: 27200 * 1000 / 60, iterations: Infinity});
+  }).catch(error => console.error('Fundo do Espelho:', error));
+}

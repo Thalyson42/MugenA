@@ -7,35 +7,7 @@ async () => {
     panes=[]; sparkles=[];
   }
   function save(g,n=0) {output.push([g,n,ctx.canvas.toDataURL().split(',')[1]]);}
-  const photos=await Promise.all(Array.from({length:44},async (_,i)=>{
-    const img=new Image();
-    img.src='quadros/'+String(i+1).padStart(2,'0')+'.webp';
-    await img.decode(); return img;
-  }));
-  // The translation vectors (4,-1) and (4,16) in strip coordinates
-  // are exactly (1360,0) and (0,5440) on screen. Draw neighbours over
-  // each edge, then split the seamless strip below the GPU texture limit.
-  const strip=document.createElement('canvas');
-  strip.width=1360; strip.height=5440;
-  const c=strip.getContext('2d');
-  c.fillStyle='white';c.fillRect(0,0,1360,5440);
-  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
-    c.setTransform(1,.25,-.25,1,1360*a,5440*b);
-    let index=0;
-    for(let j=0;j<17;j++){
-      const widths=[0,2,5,7,10,12,15].includes(j)?[2,2]:[[1,2,1],[2,1,1],[1,1,2]][j%3];
-      let x=0;
-      for(const units of widths){
-        const img=photos[index++],y=320*j,w=units*320;
-        const scale=Math.max((w-16)/img.width,304/img.height);
-        const sw=(w-16)/scale,sh=304/scale;
-        c.fillStyle='#0a0a0a';c.fillRect(x+4,y+4,w-8,312);
-        c.drawImage(img,(img.width-sw)/2,(img.height-sh)/2,sw,sh,x+8,y+8,w-16,304);
-        x+=w;
-      }
-    }
-    if(index!==photos.length)throw Error('Missing comic panels');
-  }
+  const strip = await renderComicStrip();
   for(let i=0;i<4;i++){
     reset(1360,1360);ctx.drawImage(strip,0,-1360*i);save(1,i);
   }
