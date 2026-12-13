@@ -598,7 +598,10 @@ static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, 
     int start = dual ? DUAL_GRID + view * SELECT_DUAL_SIZE : ui.grid;
     int first = pages->slots ? pages->cursor[view] / size * size : 0;
     int active = -1;
-    if (dual) MotifUI_Art(16, view, 420, view ? 487 : 76);
+    if (dual)
+        MotifUI_Art(16, view, 420, view ? 487 : 76);
+    else if (pages->slots)
+        draw_art(16, 0, 497, 73, .65f, 256);
     for (int slot = 0; slot < size; slot++) {
         int i = first + slot;
         int id = start + slot;

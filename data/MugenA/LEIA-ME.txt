@@ -37,7 +37,8 @@ Com mais de 64 personagens carregados, as duas versões com roleta
 ativam a paginação. No individual, cada página tem 64 posições (8 × 8).
 Em Versus, Team Versus, Team Co-op e Survival Co-op, cada jogador tem
 uma grade independente de 8 colunas por 3 linhas. Os botões C e Z
-aparecem acima da grade do P1 e abaixo da grade do P2.
+aparecem acima da grade individual ou, no multiplayer, acima da grade
+do P1 e abaixo da grade do P2.
 
 Na grade, C volta uma página e Z avança. Esquerda na primeira coluna
 e direita na última posição da linha também mudam de página. A última
