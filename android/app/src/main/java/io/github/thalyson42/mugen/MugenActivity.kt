@@ -22,6 +22,7 @@ import org.libsdl.app.SDLActivity
  */
 class MugenActivity : SDLActivity() {
     private var overlay: TouchOverlay? = null
+    private var pauseMenu: PauseMenuView? = null
     private var inputManager: InputManager? = null
     private val deviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) {
@@ -87,6 +88,13 @@ class MugenActivity : SDLActivity() {
 
     /** Gamepads are translated here into keyboard keys (D-040) and never reach SDL, whose joystick path has no hot-plug. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val m = pauseMenu
+        if (m != null && m.isOpen && (event.keyCode == KeyEvent.KEYCODE_BACK || KeyEvent.isGamepadButton(event.keyCode) ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER)) {
+            return m.onPadKey(event)            // P17 (D-096): the pause menu has the pad and Back while it is open
+        }
         if (GamepadInput.onKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
@@ -118,6 +126,7 @@ class MugenActivity : SDLActivity() {
         inputManager?.unregisterInputDeviceListener(deviceListener)
         overlay?.releaseAll()
         GamepadInput.releaseAll()
+        PauseControl.menu = null
         super.onDestroy()
     }
 
@@ -131,6 +140,10 @@ class MugenActivity : SDLActivity() {
         val o = TouchOverlay(this)
         root.addView(o, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay = o
+        val pm = PauseMenuView(this)             // P17 (D-096): above the touch controls, hidden until the pause button
+        root.addView(pm, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        pauseMenu = pm
+        PauseControl.menu = pm
         o.setPadPresent(Native.padCount() > 0)      // a pad already connected when the game opens: no touch controls
     }
 
@@ -158,6 +171,7 @@ class MugenActivity : SDLActivity() {
         Log.i("mugen-life", "onResume rss=${rssMiB()}")
         Native.activity = this      // the engine's error dialog (Native.showError) has to appear over this activity
         InputPrefs.load(this)       // the controls screen may have changed them
+        try { Native.setDebugForce(InputPrefs.debugForce) } catch (t: Throwable) { Log.w("mugen-input", "setDebugForce failed: $t") }
         KeyMap.refresh(GameFolder.current(this))
         overlay?.reloadPrefs()
     }

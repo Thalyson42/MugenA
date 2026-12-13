@@ -166,6 +166,27 @@ Java_io_github_thalyson42_mugen_Native_setStartMode(JNIEnv *env, jclass cls, jin
     Mugen_SetStartMode((int)mode);
 }
 
+/* P17 (D-095): the engine's state for the pause menu: 1 fight loop running, 2 paused, 4 debug keys allowed, 8 console open. */
+extern volatile int g_androidFightFlags;
+extern volatile int g_androidDebugForce;
+
+JNIEXPORT jint JNICALL
+Java_io_github_thalyson42_mugen_Native_fightFlags(JNIEnv *env, jclass cls)
+{
+    (void)env;
+    (void)cls;
+    return (jint)g_androidFightFlags;
+}
+
+/* P17 (D-095): the app's "allow debug keys" switch (works like [Debug] AllowDebugKeys = 1 without editing mugen.cfg). */
+JNIEXPORT void JNICALL
+Java_io_github_thalyson42_mugen_Native_setDebugForce(JNIEnv *env, jclass cls, jboolean on)
+{
+    (void)env;
+    (void)cls;
+    g_androidDebugForce = on ? 1 : 0;
+}
+
 /* The JNIEnv of the calling thread (the engine thread is already attached by SDL); NULL when there is none. */
 static JNIEnv *CurrentEnv(void)
 {
