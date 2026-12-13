@@ -34,9 +34,10 @@ de 4 × 4 para 8 × 8 quando a lista ultrapassa 16 posições. Em
 system-64.def, a grade já começa em 8 × 8. O modo clássico tem 64 posições.
 
 Com mais de 64 personagens carregados, as duas versões com roleta
-ativam páginas de 24 posições. Versus e Team Versus mostram duas grades
-independentes de 4 colunas por 6 linhas. Nas seleções com um cursor
-ativo por vez, a grade central tem 6 colunas por 4 linhas.
+ativam a paginação. No individual, cada página tem 64 posições (8 × 8).
+Em Versus, Team Versus, Team Co-op e Survival Co-op, cada jogador tem
+uma grade independente de 8 colunas por 3 linhas. Os botões C e Z
+aparecem acima da grade do P1 e abaixo da grade do P2.
 
 Na grade, C volta uma página e Z avança. Esquerda na primeira coluna
 e direita na última posição da linha também mudam de página. A última

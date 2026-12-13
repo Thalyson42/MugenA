@@ -148,27 +148,35 @@ static void select_input(CharselState *st, int side, unsigned int input)
 static void selection_pages(void)
 {
     CHECK(SCREEN_IN_C == (1 << (KEY_C - 1)) && SCREEN_IN_Z == (1 << (KEY_Z - 1)));
-    SelectPages grid = {.slots = 70, .columns = SELECT_DUAL_COLUMNS};
+    SelectPages grid = {.slots = 70, .size = SELECT_DUAL_SIZE};
     CHECK(Select_PageMove(&grid, 0, SCREEN_IN_C) == 48);
-    CHECK(Select_PageMove(&grid, 0, SCREEN_IN_LEFT) == 51);
-    CHECK(Select_PageMove(&grid, 3, SCREEN_IN_RIGHT) == 24);
-    CHECK(Select_PageMove(&grid, 24, SCREEN_IN_LEFT) == 3);
-    CHECK(Select_PageMove(&grid, 69, SCREEN_IN_RIGHT) == 20);
+    CHECK(Select_PageMove(&grid, 0, SCREEN_IN_LEFT) == 55);
+    CHECK(Select_PageMove(&grid, 7, SCREEN_IN_RIGHT) == 24);
+    CHECK(Select_PageMove(&grid, 24, SCREEN_IN_LEFT) == 7);
+    CHECK(Select_PageMove(&grid, 69, SCREEN_IN_RIGHT) == 16);
     CHECK(Select_PageMove(&grid, 67, SCREEN_IN_DOWN) == 51);
     CHECK(Select_PageMove(&grid, 47, SCREEN_IN_Z) == 69);
     CHECK(Select_PageMove(&grid, 69, SCREEN_IN_Z) == 21);
 
+    grid.size = SELECT_SOLO_SIZE;
+    CHECK(Select_PageMove(&grid, 0, SCREEN_IN_Z) == 64);
+    CHECK(Select_PageMove(&grid, 56, SCREEN_IN_DOWN) == 0);
+    CHECK(Select_PageMove(&grid, 63, SCREEN_IN_RIGHT) == 64);
+    CHECK(Select_PageMove(&grid, 64, SCREEN_IN_LEFT) == 7);
+    CHECK(Select_PageMove(&grid, 0, SCREEN_IN_LEFT) == 69);
+    CHECK(Select_PageMove(&grid, 69, SCREEN_IN_RIGHT) == 0);
+
     /* Every possible last-page length, including a single fighter. */
     unsigned int keys[] = {SCREEN_IN_C, SCREEN_IN_Z, SCREEN_IN_LEFT, SCREEN_IN_RIGHT, SCREEN_IN_UP, SCREEN_IN_DOWN};
     for (int mode = 0; mode < 2; mode++) {
-        grid.columns = mode ? SELECT_SOLO_COLUMNS : SELECT_DUAL_COLUMNS;
-        for (grid.slots = 73; grid.slots <= 96; grid.slots++) {
+        grid.size = mode ? SELECT_SOLO_SIZE : SELECT_DUAL_SIZE;
+        for (grid.slots = 3 * grid.size + 1; grid.slots <= 4 * grid.size; grid.slots++) {
             for (int i = 0; i < grid.slots; i++) {
                 for (int k = 0; k < 6; k++) {
                     int next = Select_PageMove(&grid, i, keys[k]);
                     CHECK(next >= 0 && next < grid.slots);
                     if (keys[k] == SCREEN_IN_UP || keys[k] == SCREEN_IN_DOWN)
-                        CHECK(next / SELECT_PAGE_SIZE == i / SELECT_PAGE_SIZE);
+                        CHECK(next / grid.size == i / grid.size);
                 }
             }
         }

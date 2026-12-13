@@ -35,9 +35,10 @@ de cada lado. A grade inicia em `grid.start` (20 ou 36) e ocupa até 64
 painéis em ordem de leitura. O painel 100 pertence ao cenário.
 
 Com `select.pages = 1`, a grade de 16 posições pode crescer para 64.
-Acima de 64 personagens, a engine usa os painéis 101–124 e 125–148
-para os dois cursores independentes ou 149–172 para um cursor.
-Os sprites 15,0 e 15,1 em `interface.sff` emolduram os contadores.
+Acima de 64 personagens, cada página individual usa os painéis 36–99
+(8 × 8). No multiplayer, o P1 usa os painéis 101–124 e o P2 usa 125–148
+em duas grades independentes de 8 × 3. Os sprites 16,0 e 16,1 de
+`interface.sff` indicam C e Z acima do P1 e abaixo do P2, respectivamente.
 C e Z mudam de página, assim como o direcional nas bordas horizontais.
 
 - `box` define x, y, largura e altura nas coordenadas do motif. `mask`

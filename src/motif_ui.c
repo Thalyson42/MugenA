@@ -7,8 +7,7 @@
 
 enum {
     MAX_POINTS = 16, LARGE_GRID = 36, STAGE_PANE = 100,
-    DUAL_GRID = 101, SOLO_GRID = DUAL_GRID + 2 * SELECT_PAGE_SIZE,
-    PANE_COUNT = SOLO_GRID + SELECT_PAGE_SIZE
+    DUAL_GRID = 101, PANE_COUNT = DUAL_GRID + 2 * SELECT_DUAL_SIZE
 };
 typedef struct {
     int x, y, w, h, vertices;
@@ -167,7 +166,7 @@ void MotifUI_Reload(Ini *ini)
         for (int group = 10; group <= 13; group++)
             if (find(ui.art, group, i) < 0) ui.selection = 0;
     }
-    if (ui.paging && (find(ui.art, 15, 0) < 0 || find(ui.art, 15, 1) < 0)) ui.paging = 0;
+    if (ui.paging && (find(ui.art, 16, 0) < 0 || find(ui.art, 16, 1) < 0)) ui.paging = 0;
     for (int i = DUAL_GRID; ui.paging && i < PANE_COUNT; i++)
         for (int group = 10; group <= 13; group++)
             if (find(ui.art, group, i) < 0) ui.paging = 0;
@@ -200,9 +199,9 @@ void MotifUI_Load(Ini *ini)
     Ini_GetInt(ini, "stage.preview", &ui.stages);
     Ini_GetIntDef(ini, "reflection.period", &ui.shine, 180);
     int rows = g_game->select_info.rows, cols = g_game->select_info.columns;
-    if (rows > 0 && cols > 0 && rows <= UI_FIXED_CELLS / cols) ui.cells = rows * cols;
+    if (rows > 0 && cols > 0 && rows <= SELECT_SOLO_SIZE / cols) ui.cells = rows * cols;
     Ini_GetIntDef(ini, "grid.start", &ui.grid, 20);
-    if (ui.selection && ui.cells > 0 && ui.cells <= UI_FIXED_CELLS && ui.grid >= 20 &&
+    if (ui.selection && ui.cells > 0 && ui.cells <= SELECT_SOLO_SIZE && ui.grid >= 20 &&
         ui.grid <= STAGE_PANE - ui.cells && Ini_GetString(ini, "select.layout", file, sizeof(file))) {
         Path_Join(file, g_game->motif_dir, path);
         ui.selection = read_layout(path);
@@ -238,9 +237,10 @@ int MotifUI_ResizeRoster(Ini *select)
     while (Ini_NextLine(select)) entries++;
     Ini_Rewind(select);
     if (entries <= ui.cells) return 1;
-    if (entries > INT_MAX - 7) return 0;
-    int rows = entries <= UI_FIXED_CELLS ? 8 : (entries + 7) / 8;
-    int capacity = rows * 8;
+    if (entries > INT_MAX - (SELECT_PAGE_COLUMNS - 1)) return 0;
+    int capacity = entries < SELECT_SOLO_SIZE ? SELECT_SOLO_SIZE : entries;
+    int rows = (capacity + SELECT_PAGE_COLUMNS - 1) / SELECT_PAGE_COLUMNS;
+    capacity = rows * SELECT_PAGE_COLUMNS;
     SelectCell *cells = calloc(capacity, sizeof(*cells));
     Motion *motion = calloc(capacity, sizeof(*motion));
     if (!cells || !motion) {
@@ -251,7 +251,7 @@ int MotifUI_ResizeRoster(Ini *select)
     free(g_selectCells);
     free(ui.motion);
     g_selectInfo->cells = g_selectCells = cells;
-    g_selectInfo->columns = g_selectColumns = 8;
+    g_selectInfo->columns = g_selectColumns = SELECT_PAGE_COLUMNS;
     g_selectInfo->rows = g_selectRows = rows;
     ui.motion = motion;
     ui.cells = capacity;
@@ -263,9 +263,9 @@ int MotifUI_ResizeRoster(Ini *select)
  * original order, giving real fighters priority in a full fixed grid. */
 int MotifUI_FinishRoster(void)
 {
-    if (!ui.paging || ui.cells <= UI_FIXED_CELLS) return 0;
-    int paged = g_game->char_count > UI_FIXED_CELLS;
-    int random_slots = UI_FIXED_CELLS - g_game->char_count;
+    if (!ui.paging || ui.cells <= SELECT_SOLO_SIZE) return 0;
+    int paged = g_game->char_count > SELECT_SOLO_SIZE;
+    int random_slots = SELECT_SOLO_SIZE - g_game->char_count;
     int count = 0;
     for (int i = 0; i < ui.cells; i++) {
         SelectCell *cell = &g_selectCells[i];
@@ -286,8 +286,8 @@ int MotifUI_FinishRoster(void)
         count++;
     }
     if (paged) return count;
-    g_selectInfo->rows = g_selectRows = 8;
-    ui.cells = UI_FIXED_CELLS;
+    g_selectInfo->rows = g_selectRows = SELECT_SOLO_SIZE / SELECT_PAGE_COLUMNS;
+    ui.cells = SELECT_SOLO_SIZE;
     return 0;
 }
 
@@ -593,20 +593,12 @@ int MotifUI_PaletteEnabled(void)
 
 static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, int view)
 {
-    int dual = pages->slots && pages->columns == SELECT_DUAL_COLUMNS;
-    int columns = pages->slots ? pages->columns : g_selectColumns;
-    int size = pages->slots ? SELECT_PAGE_SIZE : ui.cells;
-    int start = ui.grid;
-    if (pages->slots) {
-        start = dual ? DUAL_GRID + view * SELECT_PAGE_SIZE : SOLO_GRID;
-        char label[32];
-        sprintf(label, "%d/%d", pages->current[view] + 1, Select_PageCount(pages));
-        int center = dual ? (view ? 754 : 526) : 640;
-        MotifUI_Art(15, view, center - 100, 479);
-        MotifUI_Text(label, center, 507, 110, 30, view + 1);
-    }
+    int dual = pages->size == SELECT_DUAL_SIZE;
+    int size = pages->slots ? pages->size : ui.cells;
+    int start = dual ? DUAL_GRID + view * SELECT_DUAL_SIZE : ui.grid;
+    int first = pages->slots ? pages->cursor[view] / size * size : 0;
     int active = -1;
-    int first = pages->current[view] * SELECT_PAGE_SIZE;
+    if (dual) MotifUI_Art(16, view, 420, view ? 487 : 76);
     for (int slot = 0; slot < size; slot++) {
         int i = first + slot;
         int id = start + slot;
@@ -618,12 +610,13 @@ static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, 
         int cell = Select_IconForCell(i, ticks), focus = -1;
         int marked[2] = {0};
         for (int t = 0; t < 2; t++) {
-            if (dual && t != view) continue;
             for (int n = 0; n < 4; n++) {
                 CharselBox *box = &state->boxes[t][n];
                 if (box->state == CHARSEL_BOX_NONE || box->cell != i) continue;
-                marked[t] = box->state;
-                if (box->state == CHARSEL_BOX_ACTIVE || focus < 0) focus = t;
+                int player = dual ? box->side : t;
+                if (dual && player != view) continue;
+                marked[player] = box->state;
+                if (box->state == CHARSEL_BOX_ACTIVE || focus < 0) focus = player;
                 if (g_selectCells[i].char_index >= 0 && box->sel_cell >= 0 && box->sel_cell < ui.cells)
                     cell = box->sel_cell;
             }
@@ -634,7 +627,7 @@ static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, 
         SpriteSet *set = item->sprites;
         int icon = find(set, 9000, 0);
         if (icon < 0) icon = find(set, 9000, 1);
-        int flip = dual ? view : slot % columns >= columns / 2;
+        int flip = dual ? view : slot % g_selectColumns >= g_selectColumns / 2;
         if (dual && marked[view] == CHARSEL_BOX_ACTIVE) focus = -1;
         draw_pane(id, set, icon, flip, focus, ticks);
         if (item->char_index == SELECT_CELL_RANDOM)
@@ -650,7 +643,7 @@ static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, 
                          t + 1);
         }
     }
-    /* Keep the active rim above the neighboring shards in the narrow grids. */
+    /* Keep the active rim above the neighboring shards in the player grids. */
     if (active >= 0) {
         Pane *p = &ui.panes[active];
         MotifUI_Art(12 + view, active, p->x - 14, p->y - 14);
@@ -666,7 +659,7 @@ void MotifUI_Select(CharselState *state, int ticks, const SelectPages *pages)
     for (int t = 0; t < 2; t++)
         draw_team(state, t, ticks);
     draw_grid(state, ticks, pages, 0);
-    if (pages->slots && pages->columns == SELECT_DUAL_COLUMNS) draw_grid(state, ticks, pages, 1);
+    if (pages->size == SELECT_DUAL_SIZE) draw_grid(state, ticks, pages, 1);
     int stage = state->stage_select_shown ? state->stage : 0;
     if (stage < 0 || stage >= g_game->stage_count) stage = -1;
     if (ui.stages && stage >= 0 && stage != ui.last_stage) load_stage(stage);

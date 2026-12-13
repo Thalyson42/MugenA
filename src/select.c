@@ -936,9 +936,13 @@ int Charsel_Init(ScreenLoop *screen, CharselState *st)
     }
     st->stage = -1;
     Charsel_SetupMode(st, g->game_mode, g->game_mode_side);
-    int dual = g->game_mode == GAME_MODE_VERSUS || g->game_mode == GAME_MODE_TEAM_VERSUS;
-    extras.pages.columns = dual ? SELECT_DUAL_COLUMNS : SELECT_SOLO_COLUMNS;
-    extras.pages.current[0] = extras.pages.current[1] = 0;
+    if (Select_HasPages()) {
+        int dual = g->game_mode == GAME_MODE_VERSUS || g->game_mode == GAME_MODE_TEAM_VERSUS ||
+                   g->game_mode == GAME_MODE_TEAM_COOP || g->game_mode == GAME_MODE_SURVIVAL_COOP;
+        extras.pages.size = dual ? SELECT_DUAL_SIZE : SELECT_SOLO_SIZE;
+        extras.pages.cursor[0] = 0;
+        extras.pages.cursor[1] = SELECT_PAGE_COLUMNS - 1;
+    }
     Charsel_ResetBoxes(&st->phase);
     PalReserve_ResetAll();
     g = g_game;
@@ -1298,8 +1302,8 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                 box->state = CHARSEL_BOX_ACTIVE;
                 box->side = swap ? 1 - side : side;
                 if (Select_HasPages()) {
-                    int view = extras.pages.columns == SELECT_DUAL_COLUMNS ? team : 0;
-                    extras.pages.current[view] = (cur->row * g_selectColumns + cur->col) / SELECT_PAGE_SIZE;
+                    int view = extras.pages.size == SELECT_DUAL_SIZE ? box->side : 0;
+                    extras.pages.cursor[view] = cur->row * g_selectColumns + cur->col;
                 }
                 if (sel == -1 || cell == NULL || cell->char_index < 0) {
                     goto stay;
@@ -1364,6 +1368,13 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     cur->slot++;
                     /* the original reads past the 4 members here when the last slot was chosen (never reached with 2) */
                     cm = &cur->members[cur->slot < MUGEN_TEAM_MAX_SLOTS ? cur->slot : MUGEN_TEAM_MAX_SLOTS - 1];
+                    /* A co-op handoff switches controllers within a single team. */
+                    if (extras.pages.size == SELECT_DUAL_SIZE && cur->slot < cur->count &&
+                        cm->side != box->side && cm->start_col == -1) {
+                        int position = extras.pages.cursor[cm->side];
+                        cur->col = cur->sel_col = position % g_selectColumns;
+                        cur->row = cur->sel_row = position / g_selectColumns;
+                    }
                     if (cur->slot < MUGEN_TEAM_MAX_SLOTS && cm->start_col != -1) {
                         cur->col = cm->start_col;
                         cur->sel_col = cm->start_col;
@@ -2183,13 +2194,13 @@ void Charsel_FlashCell(int *phase, int col, int row)
  * Translate to the visible grid only while navigating. */
 int Select_PageMove(const SelectPages *pages, int index, unsigned int input)
 {
-    int columns = pages->columns;
-    int page = index / SELECT_PAGE_SIZE;
-    int local = index % SELECT_PAGE_SIZE;
+    int columns = SELECT_PAGE_COLUMNS;
+    int page = index / pages->size;
+    int local = index % pages->size;
     int row = local / columns;
     int col = local % columns;
-    int last = pages->slots - 1 - page * SELECT_PAGE_SIZE;
-    if (last >= SELECT_PAGE_SIZE) last = SELECT_PAGE_SIZE - 1;
+    int last = pages->slots - 1 - page * pages->size;
+    if (last >= pages->size) last = pages->size - 1;
 
     int direction = 0;
     if (input & SCREEN_IN_C) {
@@ -2210,13 +2221,13 @@ int Select_PageMove(const SelectPages *pages, int index, unsigned int input)
         row = (row + height + dy) % height;
     }
     if (direction) {
-        int count = Select_PageCount(pages);
+        int count = (pages->slots - 1) / pages->size + 1;
         page = (page + count + direction) % count;
-        last = pages->slots - 1 - page * SELECT_PAGE_SIZE;
+        last = pages->slots - 1 - page * pages->size;
         if (row > last / columns) row = last / columns;
         if (row * columns + col > last) col = last % columns;
     }
-    return page * SELECT_PAGE_SIZE + row * columns + col;
+    return page * pages->size + row * columns + col;
 }
 
 /*
@@ -2964,7 +2975,7 @@ void Charsel_StartChars(int side, CharselState *st, const CharselStep *step)
         cur->row = g_selectInfo->start_row[step->team];
     }
     if (Select_HasPages() && cur->members[0].start_col == -1) {
-        cur->col = step->team ? extras.pages.columns - 1 : 0;
+        cur->col = step->team ? SELECT_PAGE_COLUMNS - 1 : 0;
         cur->row = 0;
     }
     cur->sel_row = cur->row;

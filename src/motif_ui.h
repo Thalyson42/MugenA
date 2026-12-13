@@ -3,7 +3,6 @@
 
 /* Extra pairs reserved in the selection loader for a short AIR preview. */
 #define UI_PREVIEW_FRAMES 16
-#define UI_FIXED_CELLS 64
 
 void MotifUI_Load(Ini *ini);
 void MotifUI_Unload(void);
