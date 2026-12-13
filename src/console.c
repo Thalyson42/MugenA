@@ -574,7 +574,8 @@ static int Con_DebugAllowed(void)
 {
     GameVars *g = g_game;
 
-    return g->debug_player != 0 || g->allow_debug_keys != 0;
+    (void)g;
+    return Game_DebugKeysAllowed();
 }
 
 /* ------------------------------------------------------------------ the console */
@@ -1443,7 +1444,7 @@ int Con_CmdForceStand(CmdTable *ctx, char *name, char *args)
     GameVars *g = g_game;
     int i;
 
-    if (g->debug_player != 0 || g->allow_debug_keys != 0) {
+    if (Game_DebugKeysAllowed()) {
         char *tok = strtok(args, " \r\n");
         if (tok != NULL) {
             Console_Printf("Too many arguments: %s\n", tok);

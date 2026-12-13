@@ -688,13 +688,14 @@ static void Gles_Swap(void)
  */
 static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
 {
+    SpriteSet *target = g_renderTarget;
+    int target_sprite = g_renderTargetSprite;
+
     Mugen_WatchdogBeat();
     Mugen_PerfFrame();
     Mugen_PerfEnter(MUGEN_PERF_UPDATE);
     if (set != NULL) {
         Sprite *spr = Gles_SpriteAt(set, sprite);
-        SpriteSet *target;
-        int target_sprite;
 
         if (spr == NULL || spr->format != SPRITE_FORMAT_TEXTURE) {
             Mugen_PerfLeave();
@@ -704,19 +705,17 @@ static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float 
             w = (float)spr->w;
             h = (float)spr->h;
         }
-        target = g_renderTarget;
-        target_sprite = g_renderTargetSprite;
         Gfx_SetRenderTarget(NULL, 0);
         s_gpu->SetTarget(0, g_videoWidth, g_videoHeight);
         s_gpu->ClearWindow();
         s_gpu->Blit(((GlTex *)spr->pixels)->id, x, y, w, h);
-        Gfx_SetRenderTarget(target, target_sprite);
     }
+    /* Keep the window pass open across the blit and the overlay. Rebinding
+     * the texture between them makes Vulkan start a new, cleared window pass. */
     if (g_gfxPrePresent != NULL) {
-        SpriteSet *target = g_renderTarget;
-        int target_sprite = g_renderTargetSprite;
-
         g_gfxPrePresent(NULL, 0);
+    }
+    if (set != NULL || g_gfxPrePresent != NULL) {
         Gfx_SetRenderTarget(target, target_sprite);
     }
     Mugen_PerfLeave();

@@ -242,6 +242,9 @@ extern struct lua_State * g_luaState; /* 0x005040fc */
 extern int g_playerCacheSerial; /* 0x00504100 */
 extern int g_outOfMemory; /* 0x0050410c */
 extern int g_teamCoopSize;     /* MUGEN-UNLEASHED (P16): [Options] Team.CoopSize */
+extern volatile int g_androidDebugForce;  /* MUGEN-UNLEASHED (P17) */
+extern volatile int g_androidFightFlags;  /* MUGEN-UNLEASHED (P17) */
+extern int Game_DebugKeysAllowed(void);    /* MUGEN-UNLEASHED (P17): debug player, [Debug] AllowDebugKeys or the app's switch */
 extern int g_stageStartExplicit; /* MUGEN-UNLEASHED (P16): bit 0 p3startx, bit 1 p4startx explicit in the stage */
 extern int g_helperCreatedFlag; /* MUGEN-UNLEASHED (P16): was GameVars.player_tick[64] */
 extern int g_libraryError; /* 0x00504110 */

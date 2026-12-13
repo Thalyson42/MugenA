@@ -43,6 +43,7 @@ class TouchOverlay(context: Context) : View(context) {
         const val OWN_TOGGLE = 4
         const val OWN_PLAYER = 5
         const val OWN_DRAG = 6        // edit mode: dragging layout group dragGroup[id]
+        const val OWN_PAUSE = 7       // P17 (D-096): the pause button
         const val EXTRA_BASE = 100    // hitButton / hitGroup result for extra button k: EXTRA_BASE + k (P13b, D-074)
         const val MAX_POINTERS = 32
         const val LONG_PRESS_MS = 650L
@@ -79,6 +80,9 @@ class TouchOverlay(context: Context) : View(context) {
     private var toggleY = 0f
     private var toggleR = 0f
     private var playerX = 0f
+    private var pauseX = 0f           // P17 (D-096): the pause button sits right of Esc and follows it
+    private var pauseY = 0f
+    private var pauseR = 0f
     private var unit = 0f
     private val arrows = Array(4) { Path() }
 
@@ -191,6 +195,9 @@ class TouchOverlay(context: Context) : View(context) {
         sl = sl.coerceIn(0f, max(0f, w - pw))
         st = st.coerceIn(0f, max(0f, h - ph))
         startRect.set(sl, st, sl + pw, st + ph)
+        pauseR = toggleR * 1.15f
+        pauseX = clampX(escRect.right + 0.03f * u + pauseR, pauseR)
+        pauseY = clampY(escRect.centerY(), pauseR)
 
         ringPaint.strokeWidth = max(1f, 0.008f * u)
         textPaint.textSize = 0.07f * u * s
@@ -272,6 +279,17 @@ class TouchOverlay(context: Context) : View(context) {
             canvas.drawText(t, exCx[k], exCy[k] - (fmx.ascent + fmx.descent) / 2f, textPaint)
         }
 
+        // pause button (two bars)
+        if (InputPrefs.pauseButton) {
+            ringPaint.alpha = a(90)
+            canvas.drawCircle(pauseX, pauseY, pauseR, ringPaint)
+            fillPaint.alpha = a(175)
+            val bw = pauseR * 0.22f
+            val bh = pauseR * 0.8f
+            canvas.drawRect(pauseX - bw * 1.7f, pauseY - bh / 2f, pauseX - bw * 0.5f, pauseY + bh / 2f, fillPaint)
+            canvas.drawRect(pauseX + bw * 0.5f, pauseY - bh / 2f, pauseX + bw * 1.7f, pauseY + bh / 2f, fillPaint)
+        }
+
         // Start, Esc
         val rad = escRect.height() / 2f
         textPaint.textSize = 0.045f * unit * InputPrefs.scale
@@ -325,6 +343,7 @@ class TouchOverlay(context: Context) : View(context) {
 
     private fun hitToggle(x: Float, y: Float): Boolean = hypot(x - toggleX, y - toggleY) <= toggleR * 1.8f
     private fun hitPlayer(x: Float, y: Float): Boolean = hypot(x - playerX, y - toggleY) <= toggleR * 1.8f
+    private fun hitPause(x: Float, y: Float): Boolean = InputPrefs.pauseButton && hypot(x - pauseX, y - pauseY) <= pauseR * 1.5f
 
     /** Which input (Act.A..Act.Z, Act.START, Act.ESC) is under the point, or -1. */
     private fun hitButton(x: Float, y: Float): Int {
@@ -390,6 +409,10 @@ class TouchOverlay(context: Context) : View(context) {
             owner[id] = OWN_PLAYER
             return
         }
+        if (hitPause(x, y)) {
+            owner[id] = OWN_PAUSE
+            return
+        }
         val inDpadZone = hypot(x - homeDpadX, y - homeDpadY) <= dpadR * 1.45f
         owner[id] = when {
             !heldDpad() && inDpadZone -> OWN_DPAD
@@ -407,6 +430,10 @@ class TouchOverlay(context: Context) : View(context) {
                 if (!toggleLong) {
                     if (editing) setEditing(false) else setShown(!shown)
                 }
+            }
+            OWN_PAUSE -> {
+                releaseAll()
+                PauseControl.toggle()
             }
             OWN_PLAYER -> {
                 releaseAll()
@@ -565,6 +592,10 @@ class TouchOverlay(context: Context) : View(context) {
         var changed = false
         for (k in 0 until InputPrefs.MAX_EXTRA) {
             if (exDown[k] != exWant[k]) {
+                // P17 (D-095): an extra button of a debug shortcut fires once when it goes down
+                if (exWant[k] && k < InputPrefs.extraCount && InputPrefs.exDbg[k] >= 0) {
+                    DebugShortcuts.byId(InputPrefs.exDbg[k])?.let { DebugShortcuts.fire(it) }
+                }
                 exDown[k] = exWant[k]
                 changed = true
             }

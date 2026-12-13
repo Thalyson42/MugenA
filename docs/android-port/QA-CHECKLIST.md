@@ -29,3 +29,14 @@ Repita 1 a 7 para cada renderizador em **Vídeo**: Software (System), GLES, Vulk
    (gera `mugen-report.txt`; mande esse arquivo junto com o `mugen.log` da mesma pasta).
 3. Preencha no fim do relatório a linha "o que você fez" e abra um *issue* no repositório com o relatório e os resultados acima.
    Se o jogo travou ou fechou, mande também o `adb logcat` da hora, se conseguir.
+
+## P17 — pausa e atalhos de debug (aparelho)
+1. Em luta, toque no botão **II** (ao lado do ESC): o jogo congela e abre o menu de pausa. **Continuar** retoma. O status do menu mostra "jogo pausado" / "jogo rodando".
+2. Com o controle (R3, ou o botão escolhido em Controles): abre o mesmo menu; direcional move o foco, A aperta, B continua; durante o menu nada chega ao jogo.
+3. Fora de luta (menus, seleção): o botão só mostra "A pausa só funciona durante a luta".
+4. Menu **+1 quadro** com o jogo pausado: avança exatamente 1 quadro por toque.
+5. Sem "Permitir as teclas de debug": os atalhos do console ficam esmaecidos e avisam; Ctrl+I (forçar em pé), F12 e Pause funcionam. Com a chave ligada: **F1/F2** (vida do P2), **Ctrl+F1/F2** (P1), **F3** (poder), **F4** (reiniciar a rodada), **Shift+F4** (partida), **F5** (tempo = 1), **Ctrl+C** (caixas de colisão), **Ctrl+L** (barras), **Ctrl+D** (info de debug), **Ctrl+S/F/V** (acelerar / pular quadros / sincronia), **Ctrl+T** (treino), **Ctrl+1..4** (IA), **Ctrl+Alt+1..4** (jogador), **Ctrl+`** (console).
+6. Tela Controles > Botões extras > tipo "Atalho de debug": o botão aparece no jogo e dispara o atalho uma vez por toque; arrastar no editor de layout (segurar o botão redondo) funciona.
+7. Desligar "A pausa abre o menu": o botão pausa e continua direto. Desligar o botão de pausa: ele some.
+8. Rodar o jogo com e sem a chave: com ela desligada o comportamento é o de antes (o `mugen.cfg` manda).
+

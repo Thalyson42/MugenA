@@ -36,6 +36,9 @@ jobs:
           cmake --build build/simul-tests
           ctest --test-dir build/simul-tests --output-on-failure
 
+      - name: Debug shortcuts equal the engine's own (P17)
+        run: python3 tests/android/check_debug_shortcuts.py .
+
       - name: Android SDK components (NDK r27 LTS, CMake 3.22.1)
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true

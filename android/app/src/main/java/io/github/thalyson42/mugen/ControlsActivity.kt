@@ -9,7 +9,9 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
+import android.widget.ArrayAdapter
 import android.widget.CheckBox
+import android.widget.Spinner
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -31,11 +33,13 @@ class ControlsActivity : Activity() {
         const val MODE_ALL = 0
         const val MODE_TOUCH = 1
         const val MODE_PAD = 2
+        const val WAIT_PAUSE = 100              // `waiting` while the pause button of the gamepad is being chosen (P17)
     }
 
     private var waiting = -1                      // Act.* being remapped, or -1
     private val padButtons = arrayOfNulls<Button>(Act.COUNT)
     private var info: TextView? = null
+    private var pauseBtnPad: Button? = null
     private var extraBox: LinearLayout? = null
     private var extraAdd: Button? = null
 
@@ -81,13 +85,26 @@ class ControlsActivity : Activity() {
             text = "Toque comanda o jogador 2 (em vez do 1)"; isChecked = InputPrefs.overlayPlayer == 1
             setOnCheckedChangeListener { _, v -> InputPrefs.overlayPlayer = if (v) 1 else 0; InputPrefs.save() }
         })
+        label("Pausa e atalhos de debug")
+        col.addView(CheckBox(this).apply {
+            text = "Mostrar o botão de pausa (II, ao lado do ESC)"; isChecked = InputPrefs.pauseButton
+            setOnCheckedChangeListener { _, v -> InputPrefs.pauseButton = v; InputPrefs.save() }
+        })
+        col.addView(CheckBox(this).apply {
+            text = "A pausa abre o menu de pausa (com os atalhos de debug)"; isChecked = InputPrefs.pauseMenu
+            setOnCheckedChangeListener { _, v -> InputPrefs.pauseMenu = v; InputPrefs.save() }
+        })
+        col.addView(CheckBox(this).apply {
+            text = "Permitir as teclas de debug (como AllowDebugKeys = 1 no mugen.cfg)"; isChecked = InputPrefs.debugForce
+            setOnCheckedChangeListener { _, v -> InputPrefs.debugForce = v; InputPrefs.save() }
+        })
         col.addView(Button(this).apply {
             text = "Restaurar posição dos controles"
             setOnClickListener { InputPrefs.resetLayout(); InputPrefs.save(); text = "Posição restaurada" }
         })
         label("Dica: na partida, segure o botão redondo (canto superior esquerdo) para mover os controles (inclusive os botões extras).")
 
-        label("Botões extras e macros: um botão que aperta várias ações de uma vez (por exemplo A+B, ou ↓+C)")
+        label("Botões extras: macros (várias ações de uma vez, por exemplo A+B ou ↓+C) ou atalhos de debug do M.U.G.E.N")
         extraBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(extraBox)
         extraAdd = Button(this).apply {
@@ -115,6 +132,13 @@ class ControlsActivity : Activity() {
         col.addView(Button(this).apply {
             text = "Restaurar mapeamento do gamepad"
             setOnClickListener { InputPrefs.resetPadMap(); InputPrefs.save(); waiting = -1; refreshPadButtons() }
+        })
+        label("Pausa (abre o menu de pausa, ou pausa direto se o menu estiver desligado). Esse botão não vale para o jogo.")
+        pauseBtnPad = Button(this).apply { setOnClickListener { waiting = WAIT_PAUSE; refreshPadButtons() } }
+        col.addView(pauseBtnPad)
+        col.addView(Button(this).apply {
+            text = "Sem botão de pausa no controle"
+            setOnClickListener { InputPrefs.padPause = 0; InputPrefs.save(); waiting = -1; refreshPadButtons() }
         })
         label("Teclado físico: use a tela de teclas do próprio jogo (Configuração).")
         info = label("")
@@ -155,11 +179,37 @@ class ControlsActivity : Activity() {
     private fun editExtra(k: Int) {
         val isNew = k < 0
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 24, 40, 0) }
+        val wasDbg = !isNew && InputPrefs.exDbg[k] >= 0
+        val kind = Spinner(this).apply {
+            adapter = ArrayAdapter(this@ControlsActivity, android.R.layout.simple_spinner_dropdown_item,
+                arrayOf("Ações do jogo (macro)", "Atalho de debug"))
+            setSelection(if (wasDbg) 1 else 0)
+        }
+        box.addView(kind)
+        val actsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val checks = ArrayList<CheckBox>()
         for (a in 0 until InputPrefs.EXTRA_ACTS) {
-            val cb = CheckBox(this).apply { text = Act.NAMES[a]; isChecked = !isNew && (InputPrefs.exMask[k] and (1 shl a)) != 0 }
+            val cb = CheckBox(this).apply { text = Act.NAMES[a]; isChecked = !isNew && !wasDbg && (InputPrefs.exMask[k] and (1 shl a)) != 0 }
             checks.add(cb)
-            box.addView(cb)
+            actsBox.addView(cb)
+        }
+        box.addView(actsBox)
+        val dbgSp = Spinner(this).apply {
+            adapter = ArrayAdapter(this@ControlsActivity, android.R.layout.simple_spinner_dropdown_item,
+                DebugShortcuts.ITEMS.map { DebugShortcuts.GROUPS[it.group] + " · " + it.label + " (" + it.shortcut + ")" })
+            val cur = if (wasDbg) DebugShortcuts.ITEMS.indexOfFirst { it.id == InputPrefs.exDbg[k] } else 0
+            setSelection(if (cur >= 0) cur else 0)
+        }
+        box.addView(dbgSp)
+        val syncKind = {
+            val d = kind.selectedItemPosition == 1
+            actsBox.visibility = if (d) android.view.View.GONE else android.view.View.VISIBLE
+            dbgSp.visibility = if (d) android.view.View.VISIBLE else android.view.View.GONE
+        }
+        syncKind()
+        kind.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) { syncKind() }
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
         val name = EditText(this).apply {
             hint = "Nome (vazio = automático; até 4 letras)"
@@ -182,14 +232,16 @@ class ControlsActivity : Activity() {
         dlg.setOnShowListener {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 var m = 0
+                val dbgKind = kind.selectedItemPosition == 1
                 for (i in checks.indices) if (checks[i].isChecked) m = m or (1 shl i)
-                if (m == 0) {
+                if (m == 0 && !dbgKind) {
                     Toast.makeText(this, "Marque pelo menos uma ação", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 val idx = if (isNew) InputPrefs.addExtra() else k
                 if (idx >= 0) {
-                    InputPrefs.exMask[idx] = m
+                    InputPrefs.exDbg[idx] = if (dbgKind) DebugShortcuts.ITEMS[dbgSp.selectedItemPosition].id else -1
+                    InputPrefs.exMask[idx] = if (dbgKind) 0 else m
                     InputPrefs.exLabel[idx] = name.text.toString().trim()
                     InputPrefs.exScale[idx] = 0.6f + size.progress / 100f
                     InputPrefs.save()
@@ -212,13 +264,15 @@ class ControlsActivity : Activity() {
             val b = padButtons[a] ?: continue
             b.text = Act.NAMES[a] + ": " + if (waiting == a) "aperte um botão..." else KeyEvent.keyCodeToString(InputPrefs.padMap[a]).removePrefix("KEYCODE_")
         }
+        pauseBtnPad?.text = "Pausa: " + if (waiting == WAIT_PAUSE) "aperte um botão..." else
+            if (InputPrefs.padPause == 0) "nenhum" else KeyEvent.keyCodeToString(InputPrefs.padPause).removePrefix("KEYCODE_")
         info?.text = "Dispositivos: " + GamepadInput.describe() + "\nTeclas lidas do mugen.cfg: " + KeyMap.description
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (waiting >= 0 && e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && GamepadInput.isPad(e.source) &&
             e.keyCode != KeyEvent.KEYCODE_BACK) {
-            InputPrefs.padMap[waiting] = e.keyCode
+            if (waiting == WAIT_PAUSE) InputPrefs.padPause = e.keyCode else InputPrefs.padMap[waiting] = e.keyCode
             InputPrefs.save()
             waiting = -1
             refreshPadButtons()
