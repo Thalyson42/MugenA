@@ -77,6 +77,7 @@ set(MUGEN_SOURCES
   src/misc.c
   src/model.c
   src/motif.c
+  src/motif_ui.c
   src/pads.c
   src/palette.c
   src/playerinput.c

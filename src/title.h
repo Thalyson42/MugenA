@@ -86,6 +86,10 @@ typedef struct TitleState {
     float box_progress;             /* 0x106C 0 hidden .. 1 shown */
     int box_shown;                  /* 0x1070 */
     int box_y_target;               /* 0x1074 */
+#ifdef __ANDROID__
+    int video_item;
+    struct TitleVideo *video;
+#endif
 } TitleState;
 MUGEN_ASSERT_OFFSET(TitleState, show_info, 0x002C);
 MUGEN_ASSERT_OFFSET(TitleState, box_w, 0x0044);
