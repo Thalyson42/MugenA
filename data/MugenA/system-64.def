@@ -20,6 +20,7 @@ ui.sff = interface.sff
 comic.bg = 1
 ui.font = 1
 select.advanced = 1
+select.pages = 1
 select.layout = panes.def
 grid.start = 36
 portrait.mask = 1

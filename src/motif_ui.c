@@ -1,10 +1,15 @@
 /* Optional motif extensions. All resources and geometry belong to the active motif. */
+#include <limits.h>
 #include "mugen.h"
 #include "motif_ui.h"
 #include "motif_extras.h"
 #include "select_extras.h"
 
-enum { MAX_POINTS = 16, STAGE_PANE = 100 };
+enum {
+    MAX_POINTS = 16, LARGE_GRID = 36, STAGE_PANE = 100,
+    DUAL_GRID = 101, SOLO_GRID = DUAL_GRID + 2 * SELECT_PAGE_SIZE,
+    PANE_COUNT = SOLO_GRID + SELECT_PAGE_SIZE
+};
 typedef struct {
     int x, y, w, h, vertices;
     int points[MAX_POINTS][2];
@@ -27,8 +32,9 @@ static struct {
     char file[512];
     int selection, options, masks, actors, palette, stages, action, font, grid, cells, shine;
     int last_stage, stage_group, stage_number;
-    Pane panes[STAGE_PANE + 1];
-    Motion motion[UI_MAX_CELLS];
+    int paging;
+    Pane panes[PANE_COUNT];
+    Motion *motion;
 } ui;
 MotifOptions g_motifOptions;
 
@@ -62,6 +68,7 @@ void MotifUI_Unload(void)
 void MotifUI_Free(void)
 {
     MotifUI_Unload();
+    free(ui.motion);
     memset(&ui, 0, sizeof(ui));
     memset(&g_motifOptions, 0, sizeof(g_motifOptions));
     ui.last_stage = -1;
@@ -111,6 +118,8 @@ static int read_layout(const char *file)
         ok = read_pane(ini, i);
     for (int i = 0; ok && i < ui.cells; i++)
         ok = read_pane(ini, ui.grid + i);
+    for (int i = LARGE_GRID; ok && ui.paging && i < PANE_COUNT; i++)
+        if (!ui.panes[i].w && !read_pane(ini, i)) ui.paging = 0;
     Ini_Free(ini);
     return ok;
 }
@@ -158,6 +167,10 @@ void MotifUI_Reload(Ini *ini)
         for (int group = 10; group <= 13; group++)
             if (find(ui.art, group, i) < 0) ui.selection = 0;
     }
+    if (ui.paging && (find(ui.art, 15, 0) < 0 || find(ui.art, 15, 1) < 0)) ui.paging = 0;
+    for (int i = DUAL_GRID; ui.paging && i < PANE_COUNT; i++)
+        for (int group = 10; group <= 13; group++)
+            if (find(ui.art, group, i) < 0) ui.paging = 0;
     if (ui.comic && ini && (ui.selection || g_motifOptions.enabled))
         ui.comic_bg = Bg_Load("ComicBG", ini, g_game->motif_dir, g_game->motif_sprites, g_game->motif_anims);
 }
@@ -179,6 +192,7 @@ void MotifUI_Load(Ini *ini)
     Path_Join(file, g_game->motif_dir, ui.file);
     Ini_GetInt(ini, "comic.bg", &ui.comic);
     Ini_GetInt(ini, "select.advanced", &ui.selection);
+    Ini_GetInt(ini, "select.pages", &ui.paging);
     Ini_GetInt(ini, "portrait.mask", &ui.masks);
     Ini_GetInt(ini, "character.preview", &ui.actors);
     Ini_GetInt(ini, "character.palette", &ui.palette);
@@ -186,12 +200,16 @@ void MotifUI_Load(Ini *ini)
     Ini_GetInt(ini, "stage.preview", &ui.stages);
     Ini_GetIntDef(ini, "reflection.period", &ui.shine, 180);
     int rows = g_game->select_info.rows, cols = g_game->select_info.columns;
-    if (rows > 0 && cols > 0 && rows <= UI_MAX_CELLS / cols) ui.cells = rows * cols;
+    if (rows > 0 && cols > 0 && rows <= UI_FIXED_CELLS / cols) ui.cells = rows * cols;
     Ini_GetIntDef(ini, "grid.start", &ui.grid, 20);
-    if (ui.selection && ui.cells > 0 && ui.cells <= UI_MAX_CELLS && ui.grid >= 20 &&
+    if (ui.selection && ui.cells > 0 && ui.cells <= UI_FIXED_CELLS && ui.grid >= 20 &&
         ui.grid <= STAGE_PANE - ui.cells && Ini_GetString(ini, "select.layout", file, sizeof(file))) {
         Path_Join(file, g_game->motif_dir, path);
         ui.selection = read_layout(path);
+        if (ui.selection) {
+            ui.motion = calloc(ui.cells, sizeof(*ui.motion));
+            if (!ui.motion) ui.selection = 0;
+        }
     } else
         ui.selection = 0;
 #ifdef MUGEN_PLATFORM_ANDROID
@@ -208,6 +226,69 @@ void MotifUI_Load(Ini *ini)
     }
 #endif
     MotifUI_Reload(ini);
+}
+
+/* The engine keeps a single flat roster for selection, VS and match loading.
+ * Only the visible panes are shared between pages. Allocate before loading
+ * any sprites, so both the cells and their pose frames use the same indices. */
+int MotifUI_ResizeRoster(Ini *select)
+{
+    if (!ui.paging || !MotifUI_SelectionEnabled()) return 1;
+    int entries = 0;
+    while (Ini_NextLine(select)) entries++;
+    Ini_Rewind(select);
+    if (entries <= ui.cells) return 1;
+    if (entries > INT_MAX - 7) return 0;
+    int rows = entries <= UI_FIXED_CELLS ? 8 : (entries + 7) / 8;
+    int capacity = rows * 8;
+    SelectCell *cells = calloc(capacity, sizeof(*cells));
+    Motion *motion = calloc(capacity, sizeof(*motion));
+    if (!cells || !motion) {
+        free(cells);
+        free(motion);
+        return 0;
+    }
+    free(g_selectCells);
+    free(ui.motion);
+    g_selectInfo->cells = g_selectCells = cells;
+    g_selectInfo->columns = g_selectColumns = 8;
+    g_selectInfo->rows = g_selectRows = rows;
+    ui.motion = motion;
+    ui.cells = capacity;
+    ui.grid = LARGE_GRID;
+    return 1;
+}
+
+/* Broken entries must not generate empty pages. Keep randomselect in its
+ * original order, giving real fighters priority in a full fixed grid. */
+int MotifUI_FinishRoster(void)
+{
+    if (!ui.paging || ui.cells <= UI_FIXED_CELLS) return 0;
+    int paged = g_game->char_count > UI_FIXED_CELLS;
+    int random_slots = UI_FIXED_CELLS - g_game->char_count;
+    int count = 0;
+    for (int i = 0; i < ui.cells; i++) {
+        SelectCell *cell = &g_selectCells[i];
+        if (cell->char_index == SELECT_CELL_EMPTY) continue;
+        if (cell->char_index == SELECT_CELL_RANDOM && !paged) {
+            if (!random_slots) {
+                cell->char_index = SELECT_CELL_EMPTY;
+                continue;
+            }
+            random_slots--;
+        }
+        if (count != i) {
+            if (cell->char_index >= 0) g_game->char_info[cell->char_index].cell = count;
+            g_selectCells[count] = *cell;
+            ui.motion[count] = ui.motion[i];
+            *cell = (SelectCell){.char_index = SELECT_CELL_EMPTY};
+        }
+        count++;
+    }
+    if (paged) return count;
+    g_selectInfo->rows = g_selectRows = 8;
+    ui.cells = UI_FIXED_CELLS;
+    return 0;
 }
 
 /* Read only the requested AIR action, with a bounded list of SFF pairs.
@@ -501,7 +582,7 @@ static void load_stage(int stage)
 int MotifUI_SelectionEnabled(void)
 {
     return ui.art && ui.selection && g_selectColumns > 0 && g_selectRows > 0 &&
-           g_selectRows <= UI_MAX_CELLS / g_selectColumns && ui.cells == g_selectRows * g_selectColumns;
+           g_selectRows <= ui.cells / g_selectColumns && ui.cells == g_selectRows * g_selectColumns;
 }
 
 int MotifUI_PaletteEnabled(void)
@@ -510,17 +591,34 @@ int MotifUI_PaletteEnabled(void)
            find(ui.art, 14, 0) >= 0 && find(ui.art, 14, 1) >= 0;
 }
 
-void MotifUI_Select(CharselState *state, int ticks, const int *icons)
+static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, int view)
 {
-    if (g_game->skip_draw) return;
-    MotifUI_Art(1, 0, 0, 0);
-    MotifUI_Art(1, 1, 0, 0);
-    for (int t = 0; t < 2; t++)
-        draw_team(state, t, ticks);
-    for (int i = 0; i < ui.cells; i++) {
-        int cell = icons[i], focus = -1;
+    int dual = pages->slots && pages->columns == SELECT_DUAL_COLUMNS;
+    int columns = pages->slots ? pages->columns : g_selectColumns;
+    int size = pages->slots ? SELECT_PAGE_SIZE : ui.cells;
+    int start = ui.grid;
+    if (pages->slots) {
+        start = dual ? DUAL_GRID + view * SELECT_PAGE_SIZE : SOLO_GRID;
+        char label[32];
+        sprintf(label, "%d/%d", pages->current[view] + 1, Select_PageCount(pages));
+        int center = dual ? (view ? 754 : 526) : 640;
+        MotifUI_Art(15, view, center - 100, 479);
+        MotifUI_Text(label, center, 507, 110, 30, view + 1);
+    }
+    int active = -1;
+    int first = pages->current[view] * SELECT_PAGE_SIZE;
+    for (int slot = 0; slot < size; slot++) {
+        int i = first + slot;
+        int id = start + slot;
+        Pane *p = &ui.panes[id];
+        if (pages->slots && i >= pages->slots) {
+            if (g_selectInfo->show_empty_boxes) draw_pane(id, NULL, -1, 0, -1, ticks);
+            continue;
+        }
+        int cell = Select_IconForCell(i, ticks), focus = -1;
         int marked[2] = {0};
         for (int t = 0; t < 2; t++) {
+            if (dual && t != view) continue;
             for (int n = 0; n < 4; n++) {
                 CharselBox *box = &state->boxes[t][n];
                 if (box->state == CHARSEL_BOX_NONE || box->cell != i) continue;
@@ -533,21 +631,42 @@ void MotifUI_Select(CharselState *state, int ticks, const int *icons)
         if (cell < 0 || cell >= ui.cells) cell = i;
         SelectCell *item = &g_selectCells[cell];
         if (item->char_index == SELECT_CELL_EMPTY && !g_selectInfo->show_empty_boxes) continue;
-        int id = ui.grid + i;
-        Pane *p = &ui.panes[id];
         SpriteSet *set = item->sprites;
         int icon = find(set, 9000, 0);
         if (icon < 0) icon = find(set, 9000, 1);
-        draw_pane(id, set, icon, i % g_selectColumns >= g_selectColumns / 2, focus, ticks);
+        int flip = dual ? view : slot % columns >= columns / 2;
+        if (dual && marked[view] == CHARSEL_BOX_ACTIVE) focus = -1;
+        draw_pane(id, set, icon, flip, focus, ticks);
         if (item->char_index == SELECT_CELL_RANDOM)
             MotifUI_Text("?", p->x + p->w * .5f, p->y + p->h * .5f, p->w * .5f, p->h * .7f, 0);
         for (int t = 0; t < 2; t++) {
             if (!marked[t]) continue;
+            if (dual && marked[t] == CHARSEL_BOX_ACTIVE) {
+                active = id;
+                continue;
+            }
             const char *badge = marked[t] == CHARSEL_BOX_DONE ? (t ? "P2+" : "P1+") : (t ? "P2" : "P1");
             MotifUI_Text(badge, p->x + (t ? .78f : .22f) * p->w, p->y + p->h * .15f, p->w * .54f, p->h * .27f,
                          t + 1);
         }
     }
+    /* Keep the active rim above the neighboring shards in the narrow grids. */
+    if (active >= 0) {
+        Pane *p = &ui.panes[active];
+        MotifUI_Art(12 + view, active, p->x - 14, p->y - 14);
+        MotifUI_Text(view ? "P2" : "P1", p->x + p->w * .5f, p->y + 4, 42, 21, view + 1);
+    }
+}
+
+void MotifUI_Select(CharselState *state, int ticks, const SelectPages *pages)
+{
+    if (g_game->skip_draw) return;
+    MotifUI_Art(1, 0, 0, 0);
+    MotifUI_Art(1, 1, 0, 0);
+    for (int t = 0; t < 2; t++)
+        draw_team(state, t, ticks);
+    draw_grid(state, ticks, pages, 0);
+    if (pages->slots && pages->columns == SELECT_DUAL_COLUMNS) draw_grid(state, ticks, pages, 1);
     int stage = state->stage_select_shown ? state->stage : 0;
     if (stage < 0 || stage >= g_game->stage_count) stage = -1;
     if (ui.stages && stage >= 0 && stage != ui.last_stage) load_stage(stage);

@@ -88,6 +88,29 @@ async () => {
     const mx=424+(c+.5)*54,my=106+(r+.5)*54;
     pane(36+r*8+c,pts.map(([a,b])=>[mx+(a-mx)*.90,my+(b-my)*.90]),true);
   }
+  // Two independent 4x6 grids, or a centered 6x4 grid for a single cursor.
+  function pageGrid(first,x,y,cols,rows,w,h) {
+    function joint(col,row) {
+      return [x+col*w+(row%2?4:-4), y+row*h+(col%2?5:-5)];
+    }
+    for(let r=0;r<rows;r++)for(let c=0;c<cols;c++) {
+      const points=[joint(c,r),joint(c+1,r),joint(c+1,r+1),joint(c,r+1)];
+      const mx=x+(c+.5)*w, my=y+(r+.5)*h;
+      pane(first+r*cols+c,points.map(([a,b])=>[mx+(a-mx)*.9,my+(b-my)*.9]),true);
+    }
+  }
+  pageGrid(101,424,113,4,6,51,59);
+  pageGrid(125,652,113,4,6,51,59);
+  pageGrid(149,424,136,6,4,72,78);
+  for(let t=0;t<2;t++) {
+    clear();
+    const strip=[[28,30],[48,10],[158,7],[172,18],[156,46],[41,49]];
+    drawGlass(strip,[28,7,144,42],()=>{},{depth:3,glint:1});
+    paint(loop(strip),null,colors[t],2);
+    arrow(14,28,-1,colors[t]);
+    arrow(186,28,1,colors[t]);
+    save(15,t,0,0,200,58);
+  }
   const ui=window.exportOptions;
   clear();ui.heading(false);save(30,6,355,0,570,90);
   for(let i=0;i<6;i++){

@@ -67,7 +67,7 @@ object GamepadInput {
         return -1
     }
 
-    // Menu navigation is independent of the fight layout, even if A or B is unassigned.
+    // Keep menu navigation fixed. Also accept mapped C/Z for character pages.
     private fun command(code: Int, fight: Boolean): Int {
         if (fight) return PadBindings.action(code)
         return when (code) {
@@ -75,7 +75,14 @@ object GamepadInput {
             KeyEvent.KEYCODE_BUTTON_B -> Act.B
             KeyEvent.KEYCODE_BUTTON_START -> Act.START
             KeyEvent.KEYCODE_BUTTON_SELECT -> Act.ESC
-            else -> directions.indexOf(code)
+            KeyEvent.KEYCODE_BUTTON_C -> Act.C
+            KeyEvent.KEYCODE_BUTTON_Z -> Act.Z
+            else -> {
+                val direction = directions.indexOf(code)
+                if (direction >= 0) return direction
+                val mapped = PadBindings.action(code)
+                if (mapped == Act.C || mapped == Act.Z) mapped else -1
+            }
         }
     }
 

@@ -145,6 +145,36 @@ static void select_input(CharselState *st, int side, unsigned int input)
     CHECK(!screen.done && !screen.fade_out);
 }
 
+static void selection_pages(void)
+{
+    CHECK(SCREEN_IN_C == (1 << (KEY_C - 1)) && SCREEN_IN_Z == (1 << (KEY_Z - 1)));
+    SelectPages grid = {.slots = 70, .columns = SELECT_DUAL_COLUMNS};
+    CHECK(Select_PageMove(&grid, 0, SCREEN_IN_C) == 48);
+    CHECK(Select_PageMove(&grid, 0, SCREEN_IN_LEFT) == 51);
+    CHECK(Select_PageMove(&grid, 3, SCREEN_IN_RIGHT) == 24);
+    CHECK(Select_PageMove(&grid, 24, SCREEN_IN_LEFT) == 3);
+    CHECK(Select_PageMove(&grid, 69, SCREEN_IN_RIGHT) == 20);
+    CHECK(Select_PageMove(&grid, 67, SCREEN_IN_DOWN) == 51);
+    CHECK(Select_PageMove(&grid, 47, SCREEN_IN_Z) == 69);
+    CHECK(Select_PageMove(&grid, 69, SCREEN_IN_Z) == 21);
+
+    /* Every possible last-page length, including a single fighter. */
+    unsigned int keys[] = {SCREEN_IN_C, SCREEN_IN_Z, SCREEN_IN_LEFT, SCREEN_IN_RIGHT, SCREEN_IN_UP, SCREEN_IN_DOWN};
+    for (int mode = 0; mode < 2; mode++) {
+        grid.columns = mode ? SELECT_SOLO_COLUMNS : SELECT_DUAL_COLUMNS;
+        for (grid.slots = 73; grid.slots <= 96; grid.slots++) {
+            for (int i = 0; i < grid.slots; i++) {
+                for (int k = 0; k < 6; k++) {
+                    int next = Select_PageMove(&grid, i, keys[k]);
+                    CHECK(next >= 0 && next < grid.slots);
+                    if (keys[k] == SCREEN_IN_UP || keys[k] == SCREEN_IN_DOWN)
+                        CHECK(next / SELECT_PAGE_SIZE == i / SELECT_PAGE_SIZE);
+                }
+            }
+        }
+    }
+}
+
 static void selection_colors(void)
 {
     static CharselState st;
@@ -398,6 +428,7 @@ int main(void)
     CHECK(left.x == 120 && right.x == 1160 && left.y == 230 && right.y == left.y);
     CHECK(left.scale_x == 2 && left.scale_y == 2);
     selection();
+    selection_pages();
     hud();
     power();
     ui_extensions();

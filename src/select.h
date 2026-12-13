@@ -508,6 +508,8 @@ typedef int (MUGEN_CDECL *ScreenFn)(struct ScreenLoop *screen, void *state);
 #define SCREEN_IN_LEFT      0x008
 #define SCREEN_IN_CONFIRM   0x010
 #define SCREEN_IN_BACK      0x020
+#define SCREEN_IN_C         0x040
+#define SCREEN_IN_Z         0x200
 #ifdef MUGEN_PLATFORM_ANDROID
 #define SCREEN_IN_BUTTONS   SCREEN_IN_CONFIRM
 #else
@@ -556,6 +558,8 @@ typedef struct ScreenLoop {
     ScreenFn overlay;               /* 0xA4 called after drawing a frame (fade bars included), with state */
 } ScreenLoop;
 
+int Select_HasPages(void);
+
 #ifdef MUGEN_PLATFORM_ANDROID
 /* B follows the normal Escape path. Start is a shortcut, never confirmation. */
 static inline void Screen_MenuInput(ScreenLoop *screen)
@@ -564,6 +568,7 @@ static inline void Screen_MenuInput(ScreenLoop *screen)
     if (screen->input & SCREEN_IN_BACK) screen->key = 27;
     unsigned int allowed = SCREEN_IN_UP | SCREEN_IN_DOWN | SCREEN_IN_LEFT | SCREEN_IN_RIGHT | SCREEN_IN_CONFIRM;
     if (screen->kind == 2 || screen->kind == 3) allowed |= SCREEN_IN_START;
+    if (screen->kind == 2 && Select_HasPages()) allowed |= SCREEN_IN_C | SCREEN_IN_Z;
     screen->input &= allowed;
 }
 #endif

@@ -59,6 +59,16 @@ static CellExtras *SelectExtras_Cell(int idx)
     return extras.cells && idx >= 0 && idx < extras.size ? extras.cells[idx] : NULL;
 }
 
+int Select_IconForCell(int index, int ticks)
+{
+    return SelectVariant(SelectExtras_Cell(index), index, ticks, 0, g_selectCells);
+}
+
+int Select_HasPages(void)
+{
+    return extras.pages.slots > 0;
+}
+
 /* The draw list is shared by the HUD, title and character selection. Reserve
  * a slot per animated tile plus one face and cursor per side. */
 int SelectExtras_AnimationSlots(void)
@@ -464,11 +474,6 @@ int Select_LoadDef(void)
     int row = 0, col = 0, extra = 0;
     int i, n, k;
 
-    n = g_selectColumns * g_selectRows;
-    for (i = 0; i < n; i++) {
-        g_selectCells[i].char_index = SELECT_CELL_EMPTY;
-    }
-
     if (Ini_SelectGroup(g_selectIni, "Options") == -1) {
         Error_Printf("Could not locate Options group.\n");
         return 0;
@@ -486,6 +491,14 @@ int Select_LoadDef(void)
         return 0;
     }
 
+    if (!MotifUI_ResizeRoster(g_selectIni)) {
+        Select_OutOfMemory();
+        return 0;
+    }
+    n = g_selectColumns * g_selectRows;
+    for (i = 0; i < n; i++) {
+        g_selectCells[i].char_index = SELECT_CELL_EMPTY;
+    }
     while ((line = Ini_NextLine(g_selectIni)) != NULL) {
         SelectCell *cell;
         CharInfo *ci;
@@ -846,6 +859,8 @@ int Select_LoadDef(void)
         }
     }
 
+    extras.pages.slots = MotifUI_FinishRoster();
+
     /* the stage list */
     if (Ini_SelectGroup(g_selectIni, "extrastages") != -1) {
         while ((line = Ini_NextLine(g_selectIni)) != NULL) {
@@ -921,6 +936,9 @@ int Charsel_Init(ScreenLoop *screen, CharselState *st)
     }
     st->stage = -1;
     Charsel_SetupMode(st, g->game_mode, g->game_mode_side);
+    int dual = g->game_mode == GAME_MODE_VERSUS || g->game_mode == GAME_MODE_TEAM_VERSUS;
+    extras.pages.columns = dual ? SELECT_DUAL_COLUMNS : SELECT_SOLO_COLUMNS;
+    extras.pages.current[0] = extras.pages.current[1] = 0;
     Charsel_ResetBoxes(&st->phase);
     PalReserve_ResetAll();
     g = g_game;
@@ -1279,6 +1297,10 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                 box->sel_row = cur->sel_row;
                 box->state = CHARSEL_BOX_ACTIVE;
                 box->side = swap ? 1 - side : side;
+                if (Select_HasPages()) {
+                    int view = extras.pages.columns == SELECT_DUAL_COLUMNS ? team : 0;
+                    extras.pages.current[view] = (cur->row * g_selectColumns + cur->col) / SELECT_PAGE_SIZE;
+                }
                 if (sel == -1 || cell == NULL || cell->char_index < 0) {
                     goto stay;
                 }
@@ -1632,10 +1654,7 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
     }
 
     if (MotifUI_SelectionEnabled()) {
-        int icons[UI_MAX_CELLS];
-        for (int i = 0; i < g_selectRows * g_selectColumns; i++)
-            icons[i] = SelectVariant(SelectExtras_Cell(i), i, screen->ticks, 0, g_selectCells);
-        MotifUI_Select(st, screen->ticks, icons);
+        MotifUI_Select(st, screen->ticks, &extras.pages);
         goto team_menus;
     }
 
@@ -2160,6 +2179,46 @@ void Charsel_FlashCell(int *phase, int col, int row)
 /* Cell at (col, row) has no character. */
 #define CELL_EMPTY_AT(col, row) (g_selectCells[(row) * g_selectColumns + (col)].char_index == SELECT_CELL_EMPTY)
 
+/* Preserve the absolute select.def index in cursors and team slots.
+ * Translate to the visible grid only while navigating. */
+int Select_PageMove(const SelectPages *pages, int index, unsigned int input)
+{
+    int columns = pages->columns;
+    int page = index / SELECT_PAGE_SIZE;
+    int local = index % SELECT_PAGE_SIZE;
+    int row = local / columns;
+    int col = local % columns;
+    int last = pages->slots - 1 - page * SELECT_PAGE_SIZE;
+    if (last >= SELECT_PAGE_SIZE) last = SELECT_PAGE_SIZE - 1;
+
+    int direction = 0;
+    if (input & SCREEN_IN_C) {
+        direction = -1;
+    } else if (input & SCREEN_IN_Z) {
+        direction = 1;
+    } else if (input & SCREEN_IN_LEFT) {
+        if (col > 0) return index - 1;
+        direction = -1;
+        col = columns - 1;
+    } else if (input & SCREEN_IN_RIGHT) {
+        if (col < columns - 1 && local < last) return index + 1;
+        direction = 1;
+        col = 0;
+    } else if (input & (SCREEN_IN_UP | SCREEN_IN_DOWN)) {
+        int height = (last - col) / columns + 1;
+        int dy = input & SCREEN_IN_UP ? -1 : 1;
+        row = (row + height + dy) % height;
+    }
+    if (direction) {
+        int count = Select_PageCount(pages);
+        page = (page + count + direction) % count;
+        last = pages->slots - 1 - page * SELECT_PAGE_SIZE;
+        if (row > last / columns) row = last / columns;
+        if (row * columns + col > last) col = last % columns;
+    }
+    return page * SELECT_PAGE_SIZE + row * columns + col;
+}
+
 /*
  * 0x004090E0: moves a character cursor; returns the button pressed (0..5,
  * plus 6 when start is held) on a cell with a character, else -1. Empty
@@ -2174,6 +2233,12 @@ int Charsel_MoveCursor(unsigned int input, int input_side, int *col, int *row, i
 
     if (input_side != side || g_game->char_count == 0) {
         return -1;
+    }
+    if (Select_HasPages()) {
+        int index = Select_PageMove(&extras.pages, *row * cols + *col, input);
+        *col = index % cols;
+        *row = index / cols;
+        return (input & SCREEN_IN_CONFIRM) ? 0 : -1;
     }
     if (input & SCREEN_IN_LEFT) {
         c = *col;
@@ -2897,6 +2962,10 @@ void Charsel_StartChars(int side, CharselState *st, const CharselStep *step)
     cur->row = cur->members[0].start_row;
     if (cur->row == -1) {
         cur->row = g_selectInfo->start_row[step->team];
+    }
+    if (Select_HasPages() && cur->members[0].start_col == -1) {
+        cur->col = step->team ? extras.pages.columns - 1 : 0;
+        cur->row = 0;
     }
     cur->sel_row = cur->row;
     cur->sel_col = cur->col;

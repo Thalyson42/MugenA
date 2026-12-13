@@ -14,7 +14,23 @@ typedef struct SelectColor {
 } SelectColor;
 const SelectColor *Select_GetColor(int team, int slot);
 
+enum { SELECT_PAGE_SIZE = 24, SELECT_DUAL_COLUMNS = 4, SELECT_SOLO_COLUMNS = 6 };
+typedef struct SelectPages {
+    int slots;       /* Zero for a fixed grid. */
+    int columns;
+    int current[2];
+} SelectPages;
+
+static inline int Select_PageCount(const SelectPages *pages)
+{
+    return (pages->slots - 1) / SELECT_PAGE_SIZE + 1;
+}
+
+int Select_IconForCell(int index, int ticks);
+int Select_PageMove(const SelectPages *pages, int index, unsigned int input);
+
 typedef struct SelectExtras {
+    SelectPages pages;
     SelectColor colors[2][MUGEN_TEAM_MAX_SLOTS];
     CellExtras **cells;
     int size, slide, distance, timer, hold, stage_group;
