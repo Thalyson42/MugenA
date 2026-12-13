@@ -131,9 +131,9 @@ int Game_ReadInput(ScreenLoop *screen)
     GameVars *g = g_game;
     int key = screen->key;
 
-    /* what the app's pause menu reads (Native.fightFlags): this loop runs only in a fight */
-    g_androidFightFlags = 1 | (g->defocus_paused != 0 ? 2 : 0) | (Game_DebugKeysAllowed() ? 4 : 0) |
-                          (g->console_open != 0 ? 8 : 0);
+    /* This callback also runs on title/select/options. Only kind 4 is a match. */
+    g_androidFightFlags = (screen->kind == 4) | (g->defocus_paused != 0 ? 2 : 0) | (Game_DebugKeysAllowed() ? 4 : 0) |
+                          (g->console_open != 0 ? 8 : 0) | (g->training_menu && g->defocus_paused ? 16 : 0);
 
     if (g->console_open != 0) {
         return 1;
@@ -803,6 +803,9 @@ int Screen_ReadInput(ScreenLoop *screen)
         long long r = Input_FindKey((int *const *)(intptr_t)screen->key_table, screen->key_count, screen->key_code);
         screen->input = (unsigned int)r;
         screen->input_side = (int)(r >> 32);
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (!g->console_open) Screen_MenuInput(screen);
+#endif
     }
     key = screen->key;
     if (key != 0 || screen->key_code != 0) {

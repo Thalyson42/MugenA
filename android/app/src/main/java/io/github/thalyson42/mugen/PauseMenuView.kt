@@ -9,6 +9,7 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -23,7 +24,7 @@ import kotlin.math.min
 
 /**
  * P17 (D-096): the pause menu. A view drawn over the SDL surface (not a dialog: a dialog would take the window focus away
- * and the engine would treat that as losing the focus). Opening it pauses the fight (the Pause key), "Continuar" closes it
+ * and the engine would treat that as losing the focus). Opening it pauses the fight (the Pause key), "Resume" closes it
  * and continues. It has: continue, one frame forward, leave the fight (the P1 Esc key), the switch that turns the engine's
  * debug keys on, and every debug shortcut of [DebugShortcuts] grouped, each one a button that sends the key combination
  * the original expects. The shortcuts stay greyed out (with a hint) until the debug keys are on. A gamepad moves with the
@@ -82,7 +83,7 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
         addView(card, LayoutParams(0, 0, Gravity.CENTER))     // sized in onMeasure of the parent (below)
 
         val title = TextView(context).apply {
-            text = "Pausa"
+            text = "Pause"
             setTextColor(Color.WHITE)
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
@@ -95,13 +96,13 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
 
         val main = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         fun add(b: Button) = main.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3f), dp(6f), dp(3f), dp(2f)) })
-        add(mkButton("Continuar") { close() })
-        add(mkButton("+1 quadro") { frameStep() })
-        add(mkButton("Sair da luta (Esc)") { leaveFight() })
+        add(mkButton("Resume") { close() })
+        add(mkButton("Frame step") { frameStep() })
+        add(mkButton("Leave fight (Esc)") { leaveFight() })
         card.addView(main)
 
         debugBox = CheckBox(context).apply {
-            text = "Permitir as teclas de debug (como AllowDebugKeys = 1)"
+            text = "Allow debug keys"
             setTextColor(Color.WHITE)
             textSize = 13f
             isChecked = InputPrefs.debugForce
@@ -157,7 +158,7 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
     /** Shows the menu and pauses the fight (the Pause key) unless it is already paused. */
     fun open() {
         if (isOpen) return
-        InputPrefs.load(context)
+        lastDirection = 0
         debugBox.isChecked = InputPrefs.debugForce
         GamepadInput.releaseAll()
         val f = PauseControl.flags()
@@ -188,7 +189,7 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
 
     private fun frameStep() {
         if (!PauseControl.paused()) {
-            toast("O jogo não está pausado")
+            toast("Game is not paused")
             return
         }
         DebugShortcuts.fire(DebugShortcuts.byId(19)!!)
@@ -197,7 +198,7 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
     private fun leaveFight() {
         val k = KeyMap.keys[0][Act.ESC]
         if (k < 0) {
-            toast("O jogador 1 não tem tecla de Esc no mugen.cfg")
+            toast("No Esc key assigned for P1")
             return
         }
         visibility = GONE
@@ -210,7 +211,7 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
     private fun press(item: DebugShortcuts.Item) {
         val f = PauseControl.flags()
         if (item.needsDebug && (f and PauseControl.F_DEBUG) == 0) {
-            toast("Ligue \"Permitir as teclas de debug\"")
+            toast("Enable debug keys first")
             return
         }
         DebugShortcuts.fire(item)
@@ -225,11 +226,28 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
         val paused = (f and PauseControl.F_PAUSED) != 0
         val dbg = (f and PauseControl.F_DEBUG) != 0
         status.text = when {
-            !fight -> "sem luta em andamento"
-            paused -> "jogo pausado"
-            else -> "jogo rodando"
+            !fight -> "No active fight"
+            paused -> "Paused"
+            else -> "Playing"
         }
         for ((b, item) in items) b.alpha = if (item.needsDebug && !dbg) 0.45f else 1f
+    }
+
+    private var lastDirection = 0
+
+    /** The pause menu owns analog navigation too. Never send trigger commands through it. */
+    fun onPadMotion(event: MotionEvent) {
+        val x = event.getAxisValue(MotionEvent.AXIS_HAT_X) + event.getAxisValue(MotionEvent.AXIS_X)
+        val y = event.getAxisValue(MotionEvent.AXIS_HAT_Y) + event.getAxisValue(MotionEvent.AXIS_Y)
+        val code = when {
+            y < -.55f -> KeyEvent.KEYCODE_DPAD_UP
+            y > .55f -> KeyEvent.KEYCODE_DPAD_DOWN
+            x < -.55f -> KeyEvent.KEYCODE_DPAD_LEFT
+            x > .55f -> KeyEvent.KEYCODE_DPAD_RIGHT
+            else -> 0
+        }
+        if (code != 0 && code != lastDirection) onPadKey(KeyEvent(KeyEvent.ACTION_DOWN,code))
+        lastDirection = code
     }
 
     /** A gamepad button while the menu is open: the d-pad moves the focus, A / Enter presses, B / Back continues. True when used. */
@@ -261,7 +279,7 @@ class PauseMenuView(context: Context) : FrameLayout(context) {
             }
         }
         // the pause button itself closes it too
-        if (down && e.repeatCount == 0 && InputPrefs.padPause != 0 && e.keyCode == InputPrefs.padPause) {
+        if (down && e.repeatCount == 0 && PadBindings.action(e.keyCode) == Commands.PAUSE) {
             close()
             return true
         }

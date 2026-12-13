@@ -70,8 +70,31 @@ abri-la. Dentro da categoria, cima e baixo selecionam a opção,
 esquerda e direita alteram valores e A confirma ações. B ou Esc
 volta às categorias. Pressione B ou Esc novamente para sair de
 Options e salvar os ajustes. Start abre a confirmação de restaurar
-os padrões. As telas de mapeamento, controles de toque e informações
-do aplicativo mantêm a interface nativa.
+os padrões. A confirma e B volta nas telas do MugenA para Android,
+inclusive na seleção. A escolha de paleta por outros botões fica
+desativada. A configuração de luta permanece independente dos menus.
+
+CONTROLES
+
+Em Input > Joystick Config, use o direcional para escolher um dos 16
+botões. Pressione A para abrir a lista. Cima e baixo mudam o comando,
+esquerda e direita pulam sete itens. A salva a escolha e B cancela.
+O mapa de luta vale para os dois controles. O analógico esquerdo mantém
+o movimento. L3 e R3 são os cliques dos analógicos. A opção Unassigned
+desativa o botão na luta. Reset Joystick restaura o mapa original.
+
+Em Input > Touch Config, toque e arraste cada botão. Resize muda o
+tamanho. Command troca a ação, Macro combina comandos simultâneos de
+jogo e Remove exclui o botão. O direcional pode ser movido e redimensionado.
+Use Create button e confirme com OK para incluir uma ação no centro.
+Segure o círculo de visibilidade para reabrir o editor durante o jogo.
+
+As edições ficam ativas ao sair. Save new preset cria um arquivo com nome,
+Save preset atualiza o preset escolhido e Load preset recupera um layout.
+A pasta touch controls fica na raiz do jogo escolhido, ao lado de data.
+Reset pede confirmação e preserva os presets salvos. Para usar atalhos
+restritos, habilite Allow debug keys no editor de toque ou na pausa.
+O pacote precisa da versão correspondente do aplicativo para esses menus.
 
 Para voltar só à seleção ou só às opções tradicionais, use
 select.advanced = 0 ou options.advanced = 0 em [MugenA Extensions]

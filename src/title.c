@@ -18,6 +18,7 @@
 #include "mugen.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
+#include "pad_menu.h"
 #ifdef __ANDROID__
 #include "title_video.h"
 #endif
@@ -28,8 +29,11 @@
 #define GAMEFLOW_SELECT     6
 #define GAMEFLOW_EXIT       20
 
-/* Buttons of ScreenLoop.input that choose an item (wider than SCREEN_IN_BUTTONS). */
-#define TITLE_IN_BUTTONS    0xFF0
+#ifdef MUGEN_PLATFORM_ANDROID
+#define TITLE_IN_BUTTONS SCREEN_IN_CONFIRM
+#else
+#define TITLE_IN_BUTTONS 0xFF0
+#endif
 
 #define KEYCONFIG_ENTRIES   11      /* up, down, left, right, a, b, c, x, y, z, start */
 #define KEYCONFIG_ITEMS     14      /* "Config all", the entries, "Default", "Exit" */
@@ -676,6 +680,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
 
     memset(st, 0, sizeof(*st));
     g_motifOptions.tab = g_motifOptions.row = g_motifOptions.side = g_motifOptions.entered = 0;
+    g_motifOptions.pad_open = 0;
     font = Options_GetFont();
     st->font = font;
     st->line_h = font->spacing_y + font->size_h;
@@ -957,16 +962,96 @@ static int Options_RowCount(int tab)
     return n;
 }
 
+static PadMenu pad_menu;
+
+static void Options_MovePad(MotifOptions *ui, int input, int back)
+{
+    const OptionInfo *oi = &g_game->option_info;
+    if (back) {
+        if (ui->pad_choice >= 0) ui->pad_choice = -1;
+        else ui->pad_open = 0;
+        Title_PlaySnd(oi->cancel_snd);
+        return;
+    }
+    int step = !!(input & SCREEN_IN_DOWN) - !!(input & SCREEN_IN_UP);
+    int column = !!(input & SCREEN_IN_RIGHT) - !!(input & SCREEN_IN_LEFT);
+    if (ui->pad_choice < 0) {
+        int side = column ? column > 0 : ui->pad_slot / 8;
+        ui->pad_slot = side * 8 + (ui->pad_slot + step + 8) % 8;
+        if (input & SCREEN_IN_CONFIRM) {
+            ui->pad_choice = 0;
+            for (int i = 0; i < pad_menu.count; i++)
+                if (!strcmp(pad_menu.labels[ui->pad_slot], pad_menu.labels[PAD_MENU_SLOTS+i])) ui->pad_choice = i;
+            Title_PlaySnd(oi->done_snd);
+        }
+    } else {
+        int n = pad_menu.count;
+        ui->pad_choice = (ui->pad_choice + step + 7*column + 8*n) % n;
+        if (input & SCREEN_IN_CONFIRM) {
+            if (Mugen_AndroidPadMenu(&pad_menu, ui->pad_slot, ui->pad_choice)) {
+                ui->pad_choice = -1;
+                Title_PlaySnd(oi->done_snd);
+            } else Title_PlaySnd(oi->cancel_snd);
+        }
+    }
+    if (step || column) Title_PlaySnd(oi->move_snd);
+}
+
+static void Options_DrawPad(const MotifOptions *ui)
+{
+    /* Centres correspond to the controller in tools/screenpack/controller.js. */
+    static const int pos[PAD_MENU_SLOTS][2] = {
+        {462,162},{462,212},{461,303},{413,351},{509,351},{461,399},{551,309},{550,455},
+        {818,162},{818,212},{819,303},{771,351},{867,351},{819,399},{729,309},{730,455}
+    };
+    static const char *const names[PAD_MENU_SLOTS] = {
+        "L2","L1","UP","LEFT","RIGHT","DOWN","SELECT","L3","R2","R1","Y","X","B","A","START","R3"
+    };
+    int slot = ui->pad_slot;
+    MotifUI_Art(36, 0, 0, 0);
+    if (ui->pad_choice < 0)
+        MotifUI_Art(36, 1, pos[slot][0]-39, pos[slot][1]-39);
+    for (int i = 0; i < PAD_MENU_SLOTS; i++) {
+        int x = i < 8 ? 165 : 1115, y = 147 + (i%8)*62;
+        if (i == slot) MotifUI_Art(36, 2, x-160, y-34);
+        MotifUI_Text(names[i], x-96, y-1, 69, 23, i == slot ? 1 : 2);
+        /* Keep the keyboard shortcut in the picker, with the concise label on the controller. */
+        char label[PAD_LABEL];
+        strcpy(label, pad_menu.labels[i]);
+        char *shortcut = strstr(label, "  (");
+        if (shortcut) *shortcut = 0;
+        MotifUI_Text(label, x+38, y-1, 166, 24, i == slot ? 1 : 0);
+    }
+    if (ui->pad_choice >= 0) {
+        int first = ui->pad_choice-3;
+        if (first > pad_menu.count-7) first = pad_menu.count-7;
+        if (first < 0) first = 0;
+        char heading[64];
+        snprintf(heading, sizeof heading, "%s   %d OF %d", names[slot], ui->pad_choice+1, pad_menu.count);
+        MotifUI_Text(heading, 640, 125, 350, 31, 1);
+        for (int i = first; i < first+7 && i < pad_menu.count; i++) {
+            int y = 189 + (i-first)*65;
+            int active = i == ui->pad_choice;
+            MotifUI_Row(active ? 2 : 3, 640-286*.8f, y-40, .8f);
+            MotifUI_Text(pad_menu.labels[PAD_MENU_SLOTS+i], 640, y-1, 297, active ? 32 : 27, 0);
+        }
+    }
+}
+
 /* Return -1 when the input was handled by the category picker. Otherwise,
  * pass the selected row and its input on to the native settings handlers. */
 static int Options_NavigateTabs(OptionsState *st, int input, int *key)
 {
     MotifOptions *ui = &g_motifOptions;
     const OptionInfo *oi = &g_game->option_info;
-    const int confirm = 1 << (KEY_A - 1), cancel = 1 << (KEY_B - 1);
+    const int confirm = SCREEN_IN_CONFIRM, cancel = SCREEN_IN_BACK;
     int back = (input & cancel) || *key == SDLK_ESCAPE;
     *key = 0;
 
+    if (ui->pad_open && !g_quitRequested) {
+        Options_MovePad(ui, input, back);
+        return -1;
+    }
     if (st->menu == OPTIONS_MENU_ABOUT || st->prompt) {
         if (back) *key = SDLK_ESCAPE;
         return back ? 0 : input & (confirm | SCREEN_IN_LEFT | SCREEN_IN_RIGHT);
@@ -985,7 +1070,7 @@ static int Options_NavigateTabs(OptionsState *st, int input, int *key)
     if (input & SCREEN_IN_START) {
         st->menu = OPTIONS_MENU_MAIN;
         st->cursor[0] = st->cursor[1] = OPTIONS_DEFAULTS;
-        return SCREEN_IN_START;
+        return SCREEN_IN_CONFIRM;
     }
     if (!ui->entered) {
         int column = ui->tab / 3, row = ui->tab % 3;
@@ -1283,8 +1368,12 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             break;
         case 2:
 #if defined(MUGEN_PLATFORM_ANDROID)
-            /* MUGEN-UNLEASHED (D-072): the pad buttons are remapped in the app's Controls screen, opened over the game */
-            if (s_android_pads > 0) {
+            if (g_motifOptions.enabled && g_motifOptions.controller && Mugen_AndroidPadMenu(&pad_menu, -1, -1)) {
+                g_motifOptions.pad_open = 1;
+                g_motifOptions.pad_slot = 13; /* A */
+                g_motifOptions.pad_choice = -1;
+                Title_PlaySnd(oi->done_snd);
+            } else if (s_android_pads > 0) {
                 Title_PlaySnd(oi->done_snd);
                 Mugen_AndroidOpenControls(2);       /* only the gamepad (D-073) */
             }
@@ -1297,7 +1386,11 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             break;
         case 3:
             Title_PlaySnd(oi->done_snd);
+#ifdef MUGEN_PLATFORM_ANDROID
+            Mugen_AndroidPadMenu(&pad_menu, PAD_MENU_SLOTS, -1);
+#else
             *Options_InputValue(g_game, side, 1) = 0;
+#endif
             st->accept = 0;
             break;
         case 4:
@@ -1592,6 +1685,10 @@ static void Options_DrawTabs(OptionsState *st)
 {
     MotifOptions *ui = &g_motifOptions;
     MotifUI_Art(1, 0, 0, 0);
+    if (ui->pad_open) {
+        Options_DrawPad(ui);
+        return;
+    }
     for (int i = 0; i < TAB_COUNT; i++)
         MotifUI_Art(i == ui->tab ? 31 : 32, i, ui->cards[i][0], ui->cards[i][1]);
     MotifUI_Art(30, ui->entered ? ui->tab : TAB_COUNT, 355, 0);
@@ -1620,7 +1717,7 @@ static void Options_DrawTabs(OptionsState *st)
     }
     if (ui->entered && ui->tab == TAB_VIDEO)
         MotifUI_Text("Restart to apply", 640, 600, 384, 25, 0);
-    if (ui->entered && ui->tab == TAB_INPUT && s_android_pads == 0)
+    if (ui->entered && ui->tab == TAB_INPUT && !ui->controller && s_android_pads == 0)
         MotifUI_Text("Connect a gamepad for joystick config", 640, 593, 465, 24, 0);
     if (st->prompt) {
         MotifUI_Art(35, 1, 300, 220);
@@ -2095,6 +2192,15 @@ int KeyConfig_Run(int joystick, int ticks)
                 g_keyQueue.read = 0;
             }
         }
+#ifdef MUGEN_PLATFORM_ANDROID
+        /* The raw capture phase must still allow binding A and B themselves. */
+        if (!state && key > 0 && !(key & 0x200)) {
+            for (int i = 0; i < 2; i++) {
+                if (key == g->input_keys[i][KEY_A]) accept = 1;
+                if (key == g->input_keys[i][KEY_B]) key = SDLK_ESCAPE;
+            }
+        }
+#endif
         button = pad & ~0x60;
         if (key == SDLK_RETURN || (unsigned int)(button - 5) <= 26) {
             accept = 1;
@@ -2445,7 +2551,12 @@ int Training_HandleKey(int code)
             g->training_cursor = 0;
         }
         g->training_value = values[g->training_cursor];
+#ifdef MUGEN_PLATFORM_ANDROID
+    } else if (code == Input_TranslateKey(keys[KEY_A]) || code == Input_TranslateKey(keys[KEY_B]) ||
+               code == SDLK_ESCAPE) {
+#else
     } else if (Keys_IsButtonCode(keys, code) || code == SDLK_ESCAPE) {
+#endif
         result = 1;
     }
     values[g->training_cursor] = g->training_value;

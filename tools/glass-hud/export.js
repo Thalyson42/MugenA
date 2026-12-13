@@ -113,6 +113,11 @@
   clear();poly([[1,1],[20,5],[11,29]],'#84d7fc',ink,1.6);
   poly([[1,1],[20,5],[8,9]],ice);save(1,4,0,0,22,31);
   clear();star(ctx,14,14,9);save(1,5,0,0,28,28);
-  clear();ctx.font='bold 50px sans-serif';ctx.fillStyle='white';ctx.fillText('∞',4,47);save(1,6,0,0,60,60);
+  // Symmetric around the same (640,73) anchor as the digits, independent of font metrics.
+  clear();
+  const infinity=new Path2D('M30 30 C22 19 18 18 14 18 C1 18 1 42 14 42 C24 42 36 18 46 18 C59 18 59 42 46 42 C42 42 38 41 30 30 Z');
+  paint(infinity,null,ink,10);
+  paint(infinity,null,gradient(0,17,0,43,'#fff','#b2e9ff','#fff'),6);
+  save(1,6,0,0,60,60);
   return {sprites,layout};
 }

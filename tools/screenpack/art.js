@@ -105,11 +105,16 @@ async () => {
     for(let i=33;i<=126;i++){
       const x=(i%16)*20+10,y=Math.floor((i-32)/16)*28+13;
       const ch=String.fromCharCode(i).toUpperCase(),col=['silver',gold,blue][b];
+      // Italic strokes may extend beyond their cell and leave stray pixels
+      // on adjacent sprites, most visible on the enlarged combo digits.
+      ctx.save();
+      ctx.beginPath();ctx.rect(x-10,y-13,20,28);ctx.clip();
       if(glyphs[ch])type(ch,x,y,20,col,16);
       else {
         ctx.textAlign='center';ctx.fillStyle=b?col:ice;
         ctx.font='bold 18px sans-serif';ctx.fillText(ch,x,y+7,18);
       }
+      ctx.restore();
     }
     save(90,b);
   }

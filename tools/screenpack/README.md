@@ -53,3 +53,10 @@ painéis em ordem de leitura. O painel 100 pertence ao cenário.
 O grupo 1 contém o fundo e o cabeçalho da seleção. Os grupos 10 a 13
 guardam base, reflexo e contornos dos dois lados. Os grupos 30 a 35
 guardam os elementos de Options. Os valores e comandos vêm da engine.
+
+O grupo 36 é opcional e habilita Joystick Config dentro de Options no
+Android. Os sprites 0, 1 e 2 são o controle, o anel de foco e a faixa
+selecionada. As posições em `controller.js` correspondem a `Options_DrawPad`.
+O Android fornece as atribuições e os nomes dos comandos ao abrir a tela e
+depois de editar um botão. Sem esses sprites, o menu usa a tela simples do
+aplicativo. O editor touch compartilha o layout e as áreas de toque da luta.

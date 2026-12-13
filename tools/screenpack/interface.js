@@ -107,5 +107,6 @@ async () => {
   glass([[335,269],[894,242],[945,298],[914,449],[383,474],[323,404]],
         [322,241,626,234],()=>{},{color:gold});
   save(35,1,300,220,680,274);
+  controllerSheet(clear,save);
   return {images,config:config.join('\n').trim()};
 }

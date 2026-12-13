@@ -73,6 +73,7 @@ class LauncherActivity : Activity() {
         val needPerm = GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)
         val report = if (needPerm) null else GameData.validate(dir)
         val ready = report != null && report.ok
+        if (ready) TouchPresets(dir).prepare()
         play.isEnabled = ready
         perm.visibility = if (needPerm) android.view.View.VISIBLE else android.view.View.GONE
         status.text = when {

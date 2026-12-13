@@ -2,284 +2,333 @@ package io.github.thalyson42.mugen
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.text.InputFilter
-import android.widget.EditText
+import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
+import android.text.InputFilter
+import android.view.Gravity
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
-import android.widget.Button
-import android.widget.ArrayAdapter
-import android.widget.CheckBox
-import android.widget.Spinner
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.TextView
-import android.widget.Toast
+import android.view.WindowManager
+import android.widget.*
 
-/**
- * P10 (D-040): own Kotlin settings screen (the engine's title/keybind screens are drawn by the engine, are touch-hostile
- * and know nothing about pads). Size, opacity, layout reset, gamepad remapping (press the
- * wanted pad button) and the list of connected devices. Keyboards are configured in the engine's own key screen
- * (mugen.cfg), which [KeyMap] follows.
- *
- * P13b (D-073): three views of the same screen, picked by [EXTRA_MODE]: everything (the launcher's "Controles"), only the
- * touch controls (the engine's Options > Touch Config) or only the gamepad (Options > Input Config > Joystick Config).
- */
+/** Shared touch editor and a plain pad picker for motifs without controller artwork. */
 class ControlsActivity : Activity() {
     companion object {
         const val EXTRA_MODE = "mode"
         const val MODE_ALL = 0
         const val MODE_TOUCH = 1
         const val MODE_PAD = 2
-        const val WAIT_PAUSE = 100              // `waiting` while the pause button of the gamepad is being chosen (P17)
     }
 
-    private var waiting = -1                      // Act.* being remapped, or -1
-    private val padButtons = arrayOfNulls<Button>(Act.COUNT)
-    private var info: TextView? = null
-    private var pauseBtnPad: Button? = null
-    private var extraBox: LinearLayout? = null
-    private var extraAdd: Button? = null
+    private lateinit var preview: TouchOverlay
+    private lateinit var tools: LinearLayout
+    private lateinit var presets: TouchPresets
+    private val layout get() = InputPrefs.layout
+    private val current get() = layout.buttons.getOrNull(preview.selected)
+    private val mode get() = intent.getIntExtra(EXTRA_MODE, MODE_ALL)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.also {
+                it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         InputPrefs.load(this)
-        val mode = intent.getIntExtra(EXTRA_MODE, MODE_ALL)
-        val showFolder = mode == MODE_ALL
-        val showTouch = mode != MODE_PAD
-        val showPad = mode != MODE_TOUCH
-        title = when (mode) { MODE_TOUCH -> "Controles de toque"; MODE_PAD -> "Controle (gamepad)"; else -> "Controles" }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
-        setContentView(ScrollView(this).apply { addView(col) })
+        presets = TouchPresets(GameFolder.current(this))
+        if (mode == MODE_TOUCH) editor() else settings()
+    }
 
-        if (showFolder) {
-            val folder = TextView(this).apply { textSize = 14f; text = "Pasta do M.U.G.E.N:\n" + GameFolder.current(this@ControlsActivity).absolutePath }
-            col.addView(folder)
-            col.addView(Button(this).apply {
-                text = "Trocar pasta do M.U.G.E.N"
-                setOnClickListener {
-                    @Suppress("DEPRECATION")
-                    startActivityForResult(GameFolder.pickIntent(), 1)
+    @Suppress("DEPRECATION")
+    override fun onWindowFocusChanged(focus: Boolean) {
+        super.onWindowFocusChanged(focus)
+        if (focus) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) finish()
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A && currentFocus != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) currentFocus?.performClick()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun dialog() = AlertDialog.Builder(this).setOnKeyListener { dialog, code, event ->
+        when (code) {
+            KeyEvent.KEYCODE_BUTTON_B -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) dialog.cancel()
+                true
+            }
+            KeyEvent.KEYCODE_BUTTON_A -> {
+                // Use Android's standard ListView/positive/negative button activation.
+                (dialog as AlertDialog).window?.superDispatchKeyEvent(
+                    KeyEvent(event.action, KeyEvent.KEYCODE_DPAD_CENTER)) == true
+            }
+            else -> false
+        }
+    }
+
+    private fun message(text: String) = Toast.makeText(this,text,Toast.LENGTH_SHORT).show()
+
+    private fun action(label: String, fn: () -> Unit) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 14f
+        setOnClickListener { fn() }
+    }
+
+    private fun settings() {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        setContentView(ScrollView(this).apply { addView(col) })
+        if (mode == MODE_ALL) {
+            col.addView(action("Choose game folder") {
+                @Suppress("DEPRECATION")
+                startActivityForResult(GameFolder.pickIntent(),1)
+            })
+            col.addView(action("Touch controls") {
+                startActivity(Intent(this,ControlsActivity::class.java).putExtra(EXTRA_MODE,MODE_TOUCH))
+            })
+        }
+        col.addView(TextView(this).apply { text = GamepadInput.describe() })
+        PadBindings.codes.forEachIndexed { i,code ->
+            val b = Button(this)
+            fun refresh() { b.text = PadBindings.names[i] + "   /   " + Commands.label(PadBindings.action(code)) }
+            refresh()
+            b.setOnClickListener {
+                choose(PadBindings.names[i], PadBindings.choices, PadBindings.action(code)) {
+                    PadBindings.bind(i,PadBindings.choices.indexOf(it))
+                    refresh()
+                }
+            }
+            col.addView(b)
+        }
+        col.addView(action("Reset joystick") { PadBindings.reset(); recreate() })
+        col.addView(action("Done") { finish() })
+    }
+
+    @Deprecated("Activity result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if (requestCode == 1 && resultCode == RESULT_OK) {
+            val error = data?.data?.let { GameFolder.onPicked(this,it) }
+            if (error != null) message(error) else TouchPresets(GameFolder.current(this)).prepare()
+            recreate()
+        }
+    }
+
+    private fun LinearLayout.tool(label: String, fn: () -> Unit) {
+        val button = action(label,fn).apply {
+            setPadding(2,0,2,0)
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            textSize = 12f
+            if (android.os.Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(8,14,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+        addView(button,LinearLayout.LayoutParams(0,-1,1f))
+    }
+
+    private fun editor() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val top = LinearLayout(this)
+        top.tool("Opacity") { slider("Opacity",.3f,2.5f,layout.opacity) { layout.opacity = it } }
+        top.tool("Create button") { change(null) }
+        top.tool("Reset") {
+            dialog().setMessage("Reset all touch controls to their defaults?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Reset") { _,_ ->
+                    install(TouchLayout.fromLegacy(),"")
+                }.show()
+        }
+        top.tool("Save preset") {
+            if (InputPrefs.preset.isBlank()) newPreset() else save(InputPrefs.preset,true)
+        }
+        top.tool("Save new preset") { newPreset() }
+        top.tool("Load preset") { loadPreset() }
+        top.tool("Done") { InputPrefs.save(); finish() }
+        panel.addView(top,LinearLayout.LayoutParams(-1,0,1f))
+        tools = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        panel.addView(tools,LinearLayout.LayoutParams(-1,0,1f))
+        preview = TouchOverlay(this,true)
+        preview.onSelection = { updateTools() }
+        // Fit a full, unobstructed copy of the game surface below the two toolbars.
+        val area = FrameLayout(this)
+        area.addView(preview,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+        area.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ ->
+            if (panel.height > 0) {
+                val w = area.height * panel.width / panel.height
+                if (preview.layoutParams.width != w) preview.layoutParams = FrameLayout.LayoutParams(w,-1,Gravity.CENTER)
+            }
+        }
+        panel.addView(area,LinearLayout.LayoutParams(-1,0,7f))
+        setContentView(panel)
+        updateTools()
+    }
+
+    private fun updateTools() {
+        tools.removeAllViews()
+        val b = current
+        if (b == null && preview.selected != TouchOverlay.PAD) {
+            tools.addView(TextView(this).apply {
+                text = InputPrefs.preset.ifBlank { "Select or drag a button" }
+                setTextColor(0xffb4def5.toInt())
+                gravity = Gravity.CENTER
+                maxLines = 1
+            },LinearLayout.LayoutParams(0,-1,2f))
+            tools.tool("P${InputPrefs.overlayPlayer+1}") {
+                InputPrefs.overlayPlayer = 1 - InputPrefs.overlayPlayer
+                changed()
+            }
+            tools.tool(if (InputPrefs.debugForce) "Debug keys ON" else "Allow debug keys") {
+                InputPrefs.debugForce = !InputPrefs.debugForce
+                changed()
+            }
+            tools.tool(if (InputPrefs.pauseMenu) "Pause menu ON" else "Pause menu OFF") {
+                InputPrefs.pauseMenu = !InputPrefs.pauseMenu
+                changed()
+            }
+            return
+        }
+        tools.tool("Resize") {
+            if (b == null) slider("D-pad size",.08f,.4f,layout.padRadius) { layout.padRadius = it }
+            else slider("Button size",.03f,.24f,b.radius) { b.radius = it }
+        }
+        if (b != null) {
+            tools.tool("Command") { change(b) }
+            tools.tool("Macro") { macro(b) }
+            tools.tool("Remove") {
+                layout.buttons.removeAt(preview.selected)
+                preview.select(TouchOverlay.NONE)
+                changed()
+            }
+        }
+        tools.tool("Deselect") { preview.select(TouchOverlay.NONE) }
+    }
+
+    private fun changed() {
+        InputPrefs.save()
+        updateTools()
+        preview.invalidate()
+    }
+
+    private fun install(newLayout: TouchLayout, name: String) {
+        InputPrefs.layout = newLayout
+        InputPrefs.preset = name
+        preview.reloadPrefs()
+        changed()
+    }
+
+    private fun slider(title: String, low: Float, high: Float, initial: Float, set: (Float) -> Unit) {
+        val bar = SeekBar(this).apply {
+            max = 100
+            progress = ((initial-low)*100/(high-low)).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+                override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) {
+                    if (user) { set(low + (high-low)*p/100); preview.invalidate() }
                 }
             })
         }
-
-        fun label(t: String) = TextView(this).apply { text = t; textSize = 16f; setPadding(0, 24, 0, 4) }.also { col.addView(it) }
-
-        if (showTouch) {
-        label("Tamanho dos controles")
-        col.addView(SeekBar(this).apply {
-            max = 100
-            progress = ((InputPrefs.scale - 0.6f) / 1.0f * 100).toInt()
-            setOnSeekBarChangeListener(listener { InputPrefs.scale = 0.6f + it / 100f; InputPrefs.save() })
-        })
-        label("Opacidade")
-        col.addView(SeekBar(this).apply {
-            max = 100
-            progress = ((InputPrefs.opacity - 0.3f) / 2.2f * 100).toInt()
-            setOnSeekBarChangeListener(listener { InputPrefs.opacity = 0.3f + it / 100f * 2.2f; InputPrefs.save() })
-        })
-        col.addView(CheckBox(this).apply {
-            text = "Toque comanda o jogador 2 (em vez do 1)"; isChecked = InputPrefs.overlayPlayer == 1
-            setOnCheckedChangeListener { _, v -> InputPrefs.overlayPlayer = if (v) 1 else 0; InputPrefs.save() }
-        })
-        label("Pausa e atalhos de debug")
-        col.addView(CheckBox(this).apply {
-            text = "Mostrar o botão de pausa (II, ao lado do ESC)"; isChecked = InputPrefs.pauseButton
-            setOnCheckedChangeListener { _, v -> InputPrefs.pauseButton = v; InputPrefs.save() }
-        })
-        col.addView(CheckBox(this).apply {
-            text = "A pausa abre o menu de pausa (com os atalhos de debug)"; isChecked = InputPrefs.pauseMenu
-            setOnCheckedChangeListener { _, v -> InputPrefs.pauseMenu = v; InputPrefs.save() }
-        })
-        col.addView(CheckBox(this).apply {
-            text = "Permitir as teclas de debug (como AllowDebugKeys = 1 no mugen.cfg)"; isChecked = InputPrefs.debugForce
-            setOnCheckedChangeListener { _, v -> InputPrefs.debugForce = v; InputPrefs.save() }
-        })
-        col.addView(Button(this).apply {
-            text = "Restaurar posição dos controles"
-            setOnClickListener { InputPrefs.resetLayout(); InputPrefs.save(); text = "Posição restaurada" }
-        })
-        label("Dica: na partida, segure o botão redondo (canto superior esquerdo) para mover os controles (inclusive os botões extras).")
-
-        label("Botões extras: macros (várias ações de uma vez, por exemplo A+B ou ↓+C) ou atalhos de debug do M.U.G.E.N")
-        extraBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(extraBox)
-        extraAdd = Button(this).apply {
-            text = "Adicionar botão extra"
-            setOnClickListener {
-                if (InputPrefs.extraCount >= InputPrefs.MAX_EXTRA) {
-                    Toast.makeText(this@ControlsActivity, "Máximo de ${InputPrefs.MAX_EXTRA} botões extras", Toast.LENGTH_SHORT).show()
-                } else {
-                    editExtra(-1)   /* nothing is created until the dialog is saved with at least one action */
-                }
-            }
-        }
-        col.addView(extraAdd)
-        refreshExtras()
-        }
-
-        if (showPad) {
-        label("Gamepad: toque numa ação e aperte o botão desejado")
-        for (a in 0 until Act.COUNT) {
-            if (a <= Act.RIGHT) continue          // d-pad and left stick are fixed
-            val b = Button(this).apply { setOnClickListener { waiting = a; refreshPadButtons() } }
-            padButtons[a] = b
-            col.addView(b)
-        }
-        col.addView(Button(this).apply {
-            text = "Restaurar mapeamento do gamepad"
-            setOnClickListener { InputPrefs.resetPadMap(); InputPrefs.save(); waiting = -1; refreshPadButtons() }
-        })
-        label("Pausa (abre o menu de pausa, ou pausa direto se o menu estiver desligado). Esse botão não vale para o jogo.")
-        pauseBtnPad = Button(this).apply { setOnClickListener { waiting = WAIT_PAUSE; refreshPadButtons() } }
-        col.addView(pauseBtnPad)
-        col.addView(Button(this).apply {
-            text = "Sem botão de pausa no controle"
-            setOnClickListener { InputPrefs.padPause = 0; InputPrefs.save(); waiting = -1; refreshPadButtons() }
-        })
-        label("Teclado físico: use a tela de teclas do próprio jogo (Configuração).")
-        info = label("")
-        refreshPadButtons()
-        }
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 1 && resultCode == RESULT_OK) {
-            val err = data?.data?.let { GameFolder.onPicked(this, it) }
-            recreate()
-            if (err != null) android.widget.Toast.makeText(this, err, android.widget.Toast.LENGTH_LONG).show()
-            else android.widget.Toast.makeText(this, "Pasta salva. Volte à tela inicial para jogar.", android.widget.Toast.LENGTH_LONG).show()
-        }
-    }
-
-    /** Rebuilds the list of extra buttons (P13b, D-074). */
-    private fun refreshExtras() {
-        val box = extraBox ?: return
-        box.removeAllViews()
-        for (k in 0 until InputPrefs.extraCount) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(TextView(this).apply {
-                text = "Botão ${k + 1}: " + InputPrefs.extraText(k)
-                textSize = 16f
-                setPadding(0, 16, 16, 16)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(Button(this).apply { text = "Editar"; setOnClickListener { editExtra(k) } })
-            row.addView(Button(this).apply { text = "Remover"; setOnClickListener { InputPrefs.removeExtra(k); refreshExtras() } })
-            box.addView(row)
-        }
-        extraAdd?.isEnabled = InputPrefs.extraCount < InputPrefs.MAX_EXTRA
-    }
-
-    /** Dialog of one extra button: which actions it presses, its name and its size. */
-    private fun editExtra(k: Int) {
-        val isNew = k < 0
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 24, 40, 0) }
-        val wasDbg = !isNew && InputPrefs.exDbg[k] >= 0
-        val kind = Spinner(this).apply {
-            adapter = ArrayAdapter(this@ControlsActivity, android.R.layout.simple_spinner_dropdown_item,
-                arrayOf("Ações do jogo (macro)", "Atalho de debug"))
-            setSelection(if (wasDbg) 1 else 0)
-        }
-        box.addView(kind)
-        val actsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val checks = ArrayList<CheckBox>()
-        for (a in 0 until InputPrefs.EXTRA_ACTS) {
-            val cb = CheckBox(this).apply { text = Act.NAMES[a]; isChecked = !isNew && !wasDbg && (InputPrefs.exMask[k] and (1 shl a)) != 0 }
-            checks.add(cb)
-            actsBox.addView(cb)
-        }
-        box.addView(actsBox)
-        val dbgSp = Spinner(this).apply {
-            adapter = ArrayAdapter(this@ControlsActivity, android.R.layout.simple_spinner_dropdown_item,
-                DebugShortcuts.ITEMS.map { DebugShortcuts.GROUPS[it.group] + " · " + it.label + " (" + it.shortcut + ")" })
-            val cur = if (wasDbg) DebugShortcuts.ITEMS.indexOfFirst { it.id == InputPrefs.exDbg[k] } else 0
-            setSelection(if (cur >= 0) cur else 0)
-        }
-        box.addView(dbgSp)
-        val syncKind = {
-            val d = kind.selectedItemPosition == 1
-            actsBox.visibility = if (d) android.view.View.GONE else android.view.View.VISIBLE
-            dbgSp.visibility = if (d) android.view.View.VISIBLE else android.view.View.GONE
-        }
-        syncKind()
-        kind.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) { syncKind() }
-            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
-        }
-        val name = EditText(this).apply {
-            hint = "Nome (vazio = automático; até 4 letras)"
-            setText(if (isNew) "" else InputPrefs.exLabel[k])
-            filters = arrayOf(InputFilter.LengthFilter(4))
-        }
-        box.addView(name)
-        box.addView(TextView(this).apply { text = "Tamanho"; setPadding(0, 16, 0, 0) })
-        val size = SeekBar(this).apply {
-            max = 100
-            progress = (((if (isNew) 1f else InputPrefs.exScale[k]) - 0.6f) * 100).toInt()
-        }
-        box.addView(size)
-        val dlg = AlertDialog.Builder(this)
-            .setTitle(if (isNew) "Novo botão extra" else "Botão extra ${k + 1}")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Salvar", null)
-            .setNegativeButton("Cancelar", null)
-            .create()
-        dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                var m = 0
-                val dbgKind = kind.selectedItemPosition == 1
-                for (i in checks.indices) if (checks[i].isChecked) m = m or (1 shl i)
-                if (m == 0 && !dbgKind) {
-                    Toast.makeText(this, "Marque pelo menos uma ação", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val idx = if (isNew) InputPrefs.addExtra() else k
-                if (idx >= 0) {
-                    InputPrefs.exDbg[idx] = if (dbgKind) DebugShortcuts.ITEMS[dbgSp.selectedItemPosition].id else -1
-                    InputPrefs.exMask[idx] = if (dbgKind) 0 else m
-                    InputPrefs.exLabel[idx] = name.text.toString().trim()
-                    InputPrefs.exScale[idx] = 0.6f + size.progress / 100f
-                    InputPrefs.save()
-                }
-                refreshExtras()
-                dlg.dismiss()
-            }
-        }
+        var confirmed = false
+        val dlg = dialog().setTitle(title).setView(bar)
+            .setNegativeButton("Cancel",null).setPositiveButton("OK") { _,_ -> confirmed = true; changed() }.create()
+        // Keep the edited control visible as the slider moves.
+        dlg.window?.apply { setGravity(Gravity.TOP); clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) }
+        dlg.setOnDismissListener { if (!confirmed) { set(initial); preview.invalidate() } }
         dlg.show()
     }
 
-    private fun listener(f: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { if (user) f(p) }
-        override fun onStartTrackingTouch(s: SeekBar) {}
-        override fun onStopTrackingTouch(s: SeekBar) {}
+    private fun choose(title: String, ids: List<Int>, initial: Int, accept: (Int) -> Unit) {
+        var choice = ids.indexOf(initial).coerceAtLeast(0)
+        dialog().setTitle(title)
+            .setSingleChoiceItems(ids.map(Commands::description).toTypedArray(),choice) { _,i -> choice = i }
+            .setNegativeButton("Cancel",null).setPositiveButton("OK") { _,_ -> accept(ids[choice]) }.show()
     }
 
-    private fun refreshPadButtons() {
-        for (a in 0 until Act.COUNT) {
-            val b = padButtons[a] ?: continue
-            b.text = Act.NAMES[a] + ": " + if (waiting == a) "aperte um botão..." else KeyEvent.keyCodeToString(InputPrefs.padMap[a]).removePrefix("KEYCODE_")
+    private fun change(b: TouchButton?) {
+        if (b == null && layout.buttons.size >= TouchLayout.LIMIT) {
+            message("Button limit reached")
+            return
         }
-        pauseBtnPad?.text = "Pausa: " + if (waiting == WAIT_PAUSE) "aperte um botão..." else
-            if (InputPrefs.padPause == 0) "nenhum" else KeyEvent.keyCodeToString(InputPrefs.padPause).removePrefix("KEYCODE_")
-        info?.text = "Dispositivos: " + GamepadInput.describe() + "\nTeclas lidas do mugen.cfg: " + KeyMap.description
-    }
-
-    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (waiting >= 0 && e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && GamepadInput.isPad(e.source) &&
-            e.keyCode != KeyEvent.KEYCODE_BACK) {
-            if (waiting == WAIT_PAUSE) InputPrefs.padPause = e.keyCode else InputPrefs.padMap[waiting] = e.keyCode
-            InputPrefs.save()
-            waiting = -1
-            refreshPadButtons()
-            return true
+        choose(if (b == null) "Create button" else "Change command",Commands.ids,b?.actions?.first() ?: Act.A) {
+            if (b == null) {
+                layout.buttons.add(TouchButton(.5f,.5f,.075f,listOf(it)))
+                preview.select(layout.buttons.lastIndex)
+            } else {
+                b.actions = listOf(it)
+                b.label = ""
+            }
+            changed()
         }
-        return super.dispatchKeyEvent(e)
     }
 
-    override fun onGenericMotionEvent(e: MotionEvent): Boolean = super.onGenericMotionEvent(e)
+    private fun macro(b: TouchButton) {
+        val flags = BooleanArray(Act.COUNT) { it in b.actions }
+        val dlg = dialog().setTitle("Press together")
+            .setMultiChoiceItems(Act.NAMES,flags) { _,i,on -> flags[i] = on }
+            .setNegativeButton("Cancel",null).setPositiveButton("OK",null).show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val ids = flags.indices.filter { flags[it] }
+            if (ids.size < 2) message("Choose at least two commands")
+            else {
+                b.actions = ids
+                b.label = ""
+                changed()
+                dlg.dismiss()
+            }
+        }
+    }
+
+    private fun newPreset() {
+        val field = EditText(this).apply {
+            hint = "Preset name"
+            setSingleLine()
+            filters = arrayOf(InputFilter.LengthFilter(48))
+        }
+        val dlg = dialog().setTitle("Save new preset").setView(field)
+            .setNegativeButton("Cancel",null).setPositiveButton("OK",null).show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val name = field.text.toString().trim()
+            when {
+                !presets.valid(name) -> field.error = "Enter a valid file name"
+                presets.names().any { it.equals(name,true) } -> field.error = "Name already in use"
+                save(name,false) -> dlg.dismiss()
+            }
+        }
+    }
+
+    private fun save(name: String, replace: Boolean): Boolean = try {
+        presets.save(name,layout,replace)
+        InputPrefs.preset = name
+        preview.select(TouchOverlay.NONE)
+        changed()
+        message("Saved $name")
+        true
+    } catch (_: Exception) {
+        message("Could not save preset. Check game folder access.")
+        false
+    }
+
+    private fun loadPreset() {
+        val names = presets.names()
+        if (names.isEmpty()) {
+            message("No presets in this game folder")
+            return
+        }
+        dialog().setTitle("Load preset").setNegativeButton("Cancel",null)
+            .setItems(names.toTypedArray()) { _,i ->
+                try { install(presets.load(names[i]),names[i]) }
+                catch (_: Exception) { message("Cannot read this preset") }
+            }.show()
+    }
 }

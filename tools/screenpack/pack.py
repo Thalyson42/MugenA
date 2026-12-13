@@ -130,6 +130,7 @@ def export(browser, url):
       return {section,category,heading,row:settingRow,
               meter(n){section(2);state.master= Math.round(n*102/20)-1;meter();}};
     })();""")
+    page.add_script_tag(path=str(HERE/"controller.js"))
     ui = page.evaluate((HERE/'interface.js').read_text())
     interface = Sprites()
     for group, number, png in ui['images']:

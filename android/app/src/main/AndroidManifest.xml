@@ -41,7 +41,9 @@
         <activity
             android:name=".ControlsActivity"
             android:exported="false"
-            android:label="Controles" />
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:label="Controls" />
         <!-- P11 M11.1 (D-061): renderer and resolution, written to data/mugen.cfg -->
         <activity
             android:name=".VideoActivity"

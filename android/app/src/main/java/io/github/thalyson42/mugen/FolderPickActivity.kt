@@ -72,6 +72,7 @@ class FolderPickActivity : Activity() {
             refuse(report.message + "\nThe game folder was not changed.")
             return
         }
+        TouchPresets(dir).prepare()
         restart()
     }
 

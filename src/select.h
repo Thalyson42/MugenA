@@ -506,7 +506,13 @@ typedef int (MUGEN_CDECL *ScreenFn)(struct ScreenLoop *screen, void *state);
 #define SCREEN_IN_RIGHT     0x002
 #define SCREEN_IN_DOWN      0x004
 #define SCREEN_IN_LEFT      0x008
+#define SCREEN_IN_CONFIRM   0x010
+#define SCREEN_IN_BACK      0x020
+#ifdef MUGEN_PLATFORM_ANDROID
+#define SCREEN_IN_BUTTONS   SCREEN_IN_CONFIRM
+#else
 #define SCREEN_IN_BUTTONS   0x7F0   /* a, b, c, x, y, z, start */
+#endif
 #define SCREEN_IN_START     0x400   /* 1 << (KEY_START - 1), Z is 0x200 */
 
 typedef struct ScreenLoop {
@@ -549,6 +555,18 @@ typedef struct ScreenLoop {
     ScreenFn draw;                  /* 0xA0 */
     ScreenFn overlay;               /* 0xA4 called after drawing a frame (fade bars included), with state */
 } ScreenLoop;
+
+#ifdef MUGEN_PLATFORM_ANDROID
+/* B follows the normal Escape path. Start is a shortcut, never confirmation. */
+static inline void Screen_MenuInput(ScreenLoop *screen)
+{
+    if (screen->kind == 4) return;
+    if (screen->input & SCREEN_IN_BACK) screen->key = 27;
+    unsigned int allowed = SCREEN_IN_UP | SCREEN_IN_DOWN | SCREEN_IN_LEFT | SCREEN_IN_RIGHT | SCREEN_IN_CONFIRM;
+    if (screen->kind == 2 || screen->kind == 3) allowed |= SCREEN_IN_START;
+    screen->input &= allowed;
+}
+#endif
 MUGEN_ASSERT_OFFSET(ScreenLoop, bg, 0x34);
 MUGEN_ASSERT_OFFSET(ScreenLoop, key, 0x54);
 MUGEN_ASSERT_OFFSET(ScreenLoop, done, 0x68);

@@ -100,6 +100,10 @@ class MugenActivity : SDLActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (pauseMenu?.isOpen == true && GamepadInput.isPad(event.source)) {
+            pauseMenu?.onPadMotion(event)
+            return true
+        }
         if (GamepadInput.onMotion(event)) return true
         return super.dispatchGenericMotionEvent(event)
     }

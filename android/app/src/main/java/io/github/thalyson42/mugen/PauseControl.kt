@@ -23,7 +23,8 @@ object PauseControl {
 
     fun flags(): Int = try { Native.fightFlags() } catch (t: Throwable) { 0 }
 
-    fun inFight(): Boolean = (flags() and F_FIGHT) != 0
+    private const val F_TRAINING_MENU = 16
+    fun inFight(): Boolean = (flags() and (F_FIGHT or F_TRAINING_MENU)) == F_FIGHT
     fun paused(): Boolean = (flags() and F_PAUSED) != 0
 
     /** The pause button (touch or gamepad). */
@@ -36,7 +37,7 @@ object PauseControl {
         val f = flags()
         if ((f and F_FIGHT) == 0) {
             Log.i(TAG, "pause: no fight running")
-            m?.context?.let { Toast.makeText(it, "A pausa só funciona durante a luta", Toast.LENGTH_SHORT).show() }
+            m?.context?.let { Toast.makeText(it, "Pause is only available during a fight", Toast.LENGTH_SHORT).show() }
             return
         }
         if (InputPrefs.pauseMenu && m != null) {

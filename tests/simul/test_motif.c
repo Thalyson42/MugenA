@@ -82,6 +82,10 @@ static void ui_extensions(void)
     g_selectRows = g_selectColumns = game.select_info.rows = game.select_info.columns = 8;
     MotifUI_Load(large);
     CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    CHECK(g_motifOptions.controller);
+    missing_group = 36;
+    MotifUI_Load(large);
+    CHECK(g_motifOptions.enabled && !g_motifOptions.controller);
     missing_group = 10;
     MotifUI_Load(large);
     CHECK(!MotifUI_SelectionEnabled() && g_motifOptions.enabled);
@@ -174,14 +178,29 @@ static void selection(void)
     g_selectCells[2].char_index = SELECT_CELL_EMPTY;
     g_selectCells[3].char_index = SELECT_CELL_RANDOM;
     CHECK(SCREEN_IN_START == (1 << (KEY_START - 1)));
+    CHECK(SCREEN_IN_CONFIRM == (1 << (KEY_A - 1)) && SCREEN_IN_BACK == (1 << (KEY_B - 1)));
+    for (int kind = 1; kind <= 10; ++kind) {
+        ScreenLoop input = {.kind = kind, .input = SCREEN_IN_BACK};
+        Screen_MenuInput(&input);
+        CHECK(kind == 4 ? !input.key && input.input == SCREEN_IN_BACK : input.key == 27 && !input.input);
+        input.input = SCREEN_IN_START | SCREEN_IN_CONFIRM | SCREEN_IN_LEFT;
+        Screen_MenuInput(&input);
+        CHECK(input.input == (SCREEN_IN_CONFIRM | SCREEN_IN_LEFT |
+                              (kind >= 2 && kind <= 4 ? SCREEN_IN_START : 0)));
+    }
+    screen.kind = 2;
     screen.input = SCREEN_IN_START;
     Charsel_Update(&screen, &st);
     CHECK(st.cursors[0].col == 0 && st.cursors[0].sel_col == 1);
     CHECK(st.cursors[1].sel_col == 0 && !st.teams[0].char_count);
     screen.input = 1 << (KEY_Z - 1);
+    Screen_MenuInput(&screen);
+    Charsel_Update(&screen, &st);
+    CHECK(!st.teams[0].char_count);
+    screen.input = SCREEN_IN_CONFIRM;
     Charsel_Update(&screen, &st);
     CHECK(st.teams[0].members[0].slots[0].char_index == 1);
-    CHECK(st.teams[0].members[0].slots[0].pal == 5);
+    CHECK(st.teams[0].members[0].slots[0].pal == 0);
     CHECK(last_group == 100 && last_number == 7);
     CHECK(g_selectCells[0].char_index == 0);
     screen.input = 0;

@@ -55,7 +55,7 @@ void MotifUI_Unload(void)
     ui.comic_bg = ui.active_comic_bg = NULL;
     if (ui.art) SpriteSet_Free(ui.art);
     ui.art = NULL;
-    g_motifOptions.enabled = 0;
+    g_motifOptions.enabled = g_motifOptions.controller = g_motifOptions.pad_open = 0;
 }
 
 void MotifUI_Free(void)
@@ -149,6 +149,8 @@ void MotifUI_Reload(Ini *ini)
             (i < 4 && find(ui.art, 33, i) < 0))
             g_motifOptions.enabled = 0;
     }
+    g_motifOptions.controller = g_motifOptions.enabled && find(ui.art, 36, 0) >= 0 &&
+                                find(ui.art, 36, 1) >= 0 && find(ui.art, 36, 2) >= 0;
     if (find(ui.art, 1, 1) < 0) ui.selection = 0;
     for (int i = 0; ui.selection && i <= STAGE_PANE; i++) {
         if (!ui.panes[i].w) continue;

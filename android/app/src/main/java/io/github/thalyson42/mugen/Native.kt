@@ -40,7 +40,7 @@ object Native {
     @JvmStatic
     external fun setStartMode(mode: Int)
 
-    /** P17 (D-095): the engine's state for the pause menu: bit 0 a fight is running, 1 paused, 2 debug keys allowed, 3 console open. */
+    /** P17 (D-095): the engine's state for the pause menu: bit 0 a fight is running, 1 paused, 2 debug keys allowed, 3 console open, 4 training menu active. */
     @JvmStatic
     external fun fightFlags(): Int
 
@@ -73,6 +73,15 @@ object Native {
                 android.util.Log.w("mugen-input", "cannot open the controls screen: $e")
             }
         }
+    }
+
+    /** Called on the SDL thread. A negative slot reads, the slot after R3 resets the map. */
+    @JvmStatic
+    fun padMenu(slot: Int, choice: Int): Array<String> {
+        if (slot == PadBindings.codes.size) PadBindings.reset()
+        else if (slot >= 0) PadBindings.bind(slot,choice)
+        return (PadBindings.codes.map { Commands.description(PadBindings.action(it)) } +
+            PadBindings.choices.map(Commands::description)).toTypedArray()
     }
 
     /** D-079: the app's version name, for the engine's About screen. */

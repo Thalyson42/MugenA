@@ -225,14 +225,28 @@ counter.scale = 1.4,1.4
 framespercount = 60
 
 [Combo]
-pos = 58,281
-start.x = -290
-counter.font = 1,1,1
-counter.text = "%i"
-counter.shake = 1
-text.font = 1,0,1
-text.text = " HITS"
-displaytime = 90
+team1.pos = 58,281
+team1.start.x = -360
+team1.counter.font = 1,1,1
+team1.counter.scale = 2.3,2.3
+team1.counter.text = "%i"
+team1.counter.shake = 1
+team1.text.font = 1,0,1
+team1.text.scale = 1.8,1.8
+team1.text.offset = 12,0
+team1.text.text = "HITS"
+team1.displaytime = 90
+team2.pos = 1222,281
+team2.start.x = 1640
+team2.counter.font = 1,1,-1
+team2.counter.scale = 2.3,2.3
+team2.counter.text = "%i"
+team2.counter.shake = 1
+team2.text.font = 1,0,-1
+team2.text.scale = 1.8,1.8
+team2.counter.offset = -12,0
+team2.text.text = "HITS"
+team2.displaytime = 90
 
 [Round]
 pos = 640,370
