@@ -10,6 +10,8 @@
   main { position:relative; width:min(100vw,177.77778vh); width:min(100vw,177.77778dvh); aspect-ratio:16/9; overflow:hidden; touch-action:none; user-select:none }
   /* A página e as calhas giram juntas. A faixa é mais larga que a diagonal visível. */
   .quadrinhos { position:absolute; inset:0; container-type:size; overflow:hidden; background:#fff; pointer-events:none }
+  main:not(.selecting) .quadrinhos { background:#102143 }
+  main:not(.selecting) .pagina { opacity:.3515625 }
   .pagina { position:absolute; inset:0; background-repeat:repeat }
   /* Centro do conjunto (665, 415) no desenho de 1280 × 720. */
   .assembly { position:absolute; inset:0; transform-origin:51.953125% 57.638889%;

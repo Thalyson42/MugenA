@@ -2,6 +2,7 @@
 #include "mugen.h"
 #include "motif_ui.h"
 #include "motif_extras.h"
+#include "select_extras.h"
 
 enum { MAX_POINTS = 16, STAGE_PANE = 100 };
 typedef struct {
@@ -24,7 +25,7 @@ static struct {
     Bg *comic_bg, *active_comic_bg;
     int comic;
     char file[512];
-    int selection, options, masks, actors, stages, action, font, grid, cells, shine;
+    int selection, options, masks, actors, palette, stages, action, font, grid, cells, shine;
     int last_stage, stage_group, stage_number;
     Pane panes[STAGE_PANE + 1];
     Motion motion[UI_MAX_CELLS];
@@ -180,6 +181,7 @@ void MotifUI_Load(Ini *ini)
     Ini_GetInt(ini, "select.advanced", &ui.selection);
     Ini_GetInt(ini, "portrait.mask", &ui.masks);
     Ini_GetInt(ini, "character.preview", &ui.actors);
+    Ini_GetInt(ini, "character.palette", &ui.palette);
     Ini_GetInt(ini, "character.action", &ui.action);
     Ini_GetInt(ini, "stage.preview", &ui.stages);
     Ini_GetIntDef(ini, "reflection.period", &ui.shine, 180);
@@ -376,7 +378,7 @@ static void draw_pane(int id, SpriteSet *set, int index, int flip, int focus, in
     if (focus >= 0) MotifUI_Art(12 + focus, id, x, y);
 }
 
-static void actor(const Pane *p, int cell, int team, int ticks)
+static void actor(const Pane *p, int cell, int team, int ticks, int palette)
 {
     Motion *motion = &ui.motion[cell];
     SpriteSet *set = g_selectCells[cell].sprites;
@@ -407,8 +409,12 @@ static void actor(const Pane *p, int cell, int team, int ticks)
     float ay = sp->y ? 0 : -sp->h;
     float margin = extent * factor + 5;
     float x = team ? fminf(p->actor[0], g_game->motif_coord[0] - margin) : fmaxf(p->actor[0], margin);
+    /* P1, P2, the grid and the portrait can share this very sprite. */
+    int original = sp->pal_index;
+    if (palette && original >= 0) SpriteSet_LinkPalette(set, sp, 1, palette);
     Sprite_DrawAt(set, index, (x + (ax + pose->dx) * factor * dir) * s,
                   (p->actor[1] + (ay + pose->dy) * factor) * s, dir * factor * s, factor * s);
+    sp->pal_index = original;
 }
 
 static void draw_team(CharselState *state, int team, int ticks)
@@ -420,9 +426,10 @@ static void draw_team(CharselState *state, int team, int ticks)
     }
     for (int i = 0; i < 4; i++)
         if (state->boxes[team][i].state && count < i + 1) count = i + 1;
+    int first = team * 10 + count * (count - 1) / 2;
     for (int i = 0; i < count; i++) {
         CharselBox *box = &state->boxes[team][i];
-        int id = team * 10 + count * (count - 1) / 2 + i;
+        int id = first + i;
         Pane *p = &ui.panes[id];
         int cell = box->sel_cell;
         SelectCell *fighter = box->state && cell >= 0 && cell < ui.cells ? &g_selectCells[cell] : NULL;
@@ -430,12 +437,25 @@ static void draw_team(CharselState *state, int team, int ticks)
         int face = find(set, 9000, 1);
         if (face < 0) face = find(set, 9000, 0);
         draw_pane(id, set, face, team, box->state == CHARSEL_BOX_ACTIVE ? team : -1, ticks);
-        if (fighter && ui.actors) actor(p, cell, team, ticks);
+        const SelectColor *color = Select_GetColor(team, i);
+        if (fighter && ui.actors) actor(p, cell, team, ticks, color->palette);
         MotifUI_Text(team ? "P2" : "P1", p->x + p->w * (team ? .88f : .12f), p->name[1], p->w * .23f, p->w * .12f,
                      team + 1);
         if (fighter)
             MotifUI_Text(fighter->name, p->name[0], p->name[1] - p->name[3] * .42f, p->name[2], p->name[3] * 1.22f,
                          0);
+    }
+    /* Draw last so a neighboring shard never covers the arrows. */
+    for (int i = 0; i < count; i++) {
+        int number = Select_GetColor(team, i)->number;
+        if (!number || state->boxes[team][i].state != CHARSEL_BOX_ACTIVE) continue;
+        Pane *p = &ui.panes[first + i];
+        float k = fminf(1.12f, p->w / 184.f);
+        float x = p->x + p->w * (team ? .42f : .58f), y = p->y + p->h - 24 * k;
+        char label[12];
+        sprintf(label, "%d", number);
+        draw_art(14, team, x - 80 * k, y - 31 * k, k, 256);
+        MotifUI_Text(label, x, y, 55 * k, 32 * k, team + 1);
     }
 }
 
@@ -482,6 +502,12 @@ int MotifUI_SelectionEnabled(void)
 {
     return ui.art && ui.selection && g_selectColumns > 0 && g_selectRows > 0 &&
            g_selectRows <= UI_MAX_CELLS / g_selectColumns && ui.cells == g_selectRows * g_selectColumns;
+}
+
+int MotifUI_PaletteEnabled(void)
+{
+    return ui.palette && ui.actors && MotifUI_SelectionEnabled() &&
+           find(ui.art, 14, 0) >= 0 && find(ui.art, 14, 1) >= 0;
 }
 
 void MotifUI_Select(CharselState *state, int ticks, const int *icons)

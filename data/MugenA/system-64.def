@@ -24,6 +24,7 @@ select.layout = panes.def
 grid.start = 36
 portrait.mask = 1
 character.preview = 1
+character.palette = 1
 character.action = 0
 stage.preview = 1
 reflection.period = 180
@@ -235,7 +236,7 @@ no.active.text = "NO"
 no.active.offset = 85,48
 
 [TitleBGdef]
-bgclearcolor = 10,20,40
+bgclearcolor = 16,33,67
 
 [TitleBG 0]
 type = normal
@@ -244,6 +245,8 @@ start = -640,0
 velocity = -0.45,0.6
 tile = 1,1
 tilespacing = 0,4080
+trans = addalpha
+alpha = 90,166
 
 [TitleBG 1]
 type = normal
@@ -252,6 +255,8 @@ start = -640,1360
 velocity = -0.45,0.6
 tile = 1,1
 tilespacing = 0,4080
+trans = addalpha
+alpha = 90,166
 
 [TitleBG 2]
 type = normal
@@ -260,6 +265,8 @@ start = -640,2720
 velocity = -0.45,0.6
 tile = 1,1
 tilespacing = 0,4080
+trans = addalpha
+alpha = 90,166
 
 [TitleBG 3]
 type = normal
@@ -268,6 +275,8 @@ start = -640,4080
 velocity = -0.45,0.6
 tile = 1,1
 tilespacing = 0,4080
+trans = addalpha
+alpha = 90,166
 
 [TitleBG 4]
 type = normal

@@ -41,6 +41,12 @@ painéis em ordem de leitura. O painel 100 pertence ao cenário.
   `character` define eixo x, base y e tamanho máximo do sprite animado.
 - `character.preview` lê até 16 quadros da ação AIR em `character.action`.
   Use 0 em `character.preview` para economizar memória em elencos grandes.
+- `character.palette = 1` habilita o seletor com `character.preview = 1`
+  e os sprites 14,0 e 14,1 de `interface.sff`. A seleção lê o grupo 1
+  do SFF e completa as posições ausentes com `pal1` a `pal12` do DEF.
+  O número na tela é a posição na lista de cores disponíveis. A luta
+  recebe o índice original da paleta. Sem essa extensão, a confirmação
+  continua usando o mapeamento de botões do personagem.
 - `stage.preview` usa um sprite do SFF do cenário. Para escolher a imagem,
   defina `preview.spr = grupo,número` em `[BGdef]`. A engine usa o primeiro
   `spriteno` de uma camada BG quando essa chave está ausente.

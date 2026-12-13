@@ -60,6 +60,10 @@ static void ui_extensions(void)
     MotifUI_Load(regular);
     CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
     CHECK(MotifUI_Background(NULL) == &comic_bg);
+    CHECK(MotifUI_PaletteEnabled());
+    missing_group = 14;
+    CHECK(!MotifUI_PaletteEnabled() && MotifUI_SelectionEnabled());
+    missing_group = 0;
     Bg title_bg = {0};
     game.title_bg = &title_bg;
     MotifUI_StartBackground(&title_bg);
@@ -130,6 +134,86 @@ void __wrap_Sound_PlaySystem(Snd *snd, int group, int channel, int number, doubl
         last_group = group;
         last_number = number;
     }
+}
+
+static void select_input(CharselState *st, int side, unsigned int input)
+{
+    ScreenLoop screen = {.kind = 2, .input = input, .input_side = side};
+    Screen_MenuInput(&screen);
+    screen.done = screen.key == 27;
+    Charsel_Update(&screen, st);
+    CHECK(!screen.done && !screen.fade_out);
+}
+
+static void selection_colors(void)
+{
+    static CharselState st;
+    Ini *regular = Ini_Open("system.def");
+    CHECK(regular);
+    game.motif_fonts[1] = &art;
+    MotifUI_Load(regular);
+    Ini_Free(regular);
+    CHECK(MotifUI_PaletteEnabled());
+    for (int t = 0; t < 2; t++) {
+        g_selectInfo->teammenu[t].saved_item = -1;
+        st.scripts[t].count = st.scripts[t].entered = 1;
+        CharselStep *step = &st.scripts[t].steps[0];
+        step->player = t;
+        step->type = CHARSEL_STEP_TEAM_MENU;
+        step->menu_flags = 2 | 8;
+    }
+    for (int t = 0; t < 2; t++) {
+        for (int item = 0; item < 2; item++) {
+            if (item) select_input(&st, t, SCREEN_IN_DOWN);
+            select_input(&st, t, SCREEN_IN_RIGHT);
+            CHECK(st.menus[t].item == item && st.menus[t].items[item].value == 3);
+            select_input(&st, t, SCREEN_IN_LEFT);
+            CHECK(st.menus[t].items[item].value == 2);
+        }
+    }
+
+    memset(&st, 0, sizeof(st));
+    for (int t = 0; t < 2; t++) {
+        st.scripts[t].count = st.scripts[t].entered = 1;
+        CharselStep *step = &st.scripts[t].steps[0];
+        step->type = CHARSEL_STEP_CHARS;
+        step->team = t;
+        step->mode = t ? TEAM_SINGLE : TEAM_TURNS;
+        step->count = t ? 1 : 2;
+        g_selectInfo->last_col[t][0] = g_selectInfo->last_row[t][0] = 0;
+    }
+    CharInfo *ci = game.char_info;
+    ci[0].pal_mask = 0x809; /* pal1, pal4, pal12 */
+    ci[1].pal_mask = 1;
+    PalReserve_ResetAll();
+    select_input(&st, 0, SCREEN_IN_CONFIRM);
+    select_input(&st, 1, SCREEN_IN_CONFIRM);
+    select_input(&st, 0, SCREEN_IN_LEFT);
+    CHECK(Select_GetColor(0, 0)->number == 3 && Select_GetColor(0, 0)->palette == 12);
+    CHECK(Select_GetColor(1, 0)->number == 1 && !st.teams[0].char_count);
+    select_input(&st, 1, SCREEN_IN_RIGHT);
+    select_input(&st, 0, SCREEN_IN_BACK);
+    CHECK(!Select_GetColor(0, 0)->palette && Select_GetColor(1, 0)->number == 2);
+    CHECK(!st.teams[1].char_count && ci[0].pal_free == 0x809);
+    select_input(&st, 1, SCREEN_IN_CONFIRM);
+    CHECK(st.teams[1].members[0].slots[0].pal == 3 && ci[0].pal_free == 0x801);
+    select_input(&st, 0, SCREEN_IN_CONFIRM);
+    select_input(&st, 0, SCREEN_IN_LEFT);
+    select_input(&st, 0, SCREEN_IN_RIGHT);
+    CHECK(Select_GetColor(0, 0)->number == 1 && st.cursors[0].col == 0);
+    select_input(&st, 0, SCREEN_IN_LEFT);
+    select_input(&st, 0, SCREEN_IN_CONFIRM);
+    CHECK(!Select_GetColor(0, 0)->number && Select_GetColor(0, 0)->palette == 12);
+    CHECK(st.teams[0].members[0].slots[0].pal == 11 && st.teams[0].char_count == 1);
+    st.cursors[0].col = 1;
+    select_input(&st, 0, SCREEN_IN_CONFIRM);
+    select_input(&st, 0, SCREEN_IN_RIGHT);
+    CHECK(Select_GetColor(0, 1)->number == 1 && st.cursors[0].col == 1);
+    st.scripts[0].ticks = 120;
+    select_input(&st, 0, 0);
+    CHECK(st.teams[0].char_count == 2 && !Select_GetColor(0, 1)->number);
+    CHECK(st.teams[0].members[1].slots[0].pal == 0 && Select_GetColor(0, 0)->palette == 12);
+    MotifUI_Free();
 }
 
 static void selection(void)
@@ -226,6 +310,7 @@ static void selection(void)
     CHECK(SelectVariant(&cell, 0, 60, 0, g_selectCells) == 0);
     CHECK(!SelectDeadline(2, 120, 1) && !SelectDeadline(0, 1000, 0));
     CHECK(Motif_Slide(4, 8, 32) == 8 && Motif_Slide(8, 8, 32) == 0);
+    selection_colors();
     SelectExtras_Free();
     free(g_selectCells);
 }

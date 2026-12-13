@@ -65,14 +65,21 @@ ou a primeira camada BG com spriteno. Se não houver imagem compatível,
 o nome continua visível. Até entrar na escolha de cenário, a janela
 mostra o primeiro cenário da lista.
 
+Pressione A sobre o personagem para abrir o seletor de cores.
+Esquerda e direita mudam a cor da pose ao lado do retrato. A confirma
+e B volta à grade. Cada integrante tem sua própria escolha. As cores
+disponíveis são numeradas em sequência, até o limite de 12. A prévia
+depende de sprites com paletas indexadas compatíveis. Em Simul e Turns,
+direita aumenta o tamanho da equipe e esquerda diminui para P1 e P2.
+
 No Android, use o direcional para escolher uma categoria e A para
 abri-la. Dentro da categoria, cima e baixo selecionam a opção,
 esquerda e direita alteram valores e A confirma ações. B ou Esc
 volta às categorias. Pressione B ou Esc novamente para sair de
 Options e salvar os ajustes. Start abre a confirmação de restaurar
 os padrões. A confirma e B volta nas telas do MugenA para Android,
-inclusive na seleção. A escolha de paleta por outros botões fica
-desativada. A configuração de luta permanece independente dos menus.
+inclusive na seleção. A configuração de luta permanece independente
+dos menus.
 
 CONTROLES
 

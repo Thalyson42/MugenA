@@ -7,7 +7,15 @@ typedef struct CellExtras {
     SysElem icon, face, done, cursor;
 } CellExtras;
 
+/* Physical palette (1..12) survives confirmation. The consecutive display
+ * number is nonzero only while the player is picking a color. */
+typedef struct SelectColor {
+    int palette, number;
+} SelectColor;
+const SelectColor *Select_GetColor(int team, int slot);
+
 typedef struct SelectExtras {
+    SelectColor colors[2][MUGEN_TEAM_MAX_SLOTS];
     CellExtras **cells;
     int size, slide, distance, timer, hold, stage_group;
     int variant[2], last_face[2], since[2], face_id[2], cursor_id[2];

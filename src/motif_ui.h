@@ -13,6 +13,7 @@ void MotifUI_StartBackground(Bg *bg);
 void MotifUI_Free(void);
 void MotifUI_Preview(Ini *def, Stream *zip, const char *dir, int cell, int *pairs);
 int MotifUI_SelectionEnabled(void);
+int MotifUI_PaletteEnabled(void);
 void MotifUI_Select(CharselState *state, int ticks, const int *icons);
 void MotifUI_ClearStage(void);
 

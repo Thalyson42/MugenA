@@ -49,6 +49,16 @@ async () => {
   header(false);
   arrow(370,612,-1,gold);arrow(910,612,1,gold);
   save(1,1);
+  // Numeric palette selector. Keep the number live in the motif font.
+  for(let t=0;t<2;t++){
+    clear();
+    const shard=[[38,26],[53,11],[112,8],[122,21],[114,47],[94,54],[47,51]];
+    drawGlass(shard,[38,8,84,46],()=>{},{depth:4,glint:1});
+    paint(loop(shard),null,colors[t],3);
+    arrow(17,31,-1,colors[t]);
+    arrow(143,31,1,colors[t]);
+    save(14,t,0,0,160,64);
+  }
   for(let count=1;count<=4;count++){
     for(const t of [0,1]){
       for(let n=0;n<count;n++){

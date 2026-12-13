@@ -38,6 +38,11 @@ static void Select_OutOfMemory(void)
 
 static SelectExtras extras;
 
+const SelectColor *Select_GetColor(int team, int slot)
+{
+    return &extras.colors[team][slot];
+}
+
 void SelectExtras_Free(void)
 {
     if (extras.cells) {
@@ -395,6 +400,42 @@ static int Select_LoadStage(int n)
     return 1;
 }
 
+/* As in Char_Load, embedded SFF palettes take precedence over external
+ * ACTs. A button map alone does not guarantee a palette exists. */
+static void Select_LoadColors(Ini *def, Stream *zip, const char *dir, SpriteSet *set, CharInfo *ci)
+{
+    unsigned int mask = 0;
+    for (int n = 1; n <= SELECT_PAL_COUNT; n++) {
+        if (!SpriteSet_FindPalette(set, 1, n)) {
+            char key[16], file[256], path[512];
+            unsigned char rgba[256 * 4];
+            Palette pal;
+            sprintf(key, "pal%d", n);
+            if (!Ini_GetString(def, key, file, sizeof(file)) || !*file) continue;
+            Str_Unquote(file);
+            Stream *s = zip;
+            if (zip) {
+                if (!Stream_ZipLoad(zip, file)) continue;
+            } else {
+                if (strlen(dir) + strlen(file) + 2 > sizeof(path)) continue;
+                Path_Join(file, dir, path);
+                s = Stream_OpenFile(path, "rb");
+                if (!s) continue;
+            }
+            int ok = Pal_ReadAct(s, rgba);
+            if (zip) Stream_ZipUnload(zip);
+            else Stream_Close(s);
+            if (!ok || !Pal_Init(&pal, 256, rgba, PAL_COPY)) continue;
+            if (!SpriteSet_AddPalette(set, &pal, 1, n)) {
+                Pal_Free(&pal);
+                continue;
+            }
+        }
+        mask |= 1u << (n - 1);
+    }
+    ci->pal_free = ci->pal_mask = mask ? mask : 1;
+}
+
 /*
  * 0x004038D0: reads select.def: [Options], [Characters] into the grid and
  * GameVars.char_info, then the stage list from the characters' stages and
@@ -402,7 +443,6 @@ static int Select_LoadStage(int n)
  *
  * Quirks kept: the name and parameter words of a [Characters] line are copied
  * without a length check; parameter values are lower-cased (music paths too);
- * the zip stream of the last character is not closed when the grid fills up;
  * error returns leak the character's Ini; a failed realloc leaves
  * char_capacity raised.
  */
@@ -776,10 +816,12 @@ int Select_LoadDef(void)
                 cell->sprites = set;
                 g_bufferedRead = g_game->buffered_read;
             }
-        } else {
-            Stream_ZipLoad(zs, tmp);
+        } else if (Stream_ZipLoad(zs, tmp)) {
             cell->sprites = Sff_LoadSelected(zs, select);
+            Stream_ZipUnload(zs);
         }
+        if (cell->sprites && MotifUI_PaletteEnabled())
+            Select_LoadColors(def, is_zip ? zs : NULL, dir, cell->sprites, ci);
         Ini_Free(def);
         goto next;
 
@@ -795,11 +837,12 @@ int Select_LoadDef(void)
             row++;
             col = 0;
         }
-        if (row >= g_selectRows) {
-            break;
-        }
         if (is_zip && zs != NULL) {
             Stream_Close(zs);
+            zs = NULL;
+        }
+        if (row >= g_selectRows) {
+            break;
         }
     }
 
@@ -866,6 +909,7 @@ int Charsel_Init(ScreenLoop *screen, CharselState *st)
     SelectInfo *info = &g->select_info;
 
     memset(st, 0, sizeof(*st));
+    memset(extras.colors, 0, sizeof(extras.colors));
     extras.variant[0] = extras.variant[1] = 0;
     extras.last_face[0] = extras.last_face[1] = -1;
     extras.face_id[0] = extras.face_id[1] = -1;
@@ -968,6 +1012,23 @@ static void Select_PlaySnd(const int *group, const int *number, int channel)
     Sound_PlaySystem(g_game->motif_snd, *group, channel, *number, 100.0);
 }
 
+/* Cycle over actual slots, but number sparse sets such as pal1/pal4 as 1/2. */
+static void Select_MoveColor(SelectColor *color, const CharInfo *ci, int direction)
+{
+    unsigned int mask = ci->pal_mask & ((1u << SELECT_PAL_COUNT) - 1);
+    if (!mask) mask = 1;
+    /* Start on an unused color when possible, but keep all numbers stable. */
+    unsigned int available = !color->palette && (ci->pal_free & mask) ? ci->pal_free & mask : mask;
+    int index = color->palette - 1;
+    do {
+        index = (index + direction + SELECT_PAL_COUNT) % SELECT_PAL_COUNT;
+    } while (!(available & (1u << index)));
+    color->palette = index + 1;
+    color->number = 0;
+    for (int i = 0; i <= index; i++)
+        if (mask & (1u << i)) color->number++;
+}
+
 /* 0x00406020: runs the select script of each side. */
 int Charsel_Update(ScreenLoop *screen, CharselState *st)
 {
@@ -980,6 +1041,19 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
     int side;
 
     auto_play = g->stresstest != 0 || g->demo_mode != 0;
+    if ((key == 27 || (screen->input & SCREEN_IN_BACK)) && !g_quitRequested && !auto_play) {
+        for (int t = 0; t < 2; t++) {
+            for (int i = 0; i < MUGEN_TEAM_MAX_SLOTS; i++) {
+                SelectColor *color = &extras.colors[t][i];
+                if (!color->number || (screen->input_side >= 0 && screen->input_side != st->boxes[t][i].side))
+                    continue;
+                /* Screen_MenuInput turns B into Escape before this callback. */
+                *color = (SelectColor){0};
+                screen->input = screen->key = screen->done = 0;
+                return 1;
+            }
+        }
+    }
     if (g->demo_mode && ((key != 0 && !(key & 0x200)) || (input2 != 0 && !(input2 & 0x100)) ||
                          screen->input != 0)) {
         /* any key ends the demo */
@@ -1027,7 +1101,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     if (screen->input_side == side) {
                         int old_item = menu->item;
                         int old_value = menu->items[old_item].value;
-                        sel = TeamMenu_Move(menu, screen->input, screen->input_side, menu->player == 0 ? 1 : -1);
+                        sel = TeamMenu_Move(menu, screen->input, screen->input_side, 1);
                         tl = &info->teammenu[menu->player];
                         if (old_item != menu->item) {
                             Select_PlaySnd(&tl->move_snd[0], &tl->move_snd[1], -1);
@@ -1116,6 +1190,21 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     goto stay;
                 }
                 team = cur->team;
+                box = &st->boxes[team][cur->slot];
+                SelectColor *color = &extras.colors[team][cur->slot];
+                if (color->number) {
+                    /* Freeze random cells and timed variants until A or B. */
+                    cell = &g_selectCells[box->sel_row * g_selectColumns + box->sel_col];
+                    unsigned int input = screen->input_side == box->side ? screen->input : 0;
+                    int dir = !!(input & SCREEN_IN_RIGHT) - !!(input & SCREEN_IN_LEFT);
+                    if (dir) {
+                        Select_MoveColor(color, &g->char_info[cell->char_index], dir);
+                        Select_PlaySnd(&info->cursor_move_snd[0][side], &info->cursor_move_snd[1][side], -1);
+                    }
+                    if (!expired && !(input & SCREEN_IN_CONFIRM)) goto stay;
+                    color->number = 0;
+                    goto confirm_color;
+                }
                 old_col = cur->col;
                 old_row = cur->row;
                 sel = Charsel_MoveCursor(screen->input, screen->input_side, &cur->col, &cur->row,
@@ -1184,7 +1273,6 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                         cell = &g_selectCells[cur->sel_row * g_selectColumns + cur->sel_col];
                     }
                 }
-                box = &st->boxes[team][cur->slot];
                 box->col = cur->col;
                 box->row = cur->row;
                 box->sel_col = cur->sel_col;
@@ -1194,6 +1282,12 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                 if (sel == -1 || cell == NULL || cell->char_index < 0) {
                     goto stay;
                 }
+                if (!auto_play && !expired && MotifUI_PaletteEnabled()) {
+                    Select_MoveColor(color, &g->char_info[cell->char_index], 1);
+                    Select_PlaySnd(&info->cursor_move_snd[0][side], &info->cursor_move_snd[1][side], -1);
+                    goto stay;
+                }
+            confirm_color:
                 Select_PlaySnd(&info->cursor_done_snd[0][side], &info->cursor_done_snd[1][side], -1);
                 CellExtras *choice = SelectExtras_Cell((int)(cell - g_selectCells));
                 if (!auto_play && choice && choice->voice[0] >= 0) {
@@ -1211,12 +1305,19 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     member->simul_mode = cur->step->simul_mode;
                     slot = &member->slots[member->count];
                     slot->char_index = cell->char_index;
-                    slot->pal = g_game->char_info[cell->char_index].pal_keymap[sel] - 1;
+                    CharInfo *ci = &g->char_info[cell->char_index];
+                    if (color->palette) {
+                        /* Explicit picks, including intentional mirror matches, must
+                         * match the preview. Reserve for later automatic picks. */
+                        slot->pal = color->palette - 1;
+                        ci->pal_free &= ~(1u << slot->pal);
+                    } else {
+                        slot->pal = PalReserve_Request(slot->char_index, ci->pal_keymap[sel] - 1);
+                    }
                     slot->player = m + member->count * 2 + 1;
                     slot->ai = cur->members[cur->slot].ai;
                     slot->side = cur->members[cur->slot].side;
                     Log_Printf("Selected char %i on teamslot %i.%i\n", cell->char_index, m, member->count);
-                    slot->pal = PalReserve_Request(slot->char_index, slot->pal);
                     k = cur->slot;
                     CellExtras *origin = SelectExtras_Cell(cur->row * g_selectColumns + cur->col);
                     if (g_game->arcade_side == 0 || (origin && origin->count)) {
@@ -2231,20 +2332,16 @@ int StageSelect_Move(int *stage, unsigned int input, int input_side, int side)
 }
 
 /*
- * 0x00409430: up/down choose the item, the sides change its value (dir -1
- * swaps them for player 2). Returns the item when a button was pressed, else -1.
+ * 0x00409430: both players use right to increase and left to decrease.
+ * Keep the original signature for callers of the engine entry point.
  */
 int TeamMenu_Move(TeamMenu *menu, unsigned int input, int input_side, int dir)
 {
-    unsigned int inc = SCREEN_IN_RIGHT;
-    unsigned int dec = SCREEN_IN_LEFT;
     SelectInfo *info = g_selectInfo;
     TeamMenuItem *it;
 
-    if (dir == -1) {
-        inc = SCREEN_IN_LEFT;
-        dec = SCREEN_IN_RIGHT;
-    }
+    (void)input_side;
+    (void)dir;
     if (input & SCREEN_IN_UP) {
         menu->item--;
         if (menu->item < 0) {
@@ -2259,10 +2356,10 @@ int TeamMenu_Move(TeamMenu *menu, unsigned int input, int input_side, int dir)
     }
     it = &menu->items[menu->item];
     if (it->max > it->min) {
-        if ((inc & input) && it->value < it->max) {
+        if ((input & SCREEN_IN_RIGHT) && it->value < it->max) {
             it->value++;
         }
-        if ((dec & input) && it->value > it->min) {
+        if ((input & SCREEN_IN_LEFT) && it->value > it->min) {
             it->value--;
         }
     }
@@ -2903,7 +3000,7 @@ void TeamMenu_Init(int side, CharselState *st, const CharselStep *step)
     }
 }
 
-/* ---- palette reservation: two copies of a character never get the same palette ---- */
+/* ---- palette reservation: prefer distinct colors for automatic picks ---- */
 
 /*
  * 0x0040AEA0: reserves palette pal (0-based) of a character, or the next
