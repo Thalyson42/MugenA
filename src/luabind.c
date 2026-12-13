@@ -5,6 +5,7 @@
  * helpers that store the character constants in its Lua table.
  */
 #include "mugen.h"
+#include "fight_extras.h"
 
 #define LUA_REGISTRYINDEX   (-10000)
 #define LUA_TNIL            0
@@ -186,12 +187,7 @@ static Player *LuaBind_Leader(Player *p)
 {
     Player *t = p;
 
-    if (p->team_side == 1) {
-        t = g_game->players[1];
-    }
-    if (p->team_side == 2) {
-        t = g_game->players[2];
-    }
+    t = Player_PowerOwner(p);
     return t;
 }
 

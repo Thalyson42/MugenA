@@ -1,0 +1,118 @@
+MugenA • Espelho
+Screenpack 16:9 • 1280 × 720
+
+INSTALAÇÃO
+
+1. Feche o MugenA. Na pasta do jogo, guarde uma cópia de data/mugen.cfg
+   e de data/MugenA se ela já existir.
+2. Extraia o ZIP na raiz do jogo, onde ficam data, chars, stages e font.
+   Confira se o arquivo está em data/MugenA/system.def.
+   Se você abriu a pasta data, copie apenas a subpasta MugenA para ela.
+   Mantenha data/system.def no lugar. O aplicativo verifica esse arquivo.
+3. Em data/mugen.cfg, localize a seção [Options] e altere a linha motif.
+   Use só uma das três opções abaixo.
+
+   Roleta de vidro, grade 4 × 4, até 16 posições
+   motif = data/MugenA/system.def
+
+   Roleta de vidro, grade 8 × 8, até 64 posições
+   motif = data/MugenA/system-64.def
+
+   Menu em lista, grade 8 × 8, para versões sem menu.preview
+   motif = data/MugenA/system-classic.def
+
+4. Salve o arquivo e abra novamente o jogo. Use a pasta do jogo que você
+   já selecionou no MugenA. Se aparecer só o fundo de quadrinhos na tela
+   inicial, feche o jogo e escolha system-classic.def.
+
+ELENCO E ARQUIVOS DO JOGO
+
+O pacote usa data/select.def, data/fightfx.sff, data/fightfx.air e
+data/common.snd da sua instalação. Se o elenco estiver em outra pasta,
+ajuste select em [Files] no DEF escolhido. Cada entrada de select.def
+ocupa uma posição, inclusive randomselect e espaços vazios. Entradas
+acima da capacidade da grade podem ficar de fora da seleção.
+
+Os personagens usam os retratos 9000,0 e 9000,1 de seus próprios SFF.
+Um retrato ausente pode deixar a janela vazia. A frase de vitória depende
+do personagem e do modo. O pacote não inclui personagens nem cenários.
+
+COMPATIBILIDADE
+
+A versão completa usa o código da branch motif/menu-espelho do MugenA.
+Os arquivos do ZIP não atualizam o aplicativo. A roleta depende de
+menu.preview. A animação de saída, o ajuste automático dos retratos e
+a ativação do HUD pelo fight.def precisam do suporte correspondente na
+engine. Em versões antigas, arquivos pessoais de data/title-ring podem
+cobrir o menu. Guarde uma cópia deles fora dessa pasta durante o teste.
+
+No HUD de vidro, as barras de vida racham conforme o dano e estilhaçam
+no KO. O retrato perde a cor. A energia permanece intacta. Para testar
+3×3 ou 4×4 use Team Versus, destaque Simul e ajuste os dois lados com
+esquerda e direita antes de confirmar. Em versões sem HUD dinâmico,
+fight.def usa barras lineares com atualização de vida e energia.
+
+SELEÇÃO E OPTIONS
+
+O MugenA precisa incorporar a extensão de interface v1 da branch
+motif/menu-espelho. Um APK anterior pode mostrar os painéis antigos,
+mesmo depois de instalar o ZIP novo.
+
+Na seleção, cada lado mostra de um a quatro retratos. O sprite ao lado
+usa até 16 quadros da ação 0 do AIR. Sem os quadros necessários, pode
+aparecer só o retrato. A imagem do cenário usa preview.spr em [BGdef]
+ou a primeira camada BG com spriteno. Se não houver imagem compatível,
+o nome continua visível. Até entrar na escolha de cenário, a janela
+mostra o primeiro cenário da lista.
+
+Pressione A sobre o personagem para abrir o seletor de cores.
+Esquerda e direita mudam a cor da pose ao lado do retrato. A confirma
+e B volta à grade. Cada integrante tem sua própria escolha. As cores
+disponíveis são numeradas em sequência, até o limite de 12. A prévia
+depende de sprites com paletas indexadas compatíveis. Em Simul e Turns,
+direita aumenta o tamanho da equipe e esquerda diminui para P1 e P2.
+
+No Android, use o direcional para escolher uma categoria e A para
+abri-la. Dentro da categoria, cima e baixo selecionam a opção,
+esquerda e direita alteram valores e A confirma ações. B ou Esc
+volta às categorias. Pressione B ou Esc novamente para sair de
+Options e salvar os ajustes. Start abre a confirmação de restaurar
+os padrões. A confirma e B volta nas telas do MugenA para Android,
+inclusive na seleção. A configuração de luta permanece independente
+dos menus.
+
+CONTROLES
+
+Em Input > Joystick Config, use o direcional para escolher um dos 16
+botões. Pressione A para abrir a lista. Cima e baixo mudam o comando,
+esquerda e direita pulam sete itens. A salva a escolha e B cancela.
+O mapa de luta vale para os dois controles. O analógico esquerdo mantém
+o movimento. L3 e R3 são os cliques dos analógicos. A opção Unassigned
+desativa o botão na luta. Reset Joystick restaura o mapa original.
+
+Em Input > Touch Config, toque e arraste cada botão. Resize muda o
+tamanho. Command troca a ação, Macro combina comandos simultâneos de
+jogo e Remove exclui o botão. O direcional pode ser movido e redimensionado.
+Use Create button e confirme com OK para incluir uma ação no centro.
+Segure o círculo de visibilidade para reabrir o editor durante o jogo.
+
+As edições ficam ativas ao sair. Save new preset cria um arquivo com nome,
+Save preset atualiza o preset escolhido e Load preset recupera um layout.
+A pasta touch controls fica na raiz do jogo escolhido, ao lado de data.
+Reset pede confirmação e preserva os presets salvos. Para usar atalhos
+restritos, habilite Allow debug keys no editor de toque ou na pausa.
+O pacote precisa da versão correspondente do aplicativo para esses menus.
+
+Para voltar só à seleção ou só às opções tradicionais, use
+select.advanced = 0 ou options.advanced = 0 em [MugenA Extensions]
+no DEF ativo. Reinicie o jogo. A extensão fica desligada em screenpacks
+sem essa seção ou com versão desconhecida.
+
+A barra do VS acompanha a duração da apresentação. O jogo controla
+quando a tela de vitória aparece. Não há botões de revanche do
+protótipo. O espelho do menu ainda não contém vídeos por modo.
+
+PARA VOLTAR
+
+Feche o aplicativo e restaure o valor anterior de motif em data/mugen.cfg.
+Se antes havia outra pasta data/MugenA, restaure também a cópia dela.

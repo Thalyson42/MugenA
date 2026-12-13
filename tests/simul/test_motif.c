@@ -1,0 +1,406 @@
+/* Host integration tests. No SDL window or audio device required. */
+#include "mugen.h"
+#include "motif_extras.h"
+#include "motif_ui.h"
+#include "fight_extras.h"
+#include "select_extras.h"
+#include <stdlib.h>
+#include <stdarg.h>
+
+#define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
+
+static GameVars game;
+GameVars *g_game = &game;
+SelectCell *g_selectCells;
+SelectInfo *g_selectInfo;
+int g_selectColumns, g_selectRows, g_quitRequested, g_iniCaseSensitive, g_sysElemSerial;
+unsigned char g_inputState[INPUT_CODE_COUNT];
+static int last_group, last_number;
+/* Parse the real screenpack DEF and geometry. Only sprite availability is simulated. */
+#undef fopen
+FILE *Mugen_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+int unzClose(unzFile f) { abort(); }
+int unzCloseCurrentFile(unzFile f) { abort(); }
+char g_iniLang[3];
+int g_outOfMemory, g_streamError;
+TitleExtras g_titleExtras;
+static int art_loads, art_missing, missing_group;
+static KeyedArray sprites;
+static SpriteSet art = {.sprites = &sprites};
+static Bg comic_bg;
+Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Anim *anim)
+{
+    CHECK(!strcmp(name, "ComicBG"));
+    CHECK(Ini_SelectGroup(ini, "ComicBGdef") >= 0);
+    return &comic_bg;
+}
+void Bg_Reset(Bg *bg) { bg->ticks = 0; }
+void Bg_Free(Bg *bg) { CHECK(!bg || bg == &comic_bg); }
+SpriteSet *Sff_Load(const char *path)
+{
+    CHECK(!strcmp(path, "interface.sff"));
+    art_loads++;
+    return art_missing ? NULL : &art;
+}
+int SpriteSet_Free(SpriteSet *set) { CHECK(set == &art); return 1; }
+int KeyedArray_Find(KeyedArray *list, int group, int key)
+{
+    CHECK(list == &sprites);
+    return group == missing_group ? -1 : 0;
+}
+
+static void ui_extensions(void)
+{
+    Ini *classic = Ini_Open("system-classic.def");
+    Ini *regular = Ini_Open("system.def");
+    Ini *large = Ini_Open("system-64.def");
+    CHECK(classic && regular && large);
+    game.motif_fonts[1] = &art;
+    g_selectRows = g_selectColumns = game.select_info.rows = game.select_info.columns = 4;
+    MotifUI_Load(regular);
+    CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    CHECK(MotifUI_Background(NULL) == &comic_bg);
+    CHECK(MotifUI_PaletteEnabled());
+    missing_group = 14;
+    CHECK(!MotifUI_PaletteEnabled() && MotifUI_SelectionEnabled());
+    missing_group = 0;
+    Bg title_bg = {0};
+    game.title_bg = &title_bg;
+    MotifUI_StartBackground(&title_bg);
+    title_bg.ticks = 250;
+    MotifUI_StartBackground(&comic_bg);
+    CHECK(comic_bg.ticks == 250);
+    comic_bg.ticks++;
+    MotifUI_StartBackground(&title_bg);
+    CHECK(title_bg.ticks == 251);
+    game.title_bg = NULL;
+    MotifUI_Unload();
+    CHECK(!MotifUI_Background(NULL));
+    CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled);
+    MotifUI_Reload(regular);
+    CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    int loads = art_loads;
+    MotifUI_Load(classic);
+    CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled && art_loads == loads);
+
+    g_selectRows = g_selectColumns = game.select_info.rows = game.select_info.columns = 8;
+    MotifUI_Load(large);
+    CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    CHECK(g_motifOptions.controller);
+    missing_group = 36;
+    MotifUI_Load(large);
+    CHECK(g_motifOptions.enabled && !g_motifOptions.controller);
+    missing_group = 10;
+    MotifUI_Load(large);
+    CHECK(!MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    missing_group = 30;
+    MotifUI_Load(large);
+    CHECK(MotifUI_SelectionEnabled() && !g_motifOptions.enabled);
+    missing_group = 0;
+    art_missing = 1;
+    MotifUI_Load(large);
+    CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled);
+    art_missing = 0;
+    CHECK(Ini_SelectGroup(regular, "MugenA Extensions") >= 0);
+    char *version = Ini_GetValue(regular, "version");
+    CHECK(version && *version == '1');
+    *version = '9';
+    loads = art_loads;
+    MotifUI_Load(regular);
+    CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled && art_loads == loads);
+    MotifUI_Free();
+    Ini_Free(regular);
+    Ini_Free(large);
+    Ini_Free(classic);
+}
+int Random_Next(void) { return 5; }
+int Mugen_snprintf(char *buf, size_t size, const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    int result = vsnprintf(buf, size, fmt, args);
+    va_end(args);
+    return result;
+}
+void Error_Fatal(const char *fmt, ...) { abort(); }
+void Error_Printf(const char *fmt, ...) { abort(); }
+void Log_Printf(const char *fmt, ...) {}
+int __wrap_Precache_QueueChar(int index) { abort(); }
+int __wrap_Precache_Start(void) { abort(); }
+int FontSpec_Read(FontSpec *spec, Ini *ini, const char *key) { return 0; }
+void __wrap_Sound_PlaySystem(Snd *snd, int group, int channel, int number, double volume)
+{
+    if (group >= 0) {
+        last_group = group;
+        last_number = number;
+    }
+}
+
+static void select_input(CharselState *st, int side, unsigned int input)
+{
+    ScreenLoop screen = {.kind = 2, .input = input, .input_side = side};
+    Screen_MenuInput(&screen);
+    screen.done = screen.key == 27;
+    Charsel_Update(&screen, st);
+    CHECK(!screen.done && !screen.fade_out);
+}
+
+static void selection_colors(void)
+{
+    static CharselState st;
+    Ini *regular = Ini_Open("system.def");
+    CHECK(regular);
+    game.motif_fonts[1] = &art;
+    MotifUI_Load(regular);
+    Ini_Free(regular);
+    CHECK(MotifUI_PaletteEnabled());
+    for (int t = 0; t < 2; t++) {
+        g_selectInfo->teammenu[t].saved_item = -1;
+        st.scripts[t].count = st.scripts[t].entered = 1;
+        CharselStep *step = &st.scripts[t].steps[0];
+        step->player = t;
+        step->type = CHARSEL_STEP_TEAM_MENU;
+        step->menu_flags = 2 | 8;
+    }
+    for (int t = 0; t < 2; t++) {
+        for (int item = 0; item < 2; item++) {
+            if (item) select_input(&st, t, SCREEN_IN_DOWN);
+            select_input(&st, t, SCREEN_IN_RIGHT);
+            CHECK(st.menus[t].item == item && st.menus[t].items[item].value == 3);
+            select_input(&st, t, SCREEN_IN_LEFT);
+            CHECK(st.menus[t].items[item].value == 2);
+        }
+    }
+
+    memset(&st, 0, sizeof(st));
+    for (int t = 0; t < 2; t++) {
+        st.scripts[t].count = st.scripts[t].entered = 1;
+        CharselStep *step = &st.scripts[t].steps[0];
+        step->type = CHARSEL_STEP_CHARS;
+        step->team = t;
+        step->mode = t ? TEAM_SINGLE : TEAM_TURNS;
+        step->count = t ? 1 : 2;
+        g_selectInfo->last_col[t][0] = g_selectInfo->last_row[t][0] = 0;
+    }
+    CharInfo *ci = game.char_info;
+    ci[0].pal_mask = 0x809; /* pal1, pal4, pal12 */
+    ci[1].pal_mask = 1;
+    PalReserve_ResetAll();
+    select_input(&st, 0, SCREEN_IN_CONFIRM);
+    select_input(&st, 1, SCREEN_IN_CONFIRM);
+    select_input(&st, 0, SCREEN_IN_LEFT);
+    CHECK(Select_GetColor(0, 0)->number == 3 && Select_GetColor(0, 0)->palette == 12);
+    CHECK(Select_GetColor(1, 0)->number == 1 && !st.teams[0].char_count);
+    select_input(&st, 1, SCREEN_IN_RIGHT);
+    select_input(&st, 0, SCREEN_IN_BACK);
+    CHECK(!Select_GetColor(0, 0)->palette && Select_GetColor(1, 0)->number == 2);
+    CHECK(!st.teams[1].char_count && ci[0].pal_free == 0x809);
+    select_input(&st, 1, SCREEN_IN_CONFIRM);
+    CHECK(st.teams[1].members[0].slots[0].pal == 3 && ci[0].pal_free == 0x801);
+    select_input(&st, 0, SCREEN_IN_CONFIRM);
+    select_input(&st, 0, SCREEN_IN_LEFT);
+    select_input(&st, 0, SCREEN_IN_RIGHT);
+    CHECK(Select_GetColor(0, 0)->number == 1 && st.cursors[0].col == 0);
+    select_input(&st, 0, SCREEN_IN_LEFT);
+    select_input(&st, 0, SCREEN_IN_CONFIRM);
+    CHECK(!Select_GetColor(0, 0)->number && Select_GetColor(0, 0)->palette == 12);
+    CHECK(st.teams[0].members[0].slots[0].pal == 11 && st.teams[0].char_count == 1);
+    st.cursors[0].col = 1;
+    select_input(&st, 0, SCREEN_IN_CONFIRM);
+    select_input(&st, 0, SCREEN_IN_RIGHT);
+    CHECK(Select_GetColor(0, 1)->number == 1 && st.cursors[0].col == 1);
+    st.scripts[0].ticks = 120;
+    select_input(&st, 0, 0);
+    CHECK(st.teams[0].char_count == 2 && !Select_GetColor(0, 1)->number);
+    CHECK(st.teams[0].members[1].slots[0].pal == 0 && Select_GetColor(0, 0)->palette == 12);
+    MotifUI_Free();
+}
+
+static void selection(void)
+{
+    static CharInfo chars[2];
+    static CharselState st;
+    ScreenLoop screen = {0};
+    int groups[] = {0};
+    char data[] = "[Select Info]|rows=1|columns=4|select.timer=2|face.slide=8,32|"
+                  "Cell.1.variants=0,1,2,2,3,4,5|cell.2.snd=100,7|stage.announce.group=120|select.hold=12|"
+                  "cell.2.icon.anim=100|cell.2.done.anim=150";
+    char *lines[16];
+    Ini ini = {0};
+    ini.text = data;
+    ini.lines = lines;
+    ini.group_lines = groups;
+    ini.group_count = 1;
+    lines[ini.line_count++] = data;
+    for (char *s = data; *s; s++) {
+        if (*s == '|') {
+            *s = 0;
+            lines[ini.line_count++] = s + 1;
+        }
+    }
+    CHECK(Ini_SelectGroup(&ini, "Select Info") >= 0);
+    CHECK(Select_LoadLayout(&ini));
+    CHECK(SelectExtras_AnimationSlots() == 6);
+    g_selectColumns = g_selectInfo->columns;
+    g_selectRows = g_selectInfo->rows;
+    g_selectCells = g_selectInfo->cells;
+    CHECK(g_selectColumns == 4 && g_selectRows == 1);
+    game.char_info = chars;
+    game.char_count = 2;
+    for (int i = 0; i < 2; i++) {
+        g_selectCells[i].char_index = i;
+        chars[i].pal_mask = 4095;
+        for (int k = 0; k < 12; k++) chars[i].pal_keymap[k] = k + 1;
+        st.scripts[i].count = st.scripts[i].entered = 1;
+        CharselStep *step = &st.scripts[i].steps[0];
+        step->type = CHARSEL_STEP_CHARS;
+        step->team = i;
+        step->mode = TEAM_SINGLE;
+        step->count = 1;
+    }
+    PalReserve_ResetAll();
+    g_selectCells[2].char_index = SELECT_CELL_EMPTY;
+    g_selectCells[3].char_index = SELECT_CELL_RANDOM;
+    CHECK(SCREEN_IN_START == (1 << (KEY_START - 1)));
+    CHECK(SCREEN_IN_CONFIRM == (1 << (KEY_A - 1)) && SCREEN_IN_BACK == (1 << (KEY_B - 1)));
+    for (int kind = 1; kind <= 10; ++kind) {
+        ScreenLoop input = {.kind = kind, .input = SCREEN_IN_BACK};
+        Screen_MenuInput(&input);
+        CHECK(kind == 4 ? !input.key && input.input == SCREEN_IN_BACK : input.key == 27 && !input.input);
+        input.input = SCREEN_IN_START | SCREEN_IN_CONFIRM | SCREEN_IN_LEFT;
+        Screen_MenuInput(&input);
+        CHECK(input.input == (SCREEN_IN_CONFIRM | SCREEN_IN_LEFT |
+                              (kind >= 2 && kind <= 4 ? SCREEN_IN_START : 0)));
+    }
+    screen.kind = 2;
+    screen.input = SCREEN_IN_START;
+    Charsel_Update(&screen, &st);
+    CHECK(st.cursors[0].col == 0 && st.cursors[0].sel_col == 1);
+    CHECK(st.cursors[1].sel_col == 0 && !st.teams[0].char_count);
+    screen.input = 1 << (KEY_Z - 1);
+    Screen_MenuInput(&screen);
+    Charsel_Update(&screen, &st);
+    CHECK(!st.teams[0].char_count);
+    screen.input = SCREEN_IN_CONFIRM;
+    Charsel_Update(&screen, &st);
+    CHECK(st.teams[0].members[0].slots[0].char_index == 1);
+    CHECK(st.teams[0].members[0].slots[0].pal == 0);
+    CHECK(last_group == 100 && last_number == 7);
+    CHECK(g_selectCells[0].char_index == 0);
+    screen.input = 0;
+    g_selectInfo->last_col[1][0] = -1;
+    st.cursors[1].col = 2;
+    st.scripts[1].ticks = 119;
+    Charsel_Update(&screen, &st);
+    CHECK(!st.teams[1].char_count);
+    Charsel_Update(&screen, &st);
+    CHECK(st.teams[1].char_count == 1 && st.teams[1].members[0].slots[0].char_index == 0);
+    CHECK(g_selectInfo->last_col[1][0] == 0);
+    CHECK(g_selectInfo->last_col[0][0] == 0);
+    game.stage_count = 3;
+    st.scripts[0].steps[1].type = CHARSEL_STEP_STAGE;
+    st.scripts[0].count = 2;
+    st.scripts[0].ticks = 120;
+    st.stage = -1;
+    Charsel_Update(&screen, &st);
+    CHECK(st.stage_done && st.stage >= 0 && st.stage < 3 && last_group == 120 && last_number == st.stage);
+    CellExtras cell = {.variants = {2, 1, 3}, .count = 3, .interval = 30};
+    CHECK(SelectVariant(&cell, 0, 29, 0, g_selectCells) == 0);
+    CHECK(SelectVariant(&cell, 0, 30, 0, g_selectCells) == 1);
+    CHECK(SelectVariant(&cell, 0, 60, 0, g_selectCells) == 0);
+    CHECK(!SelectDeadline(2, 120, 1) && !SelectDeadline(0, 1000, 0));
+    CHECK(Motif_Slide(4, 8, 32) == 8 && Motif_Slide(8, 8, 32) == 0);
+    selection_colors();
+    SelectExtras_Free();
+    free(g_selectCells);
+}
+
+static void hud(void)
+{
+    char data[] = "[Simul Lifebar 3]|p5.pos=4,48|p5.range.x=0,74|p5.front.spr=40,5|"
+                  "[Simul Face 4]|p8.pos=270,33|p8.face.spr=9000,0|"
+                  "[Simul Name 4]|p8.pos=264,39|p8.name.font=1,0,-1|"
+                  "[Simul Powerbar]|individual=1|spacing=0,-10|p7.pos=5,127|"
+                  "[MugenA HUD]|item1.player=8|item1.members=4|item1.anim=55|item1.layerno=1|"
+                  "item2.player=9|item2.spr=500,0|item3.player=5|item3.font=1,0,0|item3.text={life}|"
+                  "[Default]|other=1";
+    int groups[8];
+    char *lines[32];
+    Ini ini = {.text = data, .lines = lines, .group_lines = groups};
+    groups[ini.group_count++] = 0;
+    lines[ini.line_count++] = data;
+    for (char *s = data; *s; s++) {
+        if (*s == '|') {
+            *s = 0;
+            if (s[1] == '[') groups[ini.group_count++] = ini.line_count;
+            lines[ini.line_count++] = s + 1;
+        }
+    }
+    game.fight.powerbar[1].pos[1] = 220;
+    Fight_LoadExtras(&ini, &game.fight);
+    CHECK(g_fightExtras.layout[0].has_life[4] && !g_fightExtras.layout[1].has_life[4]);
+    CHECK(g_fightExtras.layout[0].life[4].front.number == 5);
+    CHECK(g_fightExtras.layout[1].faces[1].pos_y[3] == 33);
+    CHECK(g_fightExtras.layout[1].names[1].pos_x[3] == 264);
+    CHECK(g_fightExtras.individual && g_fightExtras.power[7].pos[1] == 190);
+    CHECK(g_fightExtras.power[6].pos[1] == 127);
+    CHECK(g_fightExtras.power[7].front.id != g_fightExtras.power[5].front.id);
+    CHECK(g_fightExtras.overlays[1].value == HUD_LIFE);
+    CHECK(g_fightExtras.count == 2 && g_fightExtras.overlays[0].elem.layerno == 1);
+    CHECK(g_fightExtras.overlays[0].members == 4);
+    ini.group_lines = &groups[5];
+    ini.group_count = 1;
+    Fight_LoadExtras(&ini, &game.fight);
+    CHECK(!g_fightExtras.individual && !g_fightExtras.count && !g_fightExtras.layout[0].has_life[4]);
+}
+
+static void power(void)
+{
+    static Player roster[MUGEN_MAIN_PLAYERS];
+    /* All asymmetric layouts choose the group by their own side, even at P7/P8. */
+    for (int left = 1; left <= 4; left++) {
+        for (int right = 1; right <= 4; right++) {
+            for (int i = 0; i < MUGEN_MAIN_PLAYERS; i++) {
+                int size = i % 2 ? right : left;
+                game.players[i + 1] = i / 2 < size ? &roster[i] : NULL;
+            }
+            CHECK(Fight_LayoutFor(6) == (left >= 3 ? &g_fightExtras.layout[left - 3] : NULL));
+            CHECK(Fight_LayoutFor(7) == (right >= 3 ? &g_fightExtras.layout[right - 3] : NULL));
+        }
+    }
+    for (int individual = 0; individual <= 1; individual++) {
+        g_fightExtras.individual = individual;
+        memset(roster, 0, sizeof(roster));
+        for (int i = 0; i < MUGEN_MAIN_PLAYERS; i++) {
+            Player *p = game.players[i + 1] = &roster[i];
+            p->team_side = i % 2 + 1;
+            p->power_max = 1000 * (i + 1);
+            Player *owner = Player_PowerOwner(p);
+            p->power_ref = &owner->power;
+            p->power_max_ref = &owner->power_max;
+            Player_SetPower(p, 500 * (i + 1));
+        }
+        CHECK(roster[0].power == (individual ? 500 : 1000));
+        CHECK(roster[1].power == (individual ? 1000 : 2000));
+        CHECK(roster[7].power == (individual ? 4000 : 0));
+        Player_SetPower(&roster[7], -5);
+        CHECK(roster[1].power == (individual ? 1000 : 0));
+    }
+}
+
+int main(void)
+{
+    SysElem left = {.x = 100, .y = 190, .facing = 1};
+    SysElem right = {.x = 1180, .y = 190, .facing = -1};
+    Sprite image = {.w = 120, .h = 100, .x = 10, .y = 5};
+    Motif_FitSprite(&left, &image, 240, 260);
+    Motif_FitSprite(&right, &image, 240, 260);
+    CHECK(left.x == 120 && right.x == 1160 && left.y == 230 && right.y == left.y);
+    CHECK(left.scale_x == 2 && left.scale_y == 2);
+    selection();
+    hud();
+    power();
+    ui_extensions();
+    puts("Selection, variations, voices, timeout, transition and power OK");
+    return 0;
+}

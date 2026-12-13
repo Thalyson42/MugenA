@@ -267,16 +267,25 @@ int Expr_Parse(const char *s, ExprValue *out_tokens, char *out_types, CharData *
         if ((Char_IsDigit(cur[0]) || (cur[0] == '-' && Char_IsDigit(cur[1])) ||
              (cur[0] == '.' && Char_IsDigit(cur[1])) || (cur[0] == '-' && cur[1] == '.' && Char_IsDigit(cur[2]))) &&
             last != PARSE_LAST_NUMBER && last != PARSE_LAST_TRIGGER && last != PARSE_LAST_GROUP) {
+            long value;
+
             /* A number; '-' only starts one where an operand is expected. */
             last = PARSE_LAST_NUMBER;
             if (n >= max) {
                 goto fail;
             }
-            tokens[n].i = strtol(cur, &num_end, 10);
+            value = strtol(cur, &num_end, 10);
             if (*num_end == '.' || (cur[0] == '-' && cur[1] == '.')) {
                 tokens[n].f = (float)strtod(cur, &num_end);
                 types[n] = EXPR_FLOAT;
             } else {
+                /* Match saturation by the 32-bit Windows strtol on hosts with a wider long. */
+                if (value > INT32_MAX) {
+                    value = INT32_MAX;
+                } else if (value < INT32_MIN) {
+                    value = INT32_MIN;
+                }
+                tokens[n].i = (int)value;
                 types[n] = EXPR_INT;
             }
             n++;

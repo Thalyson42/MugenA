@@ -12,6 +12,7 @@
  * CharData.consts, which every player copies.
  */
 #include "mugen.h"
+#include "fight_extras.h"
 
 #define LUA_REGISTRYINDEX   (-10000)
 #define LUA_TTABLE          5
@@ -2406,12 +2407,7 @@ void Player_Reset(Player *p)
     if (p->data == NULL) {
         return;
     }
-    if (p->team_side == 1) {
-        leader = g->players[1];
-    }
-    if (p->team_side == 2) {
-        leader = g->players[2];
-    }
+    leader = Player_PowerOwner(p);
     list = *(KeyedArray **)p->projectiles;
     p->suspended = 0;
     p->facing = 1;

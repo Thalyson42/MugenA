@@ -12,6 +12,8 @@
 #include <zlib.h>
 
 #include "platform/platform.h"
+#include "title_video.h"
+#include "pad_menu.h"
 
 #define TAG "mugen"
 
@@ -20,6 +22,7 @@ extern int P3a_SelfTest(char *report, size_t cap, const char *altDir);
 static JavaVM *g_vm;
 static jclass g_nativeClass;        /* global reference to io.github.thalyson42.mugen.Native */
 static jmethodID g_showError;       /* static void showError(String title, String text) */
+static jmethodID g_padMenu;
 static jmethodID g_padCount;        /* static int padCount(): gamepads connected (P13b, D-072) */
 static jmethodID g_versionName;     /* static String versionName(): the app's version, for the engine's About screen (D-079) */
 static jmethodID g_chooseFolder;    /* static void chooseGameFolder(): "Choose Game Folder" of the Options menu (P15, D-078) */
@@ -213,6 +216,34 @@ int Mugen_AndroidPadCount(void)
     return n;
 }
 
+int Mugen_AndroidPadMenu(PadMenu *menu, int slot, int choice)
+{
+    JNIEnv *env = CurrentEnv();
+    if (!env || !g_nativeClass || !g_padMenu) return 0;
+    jobjectArray entries = (*env)->CallStaticObjectMethod(env, g_nativeClass, g_padMenu, slot, choice);
+    if ((*env)->ExceptionCheck(env) || !entries) {
+        (*env)->ExceptionClear(env);
+        return 0;
+    }
+    int n = (*env)->GetArrayLength(env, entries);
+    int ok = n > PAD_MENU_SLOTS && n <= PAD_MENU_SLOTS + PAD_CHOICES;
+    for (int i = 0; ok && i < n; i++) {
+        jstring entry = (*env)->GetObjectArrayElement(env, entries, i);
+        const char *text = entry ? (*env)->GetStringUTFChars(env, entry, NULL) : NULL;
+        if (text) {
+            snprintf(menu->labels[i], PAD_LABEL, "%s", text);
+            (*env)->ReleaseStringUTFChars(env, entry, text);
+        } else {
+            (*env)->ExceptionClear(env);
+            ok = 0;
+        }
+        if (entry) (*env)->DeleteLocalRef(env, entry);
+    }
+    (*env)->DeleteLocalRef(env, entries);
+    if (ok) menu->count = n - PAD_MENU_SLOTS;
+    return ok;
+}
+
 /* P13b (D-072, D-073): opens the app's Controls screen over the game; the game stops until it is closed.
  * mode: 1 = only the touch controls, 2 = only the gamepad. */
 void Mugen_AndroidOpenControls(int mode)
@@ -278,6 +309,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
         if (c != NULL) {
             g_nativeClass = (*env)->NewGlobalRef(env, c);
             g_showError = (*env)->GetStaticMethodID(env, c, "showError", "(Ljava/lang/String;Ljava/lang/String;)V");
+            g_padMenu = (*env)->GetStaticMethodID(env, c, "padMenu", "(II)[Ljava/lang/String;");
             g_padCount = (*env)->GetStaticMethodID(env, c, "padCount", "()I");
             g_openControls = (*env)->GetStaticMethodID(env, c, "openControls", "(I)V");
             g_chooseFolder = (*env)->GetStaticMethodID(env, c, "chooseGameFolder", "()V");
@@ -290,6 +322,9 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
         if (g_showError == NULL) {
             (*env)->ExceptionClear(env);
         }
+    }
+    if (env != NULL) {
+        TitleVideo_Bind(env, vm);
     }
     __android_log_print(ANDROID_LOG_INFO, TAG, "libmugen.so loaded (P3a)");
     return JNI_VERSION_1_6;

@@ -21,6 +21,7 @@
  *   128 or more, stored in a byte) becomes 0.
  */
 #include "mugen.h"
+#include "fight_extras.h"
 
 /* 0x0045B210: the players a running state of p refers to. */
 void StateRunCtx_Init(StateRunCtx *ctx, Player *p)
@@ -35,12 +36,7 @@ void StateRunCtx_Init(StateRunCtx *ctx, Player *p)
     ctx->leader = p;
     if (!g->game_type_m) {
         ctx->enemy = p->enemy;
-        if (p->team_side == 1) {
-            ctx->leader = g->players[1];
-        }
-        if (p->team_side == 2) {
-            ctx->leader = g->players[2];
-        }
+        ctx->leader = Player_PowerOwner(p);
     }
     /* the next main player of the team (P1 -> P3 -> P5 -> P7 -> P1; P1 <-> P3 with two per team, as before) */
     if (p->index >= 1 && p->index <= MUGEN_MAIN_PLAYERS && p == g->players[p->index]) {

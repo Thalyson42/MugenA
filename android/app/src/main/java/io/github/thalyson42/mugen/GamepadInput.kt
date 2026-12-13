@@ -4,7 +4,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * P10 (D-040): gamepads (and any device with gamepad/joystick buttons) become keyboard keys of player 1 / player 2.
@@ -26,8 +26,11 @@ object GamepadInput {
     private val want = Array(SLOTS) { BooleanArray(Act.COUNT) }
     private val held = Array(SLOTS) { BooleanArray(Act.COUNT) }
     private val heldCode = Array(SLOTS) { IntArray(Act.COUNT) { -1 } }
-    private val dpad = Array(SLOTS) { BooleanArray(4) }       // d-pad keys / hat
-    private val hat = Array(SLOTS) { BooleanArray(4) }        // hat axes, exactly what the hat says now
+    private val digital = Array(SLOTS) { mutableSetOf<Int>() }
+    private val axes = Array(SLOTS) { mutableSetOf<Int>() }
+    private val active = Array(SLOTS) { mutableMapOf<Int, Int>() }
+    private val directions = intArrayOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
     private val stick = Array(SLOTS) { BooleanArray(4) }      // left stick, with hysteresis
 
     /** Human readable list of the connected pads and their player, for the settings screen. */
@@ -55,6 +58,7 @@ object GamepadInput {
         if (s >= 0) return s
         for (i in 0 until SLOTS) {
             if (slotDevice[i] < 0 || InputDevice.getDevice(slotDevice[i]) == null) {
+                clear(i)
                 slotDevice[i] = deviceId
                 Log.i(TAG, "gamepad $deviceId is player ${i + 1}")
                 return i
@@ -63,9 +67,16 @@ object GamepadInput {
         return -1
     }
 
-    private fun isActButton(code: Int): Boolean {
-        for (i in Act.A until Act.COUNT) if (InputPrefs.padMap[i] == code) return true
-        return false
+    // Menu navigation is independent of the fight layout, even if A or B is unassigned.
+    private fun command(code: Int, fight: Boolean): Int {
+        if (fight) return PadBindings.action(code)
+        return when (code) {
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> Act.A
+            KeyEvent.KEYCODE_BUTTON_B -> Act.B
+            KeyEvent.KEYCODE_BUTTON_START -> Act.START
+            KeyEvent.KEYCODE_BUTTON_SELECT -> Act.ESC
+            else -> directions.indexOf(code)
+        }
     }
 
     /** True when the event belonged to a gamepad and was consumed (it must not reach SDL). */
@@ -75,18 +86,7 @@ object GamepadInput {
         val s = slotFor(e.deviceId)
         if (s < 0) return true
         val down = e.action == KeyEvent.ACTION_DOWN
-        // P17 (D-096): the pause button (when that button is not also one of the game's actions)
-        if (e.keyCode == InputPrefs.padPause && InputPrefs.padPause != 0 && !isActButton(e.keyCode)) {
-            if (down) PauseControl.toggle()
-            return true
-        }
-        when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> dpad[s][Act.UP] = down
-            KeyEvent.KEYCODE_DPAD_DOWN -> dpad[s][Act.DOWN] = down
-            KeyEvent.KEYCODE_DPAD_LEFT -> dpad[s][Act.LEFT] = down
-            KeyEvent.KEYCODE_DPAD_RIGHT -> dpad[s][Act.RIGHT] = down
-            else -> for (i in Act.A until Act.COUNT) if (InputPrefs.padMap[i] == e.keyCode) want[s][i] = down
-        }
+        if (down) digital[s].add(e.keyCode) else digital[s].remove(e.keyCode)
         apply(s)
         return true
     }
@@ -102,10 +102,20 @@ object GamepadInput {
         axis(stick[s], Act.UP, Act.DOWN, y)
         val hx = e.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
-        hat[s][Act.LEFT] = hx < -0.5f
-        hat[s][Act.RIGHT] = hx > 0.5f
-        hat[s][Act.UP] = hy < -0.5f
-        hat[s][Act.DOWN] = hy > 0.5f
+        val a = axes[s]
+        fun set(code: Int, pressed: Boolean) {
+            if (pressed) a.add(code) else a.remove(code)
+        }
+        set(directions[Act.LEFT], hx < -.5f)
+        set(directions[Act.RIGHT], hx > .5f)
+        set(directions[Act.UP], hy < -.5f)
+        set(directions[Act.DOWN], hy > .5f)
+        fun trigger(code: Int, axis: Int, alternate: Int) {
+            val value = max(e.getAxisValue(axis), e.getAxisValue(alternate))
+            set(code, value > if (code in a) STICK_OFF else STICK_ON)
+        }
+        trigger(KeyEvent.KEYCODE_BUTTON_L2, MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE)
+        trigger(KeyEvent.KEYCODE_BUTTON_R2, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS)
         apply(s)
         return true
     }
@@ -117,7 +127,24 @@ object GamepadInput {
     }
 
     private fun apply(s: Int) {
-        for (d in 0 until 4) want[s][d] = dpad[s][d] || hat[s][d] || stick[s][d]
+        // Some pads send both a key and an axis for one trigger. Fire only on the combined edge.
+        val down = active[s]
+        var specials: MutableList<Int>? = null
+        down.keys.retainAll { it in axes[s] || it in digital[s] }
+        fun start(code: Int) {
+            if (code in down) return
+            val id = command(code, PauseControl.inFight())
+            down[code] = id
+            if (id >= Commands.PAUSE) {
+                if (specials == null) specials = mutableListOf()
+                specials?.add(id)
+            }
+        }
+        digital[s].forEach(::start)
+        axes[s].forEach(::start)
+        want[s].fill(false)
+        for (d in 0 until 4) want[s][d] = stick[s][d]
+        for (id in down.values) if (id in 0 until Act.COUNT) want[s][id] = true
         // opposite directions never go down together (the engine would see both)
         if (want[s][Act.LEFT] && want[s][Act.RIGHT]) {
             want[s][Act.LEFT] = false
@@ -141,6 +168,7 @@ object GamepadInput {
                 KeyInjector.press(keys[i])
             }
         }
+        specials?.forEach(Commands::trigger)
     }
 
     /** A device went away: its keys go up and its slot is free. */
@@ -154,8 +182,8 @@ object GamepadInput {
 
     private fun clear(s: Int) {
         java.util.Arrays.fill(want[s], false)
-        java.util.Arrays.fill(dpad[s], false)
-        java.util.Arrays.fill(hat[s], false)
+        digital[s].clear()
+        axes[s].clear()
         java.util.Arrays.fill(stick[s], false)
         apply(s)
     }

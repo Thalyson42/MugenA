@@ -16,6 +16,12 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#include "motif_extras.h"
+#include "motif_ui.h"
+#include "pad_menu.h"
+#ifdef __ANDROID__
+#include "title_video.h"
+#endif
 
 /* Gameflow states returned by Title_Run / Options_Run (see Gameflow_Run). */
 #define GAMEFLOW_TITLE      4
@@ -23,8 +29,11 @@
 #define GAMEFLOW_SELECT     6
 #define GAMEFLOW_EXIT       20
 
-/* Buttons of ScreenLoop.input that choose an item (wider than SCREEN_IN_BUTTONS). */
-#define TITLE_IN_BUTTONS    0xFF0
+#ifdef MUGEN_PLATFORM_ANDROID
+#define TITLE_IN_BUTTONS SCREEN_IN_CONFIRM
+#else
+#define TITLE_IN_BUTTONS 0xFF0
+#endif
 
 #define KEYCONFIG_ENTRIES   11      /* up, down, left, right, a, b, c, x, y, z, start */
 #define KEYCONFIG_ITEMS     14      /* "Config all", the entries, "Default", "Exit" */
@@ -92,6 +101,8 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
     size_t len;
 
     memset(st, 0, sizeof(*st));
+    g_titleExtras.item = -1;
+    g_titleExtras.departure = -1;
     st->chosen = 0;
     st->chosen_side = 1;
     st->item = g->game_mode;
@@ -166,6 +177,9 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
         g_titleInfoShown = 1;
         st->show_info = g->first_run;
     }
+#ifdef __ANDROID__
+    st->video_item = -1;
+#endif
     screen->bg = g->title_bg;
     screen->scale = (float)g->motif_scale;
     screen->bgm = &g->title_bgm;
@@ -182,6 +196,9 @@ int Title_End(ScreenLoop *screen, TitleState *st)
 {
     GameVars *g = g_game;
 
+#ifdef __ANDROID__
+    TitleVideo_Free(st->video);
+#endif
     g->game_mode = st->item;
     g->game_mode_side = st->chosen_side - 1;
     memset(st, 0, sizeof(*st));
@@ -205,22 +222,35 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         }
         return 1;
     }
+    if (g_titleExtras.departure >= 0) {
+        int elapsed = screen->ticks - g_titleExtras.departure;
+        if (key == SDLK_ESCAPE || g_quitRequested ||
+            elapsed >= g_titleExtras.spin_ticks + g_titleExtras.transition_ticks)
+            Title_FadeOut(screen, ti->fadeout_time);
+        return 1;
+    }
     if (!st->box_shown && !st->chosen) {
-        if (screen->input & SCREEN_IN_UP) {
+        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_LEFT : SCREEN_IN_UP)) {
             do {
                 if (--st->item < 0) {
                     st->item = TITLE_ITEM_COUNT - 1;
                 }
             } while (st->items[st->item] == NULL);
             Title_PlaySnd(ti->move_snd);
+            if (g_titleExtras.voice[st->item][0] >= 0) {
+                Title_PlaySnd(g_titleExtras.voice[st->item]);
+            }
         }
-        if (screen->input & SCREEN_IN_DOWN) {
+        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_RIGHT : SCREEN_IN_DOWN)) {
             do {
                 if (++st->item >= TITLE_ITEM_COUNT) {
                     st->item = 0;
                 }
             } while (st->items[st->item] == NULL);
             Title_PlaySnd(ti->move_snd);
+            if (g_titleExtras.voice[st->item][0] >= 0) {
+                Title_PlaySnd(g_titleExtras.voice[st->item]);
+            }
         }
         if (screen->input & TITLE_IN_BUTTONS) {
             st->chosen = 1;
@@ -258,7 +288,12 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     } else if (!chosen) {
         return 1;
     }
-    Title_FadeOut(screen, ti->fadeout_time);
+    if (chosen && !g->demo_mode && st->item != TITLE_ITEM_EXIT &&
+        g_titleExtras.transition_ticks && Motif_HasArt(&g_titleExtras.transition)) {
+        g_titleExtras.departure = screen->ticks;
+    } else {
+        Title_FadeOut(screen, ti->fadeout_time);
+    }
     return 1;
 }
 
@@ -416,6 +451,43 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
 
     if (g->skip_draw) {
         return 1;
+    }
+
+    TitleExtras *extras = &g_titleExtras;
+    if (extras->item != st->item) {
+        if (extras->item >= 0) {
+            Motif_StopArt(extras->preview[extras->item].id, 0);
+        }
+        extras->item = st->item;
+        extras->since = ticks;
+    }
+    float slide = Motif_Slide(ticks - extras->since, extras->slide, extras->distance);
+    if (extras->departure >= 0) {
+        int t = ticks - extras->departure;
+        if (t >= extras->spin_ticks) {
+            SysElem_DrawMotif(&extras->transition, 0.0f, 0.0f);
+            return 1;
+        }
+        int item = (st->item + t / 2) % TITLE_ITEM_COUNT;
+        if (Motif_HasArt(&extras->preview[item])) {
+            SysElem_DrawMotif(&extras->preview[item], 0.0f, 0.0f);
+            return 1;
+        }
+    }
+    int displayed = 0;
+#ifdef __ANDROID__
+    if (st->item != st->video_item) {
+        TitleVideo_Free(st->video);
+        st->video_item = st->item;
+        st->video = extras->prefer_preview && Motif_HasArt(&extras->preview[st->item])
+                        ? NULL : TitleVideo_Create(st->item);
+    }
+    TitleVideo_SetPlayback(st->video, !st->chosen && !st->box_moving && !g->demo_mode && !g->defocus_paused);
+    displayed = TitleVideo_DrawSlide(st->video, (float)g_targetWidth, (float)g_targetHeight, ticks,
+                                     extras->slide, extras->distance * (float)g->motif_scale);
+#endif
+    if (!displayed && Motif_HasArt(&extras->preview[st->item])) {
+        SysElem_DrawMotif(&extras->preview[st->item], slide, 0.0f);
     }
 
     /* the menu, clipped to its window; items slide out sideways while the info box shows */
@@ -607,6 +679,8 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     Font *font;
 
     memset(st, 0, sizeof(*st));
+    g_motifOptions.tab = g_motifOptions.row = g_motifOptions.side = g_motifOptions.entered = 0;
+    g_motifOptions.pad_open = 0;
     font = Options_GetFont();
     st->font = font;
     st->line_h = font->spacing_y + font->size_h;
@@ -662,7 +736,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->menus[OPTIONS_MENU_ABOUT] = st->main_items;     /* never listed: the About screen draws its own text */
     Options_VideoRead();
 #endif
-    screen->bg = g->option_bg;
+    screen->bg = g_motifOptions.enabled ? MotifUI_Background(g->option_bg) : g->option_bg;
     screen->scale = (float)g->motif_scale;
     screen->bgm = NULL;
     g->fade.type = FADE_PALETTE;
@@ -857,6 +931,178 @@ static void Options_RunKeyConfig(ScreenLoop *screen, const OptionInfo *oi, int j
     Title_PlaySnd(oi->cancel_snd);
 }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+/* Each row routes to an existing native menu and item, including the
+ * Android controls and restart confirmation. Values stay in GameVars. */
+typedef struct {
+    const char *label;
+    int menu, item;
+} OptionLink;
+
+enum { TAB_GAME, TAB_TEAM, TAB_SOUND, TAB_INPUT, TAB_VIDEO, TAB_SYSTEM, TAB_COUNT };
+static const OptionLink option_tabs[TAB_COUNT][6] = {
+    {{"Difficulty", OPTIONS_MENU_MAIN, OPTIONS_DIFFICULTY}, {"Life", OPTIONS_MENU_MAIN, OPTIONS_LIFE},
+     {"Time Limit", OPTIONS_MENU_MAIN, OPTIONS_TIME}, {"Game Speed", OPTIONS_MENU_MAIN, OPTIONS_GAME_SPEED}},
+    {{"Single vs Simul", OPTIONS_MENU_TEAM, 0}, {"If player KO", OPTIONS_MENU_TEAM, 1},
+     {"Team defaults", OPTIONS_MENU_TEAM, 2}},
+    {{"Master", OPTIONS_MENU_MAIN, OPTIONS_MASTER_VOLUME}, {"Wave SFX", OPTIONS_MENU_MAIN, OPTIONS_WAV_VOLUME},
+     {"BGM", OPTIONS_MENU_MAIN, OPTIONS_BGM_VOLUME}},
+    {{"Key Config", OPTIONS_MENU_INPUT, 0}, {"Joystick", OPTIONS_MENU_INPUT, 1},
+     {"Joystick Config", OPTIONS_MENU_INPUT, 2}, {"Touch Config", OPTIONS_MENU_MAIN, OPTIONS_TOUCH_CONFIG},
+     {"Reset joystick", OPTIONS_MENU_INPUT, 3}},
+    {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1}},
+    {{"Game Folder", OPTIONS_MENU_MAIN, OPTIONS_GAME_FOLDER}, {"About", OPTIONS_MENU_MAIN, OPTIONS_ABOUT},
+     {"Default Values", OPTIONS_MENU_MAIN, OPTIONS_DEFAULTS}, {"Return to Main Menu", OPTIONS_MENU_MAIN, OPTIONS_RETURN}}
+};
+
+static int Options_RowCount(int tab)
+{
+    int n = 0;
+    while (option_tabs[tab][n].label) n++;
+    return n;
+}
+
+static PadMenu pad_menu;
+
+static void Options_MovePad(MotifOptions *ui, int input, int back)
+{
+    const OptionInfo *oi = &g_game->option_info;
+    if (back) {
+        if (ui->pad_choice >= 0) ui->pad_choice = -1;
+        else ui->pad_open = 0;
+        Title_PlaySnd(oi->cancel_snd);
+        return;
+    }
+    int step = !!(input & SCREEN_IN_DOWN) - !!(input & SCREEN_IN_UP);
+    int column = !!(input & SCREEN_IN_RIGHT) - !!(input & SCREEN_IN_LEFT);
+    if (ui->pad_choice < 0) {
+        int side = column ? column > 0 : ui->pad_slot / 8;
+        ui->pad_slot = side * 8 + (ui->pad_slot + step + 8) % 8;
+        if (input & SCREEN_IN_CONFIRM) {
+            ui->pad_choice = 0;
+            for (int i = 0; i < pad_menu.count; i++)
+                if (!strcmp(pad_menu.labels[ui->pad_slot], pad_menu.labels[PAD_MENU_SLOTS+i])) ui->pad_choice = i;
+            Title_PlaySnd(oi->done_snd);
+        }
+    } else {
+        int n = pad_menu.count;
+        ui->pad_choice = (ui->pad_choice + step + 7*column + 8*n) % n;
+        if (input & SCREEN_IN_CONFIRM) {
+            if (Mugen_AndroidPadMenu(&pad_menu, ui->pad_slot, ui->pad_choice)) {
+                ui->pad_choice = -1;
+                Title_PlaySnd(oi->done_snd);
+            } else Title_PlaySnd(oi->cancel_snd);
+        }
+    }
+    if (step || column) Title_PlaySnd(oi->move_snd);
+}
+
+static void Options_DrawPad(const MotifOptions *ui)
+{
+    /* Centres correspond to the controller in tools/screenpack/controller.js. */
+    static const int pos[PAD_MENU_SLOTS][2] = {
+        {462,162},{462,212},{461,303},{413,351},{509,351},{461,399},{551,309},{550,455},
+        {818,162},{818,212},{819,303},{771,351},{867,351},{819,399},{729,309},{730,455}
+    };
+    static const char *const names[PAD_MENU_SLOTS] = {
+        "L2","L1","UP","LEFT","RIGHT","DOWN","SELECT","L3","R2","R1","Y","X","B","A","START","R3"
+    };
+    int slot = ui->pad_slot;
+    MotifUI_Art(36, 0, 0, 0);
+    if (ui->pad_choice < 0)
+        MotifUI_Art(36, 1, pos[slot][0]-39, pos[slot][1]-39);
+    for (int i = 0; i < PAD_MENU_SLOTS; i++) {
+        int x = i < 8 ? 165 : 1115, y = 147 + (i%8)*62;
+        if (i == slot) MotifUI_Art(36, 2, x-160, y-34);
+        MotifUI_Text(names[i], x-96, y-1, 69, 23, i == slot ? 1 : 2);
+        /* Keep the keyboard shortcut in the picker, with the concise label on the controller. */
+        char label[PAD_LABEL];
+        strcpy(label, pad_menu.labels[i]);
+        char *shortcut = strstr(label, "  (");
+        if (shortcut) *shortcut = 0;
+        MotifUI_Text(label, x+38, y-1, 166, 24, i == slot ? 1 : 0);
+    }
+    if (ui->pad_choice >= 0) {
+        int first = ui->pad_choice-3;
+        if (first > pad_menu.count-7) first = pad_menu.count-7;
+        if (first < 0) first = 0;
+        char heading[64];
+        snprintf(heading, sizeof heading, "%s   %d OF %d", names[slot], ui->pad_choice+1, pad_menu.count);
+        MotifUI_Text(heading, 640, 125, 350, 31, 1);
+        for (int i = first; i < first+7 && i < pad_menu.count; i++) {
+            int y = 189 + (i-first)*65;
+            int active = i == ui->pad_choice;
+            MotifUI_Row(active ? 2 : 3, 640-286*.8f, y-40, .8f);
+            MotifUI_Text(pad_menu.labels[PAD_MENU_SLOTS+i], 640, y-1, 297, active ? 32 : 27, 0);
+        }
+    }
+}
+
+/* Return -1 when the input was handled by the category picker. Otherwise,
+ * pass the selected row and its input on to the native settings handlers. */
+static int Options_NavigateTabs(OptionsState *st, int input, int *key)
+{
+    MotifOptions *ui = &g_motifOptions;
+    const OptionInfo *oi = &g_game->option_info;
+    const int confirm = SCREEN_IN_CONFIRM, cancel = SCREEN_IN_BACK;
+    int back = (input & cancel) || *key == SDLK_ESCAPE;
+    *key = 0;
+
+    if (ui->pad_open && !g_quitRequested) {
+        Options_MovePad(ui, input, back);
+        return -1;
+    }
+    if (st->menu == OPTIONS_MENU_ABOUT || st->prompt) {
+        if (back) *key = SDLK_ESCAPE;
+        return back ? 0 : input & (confirm | SCREEN_IN_LEFT | SCREEN_IN_RIGHT);
+    }
+    if (back || g_quitRequested) {
+        st->menu = OPTIONS_MENU_MAIN;
+        if (ui->entered && !g_quitRequested) {
+            ui->entered = 0;
+            Title_PlaySnd(oi->cancel_snd);
+            return -1;
+        }
+        *key = SDLK_ESCAPE;
+        st->cursor[0] = st->cursor[1] = OPTIONS_RETURN;
+        return 0;
+    }
+    if (input & SCREEN_IN_START) {
+        st->menu = OPTIONS_MENU_MAIN;
+        st->cursor[0] = st->cursor[1] = OPTIONS_DEFAULTS;
+        return SCREEN_IN_CONFIRM;
+    }
+    if (!ui->entered) {
+        int column = ui->tab / 3, row = ui->tab % 3;
+        int before = ui->tab;
+        if (input & SCREEN_IN_UP) row = (row + 2) % 3;
+        else if (input & SCREEN_IN_DOWN) row = (row + 1) % 3;
+        if (input & SCREEN_IN_LEFT) column = 0;
+        else if (input & SCREEN_IN_RIGHT) column = 1;
+        ui->tab = column * 3 + row;
+        if (ui->tab != before) Title_PlaySnd(oi->move_snd);
+        if (input & confirm) {
+            ui->entered = 1;
+            ui->row = 0;
+            Title_PlaySnd(oi->done_snd);
+        }
+        return -1;
+    }
+    if (input & (SCREEN_IN_UP | SCREEN_IN_DOWN)) {
+        int n = Options_RowCount(ui->tab);
+        ui->row = (ui->row + ((input & SCREEN_IN_UP) ? n - 1 : 1)) % n;
+        Title_PlaySnd(oi->move_snd);
+    }
+    const OptionLink *row = &option_tabs[ui->tab][ui->row];
+    st->menu = row->menu;
+    st->cursor[0] = st->cursor[1] = row->item;
+    if ((row->menu == OPTIONS_MENU_TEAM && row->item < 2) ||
+        (row->menu == OPTIONS_MENU_INPUT && row->item == 1))
+        input &= ~confirm;
+    return input & (confirm | SCREEN_IN_LEFT | SCREEN_IN_RIGHT);
+}
+#endif
+
 /*
  * 0x00429F90. Quirk kept: in the input and team menus, a button pressed on
  * an item without an action ("Joystick", the team values) leaves accept set,
@@ -888,6 +1134,18 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->lock_frames--;
         key = 0;
     }
+    int input = screen->input;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (g_motifOptions.enabled) {
+        if (input) g_motifOptions.side = side;
+        if (screen->fade_out && !g_quitRequested) return 1;
+        input = Options_NavigateTabs(st, input, &key);
+        if (input < 0) {
+            st->accept = 0;
+            return 1;
+        }
+    }
+#endif
     switch (st->menu) {
     case OPTIONS_MENU_MAIN:
         st->row_h = st->line_gap + st->line_h;
@@ -940,7 +1198,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     st->box_y = st->line_h + 40;
 
     if (!st->prompt || (cursor[side] == OPTIONS_LOAD_SAVE && st->menu == OPTIONS_MENU_MAIN)) {
-        if (screen->input & SCREEN_IN_UP) {
+        if (input & SCREEN_IN_UP) {
             if (--cursor[side] < 0) {
                 cursor[side] = st->item_count - 1;
             }
@@ -948,7 +1206,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             st->prompt = 0;
             Title_PlaySnd(oi->move_snd);
         }
-        if (screen->input & SCREEN_IN_DOWN) {
+        if (input & SCREEN_IN_DOWN) {
             if (++cursor[side] >= st->item_count) {
                 cursor[side] = 0;
             }
@@ -960,14 +1218,14 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     if (st->columns == 1) {
         cursor[1 - side] = cursor[side];
     }
-    if (screen->input & TITLE_IN_BUTTONS) {
+    if (input & TITLE_IN_BUTTONS) {
         st->accept = 1;
         st->accept_side = side + 1;
     } else {
         st->accept = 0;
     }
-    right = (screen->input & SCREEN_IN_RIGHT) != 0;
-    left = (screen->input & SCREEN_IN_LEFT) != 0;
+    right = (input & SCREEN_IN_RIGHT) != 0;
+    left = (input & SCREEN_IN_LEFT) != 0;
     prompt = st->prompt;
     if (prompt) {
         /* left / right choose No / Yes, a button or escape answers */
@@ -1110,8 +1368,12 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             break;
         case 2:
 #if defined(MUGEN_PLATFORM_ANDROID)
-            /* MUGEN-UNLEASHED (D-072): the pad buttons are remapped in the app's Controls screen, opened over the game */
-            if (s_android_pads > 0) {
+            if (g_motifOptions.enabled && g_motifOptions.controller && Mugen_AndroidPadMenu(&pad_menu, -1, -1)) {
+                g_motifOptions.pad_open = 1;
+                g_motifOptions.pad_slot = 13; /* A */
+                g_motifOptions.pad_choice = -1;
+                Title_PlaySnd(oi->done_snd);
+            } else if (s_android_pads > 0) {
                 Title_PlaySnd(oi->done_snd);
                 Mugen_AndroidOpenControls(2);       /* only the gamepad (D-073) */
             }
@@ -1124,7 +1386,11 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             break;
         case 3:
             Title_PlaySnd(oi->done_snd);
+#ifdef MUGEN_PLATFORM_ANDROID
+            Mugen_AndroidPadMenu(&pad_menu, PAD_MENU_SLOTS, -1);
+#else
             *Options_InputValue(g_game, side, 1) = 0;
+#endif
             st->accept = 0;
             break;
         case 4:
@@ -1367,6 +1633,102 @@ static int Options_HasGap(int menu, int item)
     return 0;
 }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+static int Options_TabValue(const OptionLink *row, int side, char text[64])
+{
+    int i = row->item;
+    text[0] = '\0';
+    if (row->menu == OPTIONS_MENU_MAIN && i <= OPTIONS_BGM_VOLUME) {
+        int v = *Options_Value(g_game, i);
+        Options_MainValueText(i, v, text);
+        switch (i) {
+        case OPTIONS_DIFFICULTY: return (v * 20 + 4) / 8;
+        case OPTIONS_LIFE: return (v - 30) * 20 / 270;
+        case OPTIONS_TIME: return v < 0 ? 20 : (v / 20 + (v == 99)) * 20 / 6;
+        case OPTIONS_GAME_SPEED: return (v + 9) * 20 / 18;
+        default: return (v + 1) * 20 / 102;
+        }
+    }
+    if (row->menu == OPTIONS_MENU_TEAM) {
+        if (i == 0) {
+            snprintf(text, 64, "%i%%", g_game->team_1vs2_life);
+            return (g_game->team_1vs2_life - 100) / 10;
+        }
+        if (i == 1) {
+            int ko = g_game->team_lose_on_ko;
+            strcpy(text, ko == 0 ? "Team loses" : ko == 1 ? "AI fights on" : "Control AI");
+            return ko ? 20 : 0;
+        }
+    }
+    if (row->menu == OPTIONS_MENU_INPUT && i == 1) {
+        int v = *Options_InputValue(g_game, side, i);
+        snprintf(text, 64, "P%d %s", side + 1, v ? "ON" : "OFF");
+        return v ? 20 : 0;
+    }
+    if (row->menu == OPTIONS_MENU_VIDEO) {
+        if (i == 0) {
+            snprintf(text, 64, "%s", Options_VideoRendererName(g_androidVideoRenderer));
+            return g_androidVideoRenderer * 10;
+        }
+        if (g_androidVideoRes < 0) strcpy(text, "Custom");
+        else {
+            int w, h;
+            Options_VideoResolution(g_androidVideoRes, &w, &h);
+            snprintf(text, 64, "%ix%i", w, h);
+        }
+        return g_androidVideoRes < 0 ? 0 : g_androidVideoRes * 10;
+    }
+    return -1;
+}
+
+static void Options_DrawTabs(OptionsState *st)
+{
+    MotifOptions *ui = &g_motifOptions;
+    MotifUI_Art(1, 0, 0, 0);
+    if (ui->pad_open) {
+        Options_DrawPad(ui);
+        return;
+    }
+    for (int i = 0; i < TAB_COUNT; i++)
+        MotifUI_Art(i == ui->tab ? 31 : 32, i, ui->cards[i][0], ui->cards[i][1]);
+    MotifUI_Art(30, ui->entered ? ui->tab : TAB_COUNT, 355, 0);
+    MotifUI_Art(35, 0, 1010, 650);
+    int n = ui->entered ? Options_RowCount(ui->tab) : 0;
+    float cx = ui->center_x, k = ui->width / 572.0f;
+    float spacing = ui->spacing;
+    if (n > 4) {
+        k *= .85f;
+        spacing *= .75f;
+    }
+    for (int i = 0; i < n; i++) {
+        const OptionLink *row = &option_tabs[ui->tab][i];
+        float y = ui->center_y + (i - (n - 1) * .5f) * spacing;
+        int focused = i == ui->row;
+        char value[64];
+        int level = Options_TabValue(row, ui->side, value);
+        int action = level < 0;
+        MotifUI_Row(2 * action + !focused, cx - 286*k, y - 50*k, k);
+        MotifUI_Text(row->label, action ? cx : cx - 120*k, y - 2*k,
+                     (action ? 353 : 209)*k, (focused ? 34 : 31)*k, 0);
+        if (!action) {
+            MotifUI_Text(value, cx + 110*k, y - k, 144*k, 32*k, focused ? 1 : 2);
+            if (focused) MotifUI_Meter(level);
+        }
+    }
+    if (ui->entered && ui->tab == TAB_VIDEO)
+        MotifUI_Text("Restart to apply", 640, 600, 384, 25, 0);
+    if (ui->entered && ui->tab == TAB_INPUT && !ui->controller && s_android_pads == 0)
+        MotifUI_Text("Connect a gamepad for joystick config", 640, 593, 465, 24, 0);
+    if (st->prompt) {
+        MotifUI_Art(35, 1, 300, 220);
+        const char *question = st->cursor[0] == OPTIONS_GAME_FOLDER ? "Restart and choose folder?" : "Reset all settings?";
+        MotifUI_Text(question, 640, 315, 480, 36, 0);
+        MotifUI_Text("NO", 520, 394, 96, 37, st->prompt_yes ? 0 : 1);
+        MotifUI_Text("YES", 760, 394, 96, 37, st->prompt_yes ? 1 : 0);
+    }
+}
+#endif
+
 /* 0x0042AB00 */
 int Options_Draw(ScreenLoop *screen, OptionsState *st)
 {
@@ -1398,6 +1760,12 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
         return 1;
     }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (g_motifOptions.enabled && menu != OPTIONS_MENU_ABOUT) {
+        Options_DrawTabs(st);
+        return 1;
+    }
+#endif
     /* the panel */
     {
         int x1 = box_x - margin;
@@ -1824,6 +2192,15 @@ int KeyConfig_Run(int joystick, int ticks)
                 g_keyQueue.read = 0;
             }
         }
+#ifdef MUGEN_PLATFORM_ANDROID
+        /* The raw capture phase must still allow binding A and B themselves. */
+        if (!state && key > 0 && !(key & 0x200)) {
+            for (int i = 0; i < 2; i++) {
+                if (key == g->input_keys[i][KEY_A]) accept = 1;
+                if (key == g->input_keys[i][KEY_B]) key = SDLK_ESCAPE;
+            }
+        }
+#endif
         button = pad & ~0x60;
         if (key == SDLK_RETURN || (unsigned int)(button - 5) <= 26) {
             accept = 1;
@@ -2174,7 +2551,12 @@ int Training_HandleKey(int code)
             g->training_cursor = 0;
         }
         g->training_value = values[g->training_cursor];
+#ifdef MUGEN_PLATFORM_ANDROID
+    } else if (code == Input_TranslateKey(keys[KEY_A]) || code == Input_TranslateKey(keys[KEY_B]) ||
+               code == SDLK_ESCAPE) {
+#else
     } else if (Keys_IsButtonCode(keys, code) || code == SDLK_ESCAPE) {
+#endif
         result = 1;
     }
     values[g->training_cursor] = g->training_value;

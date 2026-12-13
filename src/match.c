@@ -7,6 +7,10 @@
  * gameflow.c, round.c and camera.c.
  */
 #include "mugen.h"
+#ifdef MUGEN_GLASS_HUD
+#include "glass_hud.h"
+#endif
+#include "fight_extras.h"
 
 /*
  * 0x00418CD0: the life shown by the life bar of p (Player.lifebar_life) goes
@@ -207,15 +211,25 @@ void Lifebar_Draw(Player *p, FightBar *bar, int layer)
     Gfx_SetClipRect(clip.x1, clip.y1, clip.x2, clip.y2);
 }
 
+static int Mt_Individual(int index)
+{
+    return g_fightExtras.individual && g_game->players[3 + index % 2] != NULL;
+}
+
+static FightBar *Mt_PowerBar(int index)
+{
+    return Mt_Individual(index) ? &g_fightExtras.power[index] : &g_game->fight.powerbar[index % 2];
+}
+
 /*
- * 0x00418E20: the front part of the power bar of team `team` (1, 2) for p,
+ * 0x00418E20: the front part of the power bar of player `team` (1..8) for p,
  * clipped to the power shown (powerbar_power) between x1 and x2; a range going
  * right to left empties from the left. The clip rectangle is restored.
  */
 void Powerbar_Draw(int team, Player *p, int x1, int x2, int layer)
 {
     GameVars *g = g_game;
-    FightBar *bar = &g->fight.powerbar[team - 1];
+    FightBar *bar = Mt_PowerBar(team - 1);
     MtClip clip;
     float s;
     int a, b, len, dir = -1;
@@ -230,7 +244,7 @@ void Powerbar_Draw(int team, Player *p, int x1, int x2, int layer)
         b = t;
         dir = 1;
     }
-    len = (b - a + 1) * p->powerbar_power / *p->power_max_ref;
+    len = *p->power_max_ref > 0 ? (int)((long long)(b - a + 1) * p->powerbar_power / *p->power_max_ref) : 0;
     if (dir == 1) {
         if (len > 0) {
             Gfx_SetClipRect(b - len + 1, 0, b + 1, g_targetHeight);
@@ -287,11 +301,21 @@ static int Mt_SimulSpan(int side)
 
 static FightBar *Mt_BarAt(FightBar *bars, int i)
 {
+    SimulLayout *layout = Fight_LayoutFor(i);
+    if (layout && layout->has_life[i]) {
+        return &layout->life[i];
+    }
     return (bars == g_game->fight.simul_lifebar && i >= 4) ? &g_fightSimulExt.lifebar[i - 4] : &bars[i];
 }
 
 static void Mt_FaceAt(FightFace **faces, int *i)
 {
+    SimulLayout *layout = Fight_LayoutFor(*i);
+    if (layout && layout->has_face[*i]) {
+        *faces = &layout->faces[*i / 4];
+        *i %= 4;
+        return;
+    }
     if (*faces == &g_game->fight.simul_face && *i >= 4) {
         *faces = &g_fightSimulExt.face;
         *i -= 4;
@@ -300,6 +324,12 @@ static void Mt_FaceAt(FightFace **faces, int *i)
 
 static void Mt_NameAt(FightName **names, int *i)
 {
+    SimulLayout *layout = Fight_LayoutFor(*i);
+    if (layout && layout->has_name[*i]) {
+        *names = &layout->names[*i / 4];
+        *i %= 4;
+        return;
+    }
     if (*names == &g_game->fight.simul_name && *i >= 4) {
         *names = &g_fightSimulExt.name;
         *i -= 4;
@@ -362,7 +392,27 @@ void Fight_DrawHud(int layer)
     FightWinIcon *wi = &fd->winicon;
     int side, k, i, n;
 
+#ifdef MUGEN_GLASS_HUD
+    if (GlassHud_Draw(layer)) {
+        return;
+    }
+#endif
     g_palFxCur = &g->palgroup_200_palfx;
+    /* A player-bound decoration can follow the size of just its own team. */
+    for (i = 0; i < g_fightExtras.count; i++) {
+        FightOverlay *o = &g_fightExtras.overlays[i];
+        if (o->player) {
+            Player *p = g->players[o->player];
+            if (!p || (o->members && Fight_SideSize((o->player - 1) % 2) != o->members)) {
+                continue;
+            }
+            if (o->value != HUD_STATIC) {
+                int value = o->value == HUD_LIFE ? p->life : *p->power_ref;
+                _snprintf(o->elem.text, sizeof(o->elem.text), "%i", value);
+            }
+        }
+        SysElem_DrawFight(&o->elem, layer, 0.0f, 0.0f);
+    }
     /* life bar backgrounds */
     for (k = 0; k < 3; k++) {
         for (side = 0; side < 2; side++) {
@@ -389,23 +439,26 @@ void Fight_DrawHud(int layer)
             g = g_game;
         }
     }
-    /* power bars */
-    for (k = 0; k < 3; k++) {
-        for (side = 0; side < 2; side++) {
-            FightBar *bar = &fd->powerbar[side];
-            SysElem_DrawFight(&bar->bg[k], layer, (float)bar->pos[0], (float)bar->pos[1]);
+    /* Backgrounds, fills, then counters, including asymmetric Simul teams. */
+    n = g_fightExtras.individual ? MUGEN_MAIN_PLAYERS : 2;
+    for (k = 0; k < 5; k++) {
+        for (i = 0; i < n; i++) {
+            Player *p = g->players[i + 1];
+            FightBar *bar;
+            if (p == NULL || (i >= 2 && !Mt_Individual(i))) {
+                continue;
+            }
+            bar = Mt_PowerBar(i);
+            if (k < 3) {
+                SysElem_DrawFight(&bar->bg[k], layer, (float)bar->pos[0], (float)bar->pos[1]);
+            } else if (k == 3) {
+                Powerbar_Draw(i + 1, p, bar->pos[0] + bar->range[0], bar->pos[0] + bar->range[1], layer);
+            } else {
+                SysElem *counter = Mt_Individual(i) ? &g_fightExtras.counter[i] : &fd->powerbar_counter[i % 2];
+                _snprintf(counter->text, sizeof(counter->text), "%i", p->powerbar_power / 1000);
+                SysElem_DrawFight(counter, layer, (float)bar->pos[0], (float)bar->pos[1]);
+            }
         }
-    }
-    for (side = 0; side < 2; side++) {
-        FightBar *bar = &fd->powerbar[side];
-        Powerbar_Draw(side + 1, g_game->players[1 + side], bar->pos[0] + bar->range[0], bar->pos[0] + bar->range[1],
-                      layer);
-    }
-    for (side = 0; side < 2; side++) {
-        FightBar *bar = &fd->powerbar[side];
-        SysElem *counter = &fd->powerbar_counter[side];
-        _snprintf(counter->text, 0x40, "%i", g_game->players[1 + side]->powerbar_power / 1000);
-        SysElem_DrawFight(counter, layer, (float)bar->pos[0], (float)bar->pos[1]);
     }
     g = g_game;
     /* turns teammates: backgrounds */
@@ -620,6 +673,14 @@ void Lifebars_Tick(void)
     }
     if (p2 != NULL) {
         Lifebar_TickPower(p2);
+    }
+    if (g_fightExtras.individual) {
+        int i;
+        for (i = 3; i <= MUGEN_MAIN_PLAYERS; i++) {
+            if (g->players[i]) {
+                Lifebar_TickPower(g->players[i]);
+            }
+        }
     }
 }
 /* 0x00419080: the first afterimage buffer that no animation uses, or NULL. */

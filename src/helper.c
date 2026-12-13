@@ -8,6 +8,7 @@
  * sprites and (unless ownpal) the PalFX and palette remapping of its parent.
  */
 #include "mugen.h"
+#include "fight_extras.h"
 
 /*
  * 0x00419A50: the Helper controller. Returns the new helper, or NULL when
@@ -156,6 +157,10 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
     }
     h->pal_no = p->pal_no;
     Player_Reset(h);
+    if (g_fightExtras.individual) {
+        h->power_ref = p->power_ref;
+        h->power_max_ref = p->power_max_ref;
+    }
     memset(h->var, 0, sizeof(h->var));
     memset(h->fvar, 0, sizeof(h->fvar));
     v = Expr_EvalInt(p, &hp->stateno, 1);

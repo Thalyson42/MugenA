@@ -38,6 +38,14 @@ Requisitos: Android 7.0 (API 24) ou mais novo, aparelho arm64.
 `mugen.log`, `data/mugen.cfg` e `data/save/` ficam na própria pasta do jogo. Para trocar de pasta,
 volte à tela inicial.
 
+### Prévias do menu, seleção e HUD
+
+O [guia de configuração do motif](docs/android-port/08-motif.md) traz exemplos de prévias, variações na seleção, vozes, contagem regressiva, layouts por tamanho de equipe e energia individual no Simul.
+
+No Android, o menu inicial pode reproduzir um MP4 em loop e sem som atrás das opções do motif. Coloque os clipes em `data/title-ring/` na pasta de jogo escolhida no launcher. Por exemplo, `data/title-ring/arcade.mp4` toca ao selecionar **Arcade**. Também é possível usar uma imagem PNG, WebP, JPG ou JPEG com o mesmo nome base. Sem mídia externa, o motor usa a arte configurada para a opção ou o fundo do motif. Para trocar um vídeo, saia do menu e volte.
+
+Os nomes aceitos são `arcade.mp4`, `versus.mp4`, `team-arcade.mp4`, `team-versus.mp4`, `team-coop.mp4`, `survival.mp4`, `survival-coop.mp4`, `training.mp4`, `watch.mp4`, `options.mp4` e `exit.mp4`. Prefira H.264 SDR, YUV 4:2:0 de 8 bits para compatibilidade com os decodificadores Android.
+
 ### Telas do app
 
 | Botão | Para quê |

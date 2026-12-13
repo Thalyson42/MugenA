@@ -20,6 +20,8 @@
 #include "platform/platform.h"
 #include <SDL_ttf.h>
 #include "mugen.h"
+#include "motif_extras.h"
+#include "motif_ui.h"
 
 /* [Title Info] menu.itemname.<key> and the default names, by TITLE_ITEM_*. */
 static const char *const title_item_keys[TITLE_ITEM_COUNT] = {
@@ -31,12 +33,45 @@ static const char *const title_item_defaults[TITLE_ITEM_COUNT] = {
     "Survival Co-op", "Training", "Watch", "Options", "Exit",
 };
 
+TitleExtras g_titleExtras;
+static int portrait_size[2][2];
+
+float Motif_SizePortrait(SysElem *face, const SelectCell *cell)
+{
+    if (face->type != SYSELEM_SPRITE || face->group != 9000 ||
+        (unsigned)face->number > 1 || !cell->sprites || !cell->sprites->sprites)
+        return cell->scale;
+
+    int *ref = portrait_size[face->number];
+    if (ref[0] <= 0 || ref[1] <= 0) return cell->scale;
+    KeyedArray *sprites = cell->sprites->sprites;
+    int index = KeyedArray_Find(sprites, face->group, face->number);
+    if (index < 0) return cell->scale;
+    const Sprite *spr = (const Sprite *)(sprites->data + index * sprites->elem_size);
+    if (spr->w <= 0 || spr->h <= 0) return cell->scale;
+
+    float unit = (float)(g_game->motif_coord[0] / 320.0);
+    Motif_FitSprite(face, spr, unit * ref[0] * face->scale_x, unit * ref[1] * face->scale_y);
+    return 1.0f;
+}
+
 /* [Title Info] */
 static void load_title_info(Ini *ini, TitleInfo *ti)
 {
     char key[0x100];
     int i;
 
+    memset(&g_titleExtras, 0, sizeof(g_titleExtras));
+    Ini_GetInt(ini, "menu.horizontal", &g_titleExtras.horizontal);
+    Ini_GetInt(ini, "menu.preview.priority", &g_titleExtras.prefer_preview);
+    Ini_Scanf(ini, "menu.preview.slide", "%i,%i", &g_titleExtras.slide, &g_titleExtras.distance);
+    SysElem_Read(&g_titleExtras.transition, "menu.transition", ini);
+    Ini_GetInt(ini, "menu.transition.time", &g_titleExtras.transition_ticks);
+    Ini_GetInt(ini, "menu.transition.spin", &g_titleExtras.spin_ticks);
+    if (g_titleExtras.transition_ticks < 1 || g_titleExtras.transition_ticks > 600)
+        g_titleExtras.transition_ticks = 0;
+    if (g_titleExtras.spin_ticks < 0 || g_titleExtras.spin_ticks > 120)
+        g_titleExtras.spin_ticks = 0;
     ti->pos_x = 159;
     ti->pos_y = 158;
     ti->item_spacing[1] = 13;
@@ -64,6 +99,10 @@ static void load_title_info(Ini *ini, TitleInfo *ti)
         if (title_item_keys[i][0] == '\0') {
             continue;
         }
+        sprintf(key, "menu.preview.%s", title_item_keys[i]);
+        SysElem_Read(&g_titleExtras.preview[i], key, ini);
+        sprintf(key, "menu.preview.%s.snd", title_item_keys[i]);
+        Sound_ReadRef(&g_titleExtras.voice[i][0], &g_titleExtras.voice[i][1], ini, key);
         sprintf(key, "menu.itemname.%s", title_item_keys[i]);
         if (Ini_GetValue(ini, key) != NULL) {
             Ini_ReadString(ini, key, sizeof(ti->item_names[i]) - 1, ti->item_names[i]);
@@ -213,7 +252,10 @@ int System_LoadMotif(void)
     }
     Log_Printf("OK\n");
 
+    memset(portrait_size, 0, sizeof(portrait_size));
     if (Ini_SelectGroup(ini, "Info") != -1) {
+        Ini_Scanf(ini, "portrait.reference.small", "%i,%i", &portrait_size[0][0], &portrait_size[0][1]);
+        Ini_Scanf(ini, "portrait.reference.large", "%i,%i", &portrait_size[1][0], &portrait_size[1][1]);
         w = 320;
         h = 240;
         Ini_Scanf(ini, "localcoord", "%i,%i", &w, &h);
@@ -459,6 +501,7 @@ int System_LoadMotif(void)
         return 0;
     }
     Log_Printf("OK\n");
+    MotifUI_Load(ini);
     Ini_Free(ini);
     g->motif_loaded = 1;
 
@@ -477,6 +520,7 @@ int System_LoadMotif(void)
 /* 0x0045D8F0: frees everything System_LoadMotif loaded (not fight.def). */
 void System_FreeMotif(void)
 {
+    MotifUI_Free();
     GameVars *g = g_game;
     int i;
 
@@ -491,6 +535,7 @@ void System_FreeMotif(void)
     Bg_Free(g->title_bg);
     g->title_bg = NULL;
     Bg3D_FreeMotifModel();  /* mugen-unleashed */
+    SelectExtras_Free();
     if (g->select_info.cells != NULL) {
         for (i = 0; i < g->select_info.rows * g->select_info.columns; i++) {
             if (g->select_info.cells[i].sprites != NULL) {
@@ -587,6 +632,7 @@ void System_ReloadMotif(void)
             }
         }
         Bg3D_SetModel(NULL);                /* mugen-unleashed */
+        MotifUI_Reload(ini);
         Ini_Free(ini);
         Log_Printf("OK\n");
     }
@@ -601,6 +647,7 @@ void System_UnloadMotif(void)
     if (!g->motif_loaded) {
         return;
     }
+    MotifUI_Unload();
     Log_Printf("Unloading system background data...");
     Bg_Free(g->option_bg);
     g->option_bg = NULL;
