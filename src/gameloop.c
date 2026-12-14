@@ -157,10 +157,6 @@ int Game_ReadInput(ScreenLoop *screen)
             }
         }
     }
-    if (key == 27 && !PauseMenu_CapturesEsc()) {      /* P18: the pause menu uses Escape as Back / Resume */
-        g->defocus_paused = 0;
-        g_pauseToggled = 0;
-    }
     Game_DebugKeys(screen);
     return 1;
 }
@@ -820,7 +816,7 @@ int Screen_ReadInput(ScreenLoop *screen)
     if (key != 0 || screen->key_code != 0) {
         screen->idle_ticks = 0;
     }
-    if (key == 27 && !(screen->kind == 4 && PauseMenu_CapturesEsc())) {
+    if (key == SDLK_ESCAPE && screen->kind != 4) {
         screen->done = 1;
     }
     if (key == SDLK_F12) {
@@ -1100,7 +1096,7 @@ void Game_PrePresent(SpriteSet *set, int sprite)
             ((GfxRectFn)g_gfxDrawRect)(cx - 26, 9, cx + 26, 26, Video_MapRGB(0xC0, 0xC0, 0xF0));
             g_gfxBlendRect(cx - 25, 10, cx + 25, 25, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
             Font_DrawText("PAUSED", g_game->font_medium, cx, 20, 0, 0, 0x100, 0x100, 0x100);
-        } else if (PauseMenu_DebugOpen()) {
+        } else if (PauseMenu_SubmenuOpen()) {
             PauseMenu_Draw();
         } else {
             Training_Draw();

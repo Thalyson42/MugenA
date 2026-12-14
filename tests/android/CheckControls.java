@@ -28,7 +28,14 @@ public class CheckControls {
         var b = new TouchPresets(root.resolve("second").toFile());
         assert a.prepare() && b.prepare();
         var layout = TouchLayout.Companion.fromLegacy(null);
-        assert layout.getButtons().size() == 9;
+        assert layout.getButtons().size() == 8;
+        assert !Commands.INSTANCE.getIds().contains(11) && !Commands.INSTANCE.getIds().contains(130);
+        var legacy = TouchLayout.Companion.fromLegacy(null);
+        for (var ids : List.of(List.of(11), List.of(130), List.of(4,11,5)))
+            legacy.getButtons().add(new TouchButton(.5f, .5f, .1f, ids, ""));
+        var migrated = TouchLayout.Companion.decode(legacy.encode());
+        assert migrated.getButtons().size() == 9;
+        assert migrated.getButtons().get(8).getActions().equals(List.of(4,5));
         layout.setOpacity(1.25f);
         layout.getButtons().add(new TouchButton(.5f, .5f, .1f, List.of(1,4,5), "Combo"));
         for (int id : Commands.INSTANCE.getIds()) {
@@ -70,10 +77,10 @@ public class CheckControls {
                 return values.containsKey(args[0]) ? values.get(args[0]) : args[1];
             });
         var old = TouchLayout.Companion.fromLegacy(prefs);
-        assert old.getButtons().get(9).getActions().equals(List.of(4,5));
-        assert old.getButtons().get(10).getActions().equals(List.of(113));
+        assert old.getButtons().get(8).getActions().equals(List.of(4,5));
+        assert old.getButtons().get(9).getActions().equals(List.of(113));
         pad.load(prefs);
-        assert pad.action(104) == 4 && pad.action(106) == 12 && pad.action(109) == 11;
+        assert pad.action(104) == 4 && pad.action(106) == 12 && pad.action(109) == Commands.OFF;
     }
 
     public static void main(String[] args) throws Exception {

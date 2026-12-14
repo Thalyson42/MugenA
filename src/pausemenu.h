@@ -11,6 +11,16 @@
 
 struct ScreenLoop;
 
+/* Layout shared by the optional Espelho HUD and the built-in renderer. */
+enum { PANEL_PAUSE, PANEL_TRAINING, PANEL_DEBUG, PANEL_EXIT };
+enum { PM_MAX_ROWS = 8 };
+typedef struct PausePanel {
+    int kind, count, cursor;
+    const char *caption;
+    const char *labels[PM_MAX_ROWS];
+    const char *values[PM_MAX_ROWS];
+} PausePanel;
+
 /* Where the fight goes when the menu ends it: 0 nothing, 1 character select, 2 main menu (read by Match_Run). */
 extern int g_pmExitTarget;
 /* 1 while the debug window of the training is open: the debug commands are allowed (Game_DebugKeysAllowed). */
@@ -18,8 +28,6 @@ extern int g_pmDebugGrant;
 
 /* The fight is outside training / demo / quick VS and so has this menu. */
 int PauseMenu_Eligible(void);
-/* The pause menu owns Escape now (Resume or Back), so it must neither unpause nor end the fight. */
-int PauseMenu_CapturesEsc(void);
 /* Once per tick of a fight: forgets the menu state when the game is not paused. */
 void PauseMenu_Tick(void);
 /*
@@ -33,7 +41,10 @@ void PauseMenu_Draw(void);
 void PauseMenu_OpenDebug(void);
 /* The Ctrl + key debug actions (v vertical retrace, s speed up, f frame skip, d debug display), as Game_DebugKeys. */
 void Game_DebugCtrl(int key);
-/* The debug window is open (training). */
-int PauseMenu_DebugOpen(void);
+/* Training has the same confirmation and destinations as the regular pause menu. */
+enum { PM_SELECT = 1, PM_TITLE = 2 };
+void PauseMenu_ConfirmExit(int target);
+int PauseMenu_SubmenuOpen(void);
+void PauseMenu_DrawTraining(int count, const char *const *labels, const char *const *values, int cursor);
 
 #endif

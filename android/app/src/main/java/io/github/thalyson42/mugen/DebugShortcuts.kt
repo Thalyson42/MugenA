@@ -26,8 +26,7 @@ object DebugShortcuts {
     const val G_VIEW = 2
     const val G_SPEED = 3
     const val G_AI = 4
-    const val G_OTHER = 5
-    val GROUPS = arrayOf("Life and power", "Round and match", "Display", "Speed and pause", "AI and players", "Console")
+    val GROUPS = arrayOf("Life and power", "Round and match", "Display", "Speed and pause", "AI and players")
 
     /** [shortcut] is the key combination as the original shows it; [command] the engine command it runs (for the log / docs). */
     class Item(
@@ -79,8 +78,6 @@ object DebugShortcuts {
         mk(27, G_AI, "Toggle player 2", "P2", "Ctrl+Alt+2", intArrayOf(CTRL, ALT), KeyEvent.KEYCODE_2, true, "toggleplayer 2"),
         mk(28, G_AI, "Toggle player 3", "P3", "Ctrl+Alt+3", intArrayOf(CTRL, ALT), KeyEvent.KEYCODE_3, true, "toggleplayer 3"),
         mk(29, G_AI, "Toggle player 4", "P4", "Ctrl+Alt+4", intArrayOf(CTRL, ALT), KeyEvent.KEYCODE_4, true, "toggleplayer 4"),
-        // console
-        mk(30, G_OTHER, "Debug console", "Cons", "Ctrl+`", intArrayOf(CTRL), KeyEvent.KEYCODE_GRAVE, true, "consoletoggle")
     )
 
     private val table: Map<Int, Item> = ITEMS.associateBy { item -> item.id }

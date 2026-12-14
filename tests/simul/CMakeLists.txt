@@ -23,11 +23,21 @@ target_link_options(motif_tests PRIVATE -Wl,--gc-sections
 add_test(NAME motif_tests COMMAND motif_tests)
 set_tests_properties(motif_tests PROPERTIES WORKING_DIRECTORY "${ROOT}/data/MugenA")
 
-foreach(test engine_tests motif_tests)
+add_executable(pause_tests test_pause.c "${ROOT}/src/pausemenu.c" "${ROOT}/src/title.c"
+    "${ROOT}/src/gameflow.c" "${ROOT}/src/events.c" "${ROOT}/src/keyboard.c")
+target_compile_options(pause_tests PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(pause_tests PRIVATE -Wl,--gc-sections)
+add_test(NAME pause_tests COMMAND pause_tests)
+
+foreach(test engine_tests motif_tests pause_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"
         "${ROOT}/third_party/glew-1.5.4/include" "${ROOT}/third_party/sdl12-compat/include/SDL" "${ROOT}/third_party/lua-5.1.4/src"
         "${ROOT}/third_party/libpng-1.2.38" "${ROOT}/third_party/minizip-0.15" "${ROOT}/third_party/cgltf-1.14" "${ROOT}/third_party/stb")
-    target_compile_definitions(${test} PRIVATE MUGEN_PLATFORM_ANDROID=1 __ANDROID__=1)
+    target_compile_definitions(${test} PRIVATE MUGEN_PLATFORM_ANDROID=1)
+    # title.c's Android video backend requires JNI, unavailable in these host tests.
+    if(NOT "${test}" STREQUAL "pause_tests")
+        target_compile_definitions(${test} PRIVATE __ANDROID__=1)
+    endif()
     target_compile_options(${test} PRIVATE -fsigned-char -fno-strict-aliasing -w)
     target_link_libraries(${test} PRIVATE m)
 endforeach()

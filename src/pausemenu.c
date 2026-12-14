@@ -1,16 +1,12 @@
-/*
- * MUGEN-UNLEASHED (P18, D-097): the pause menu inside the engine. See pausemenu.h.
- *
- * It is drawn like the training menu (a translucent dark blue pane with a double frame, font_medium, white
- * selected line) and driven with the keys of the fight: up / down, left / right, A B Start (or Return) to choose,
- * Escape or C to go back, of both players, so the keyboard, the touch controls and the gamepads (which the app
- * turns into those keys) all work.
- */
+/* In-fight menus. Input is expressed in the players' mapped A/B buttons. */
 #include "platform/platform.h"
 #include <SDL.h>
 
 #include "mugen.h"
 #include "pausemenu.h"
+#ifdef MUGEN_GLASS_HUD
+#include "glass_hud.h"
+#endif
 
 int g_pmExitTarget;
 int g_pmDebugGrant;
@@ -39,7 +35,7 @@ typedef struct PmDebugItem {
 } PmDebugItem;
 
 #define PM_DEBUG_PAGES 5
-#define PM_DEBUG_MAX_ROWS 8
+
 
 static const PmDebugItem dbg_life[] = {
     { "Restore life", "Space", DBG_CMD, "lifereset" },
@@ -68,7 +64,6 @@ static const PmDebugItem dbg_speed[] = {
     { "Frame skip", "Ctrl+F", DBG_SKIP, NULL },
     { "VSync", "Ctrl+V", DBG_VSYNC, NULL },
     { "Frame step", "Scroll Lock", DBG_CMD, "framestep" },
-    { "Debug console", "Ctrl+`", DBG_CMD, "consoletoggle" },
 };
 static const PmDebugItem dbg_ai[] = {
     { "Toggle AI P1", "Ctrl+1", DBG_CMD, "toggleai 1" },
@@ -91,7 +86,7 @@ static const PmDebugPage dbg_pages[PM_DEBUG_PAGES] = {
     { "Life and power", dbg_life, 7 },
     { "Round and match", dbg_round, 4 },
     { "Display", dbg_view, 5 },
-    { "Speed and console", dbg_speed, 5 },
+    { "Speed", dbg_speed, 4 },
     { "AI and players", dbg_ai, 8 },
 };
 
@@ -111,22 +106,16 @@ int PauseMenu_Eligible(void)
     return g->screen_kind == 4 && g->team_variant != 3 && g->demo_mode == 0 && g->quick_vs == 0;
 }
 
-int PauseMenu_DebugOpen(void)
+int PauseMenu_SubmenuOpen(void)
 {
-    return pm.screen == PM_DEBUG;
+    return pm.screen != PM_MAIN;
 }
 
-int PauseMenu_CapturesEsc(void)
+void PauseMenu_ConfirmExit(int target)
 {
-    GameVars *g = g_game;
-
-    if (g->defocus_paused == 0) {
-        return 0;
-    }
-    if (Pm_IsTraining()) {
-        return pm.screen == PM_DEBUG;
-    }
-    return PauseMenu_Eligible();
+    pm.screen = PM_CONFIRM;
+    pm.target = target;
+    pm.yes = 0;
 }
 
 static void Pm_Reset(void)
@@ -160,14 +149,8 @@ static int Pm_Action(int code)
     GameVars *g = g_game;
     int p;
 
-    if (code == 0) {
+    if (code == 0 || code == SDLK_ESCAPE) {
         return PMA_NONE;
-    }
-    if (code == SDLK_ESCAPE) {
-        return PMA_BACK;
-    }
-    if (code == SDLK_RETURN) {
-        return PMA_OK;
     }
     for (p = 0; p < 2; p++) {
         const int *keys = g->input_keys[p];
@@ -184,12 +167,10 @@ static int Pm_Action(int code)
         if (keys[KEY_RIGHT] != KEY_NONE && code == Input_TranslateKey(keys[KEY_RIGHT])) {
             return PMA_RIGHT;
         }
-        if ((keys[KEY_A] != KEY_NONE && code == Input_TranslateKey(keys[KEY_A])) ||
-            (keys[KEY_B] != KEY_NONE && code == Input_TranslateKey(keys[KEY_B])) ||
-            (keys[KEY_START] != KEY_NONE && code == Input_TranslateKey(keys[KEY_START]))) {
+        if (keys[KEY_A] != KEY_NONE && code == Input_TranslateKey(keys[KEY_A])) {
             return PMA_OK;
         }
-        if (keys[KEY_C] != KEY_NONE && code == Input_TranslateKey(keys[KEY_C])) {
+        if (keys[KEY_B] != KEY_NONE && code == Input_TranslateKey(keys[KEY_B])) {
             return PMA_BACK;
         }
     }
@@ -233,7 +214,7 @@ int PauseMenu_Update(ScreenLoop *screen)
     if (g->defocus_paused == 0) {
         return 0;
     }
-    if (Pm_IsTraining()) {
+    if (Pm_IsTraining() && pm.screen != PM_CONFIRM) {
         const PmDebugPage *page;
 
         if (pm.screen != PM_DEBUG) {
@@ -266,7 +247,7 @@ int PauseMenu_Update(ScreenLoop *screen)
         }
         return 1;
     }
-    if (!PauseMenu_Eligible()) {
+    if (!Pm_IsTraining() && !PauseMenu_Eligible()) {
         return 0;
     }
     act = Pm_Action(screen->key_code);
@@ -306,9 +287,7 @@ int PauseMenu_Update(ScreenLoop *screen)
         if (pm.cursor == 0) {
             return 2;
         }
-        pm.screen = PM_CONFIRM;
-        pm.target = pm.cursor;
-        pm.yes = 0;
+        PauseMenu_ConfirmExit(pm.cursor);
         break;
     case PMA_BACK:
         return 2;
@@ -316,105 +295,71 @@ int PauseMenu_Update(ScreenLoop *screen)
     return 1;
 }
 
-/* ---- drawing (the look of Training_Draw) */
-
-static void Pm_Pane(int left, int top, int right, int bottom)
-{
-    GfxRectFn frame = (GfxRectFn)g_gfxDrawRect;
-
-    g_gfxBlendRect(left, top, right, bottom, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
-    frame(left - 1, top - 1, right + 1, bottom + 1, Video_MapRGB(0x50, 0x50, 0x80));
-    frame(left, top, right, bottom, Video_MapRGB(0xC0, 0xC0, 0xF0));
-}
-
-/* Text with the shadow of the training menu; the colour is a 0..0x100 triple. */
-static void Pm_Text(const char *s, Font *font, int x, int y, int align, int r, int gr, int b)
+/* The built-in pane remains available for other motifs and older HUDs. */
+static void Pm_Text(const char *s, Font *font, int x, int y, int align, int selected)
 {
     Font_DrawText(s, font, x + 1, y + 1, align, 0, 0, 0, 0);
-    Font_DrawText(s, font, x, y, align, 0, r, gr, b);
+    Font_DrawText(s, font, x, y, align, 0, selected ? 256 : 180, selected ? 218 : 210, selected ? 110 : 256);
 }
 
-static void Pm_Title(int cx, int y, const char *s)
+static void Pm_Draw(const PausePanel *panel)
 {
-    Font_DrawText(s, g_game->font_medium, cx, y + 1, FONT_ALIGN_CENTER, 0, 0, 0, 0);
-    Font_DrawText(s, g_game->font_medium, cx - 1, y, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
-}
-
-static void Pm_DrawMain(void)
-{
-    static const char *const items[3] = { "Resume", "Character Select", "Main Menu" };
+#ifdef MUGEN_GLASS_HUD
+    if (GlassHud_DrawPause(panel)) return;
+#endif
+    static const char *const headings[] = { "Pause", "Training", "Debug", "Leave fight?" };
+    int cx = g_targetWidth / 2, half = panel->kind == PANEL_PAUSE ? 90 : 115;
+    int step = panel->count > 5 ? 16 : 20;
+    int top = 25, y = top + 32 + (panel->caption ? 18 : 0);
+    int bottom = y + panel->count * step;
     Font *f = g_game->font_medium;
-    int cx = g_targetWidth / 2;
-    int i, y;
-
-    Pm_Pane(cx - 90, 30, cx + 90, 140);
-    Pm_Title(cx, 40, "Pause");
-    for (i = 0, y = 66; i < 3; i++, y += 20) {
-        if (i == pm.cursor) {
-            Pm_Text(items[i], f, cx, y, FONT_ALIGN_CENTER, 0x100, 0x100, 0xC8);
+    g_gfxBlendRect(cx - half, top, cx + half, bottom, Video_MapRGB(0, 0, 24), 192, 96);
+    ((GfxRectFn)g_gfxDrawRect)(cx - half, top, cx + half, bottom, Video_MapRGB(192, 192, 240));
+    Pm_Text(headings[panel->kind], f, cx, top + 12, FONT_ALIGN_CENTER, 1);
+    if (panel->caption) Pm_Text(panel->caption, f, cx, y - 18, FONT_ALIGN_CENTER, 0);
+    for (int i = 0; i < panel->count; i++, y += step) {
+        int selected = i == panel->cursor;
+        if (panel->values[i]) {
+            Pm_Text(panel->labels[i], f, cx - half + 10, y, FONT_ALIGN_LEFT, selected);
+            Pm_Text(panel->values[i], g_game->font_small, cx + half - 10, y, FONT_ALIGN_RIGHT, selected);
         } else {
-            Pm_Text(items[i], f, cx, y, FONT_ALIGN_CENTER, 0x80, 0x80, 0x80);
+            Pm_Text(panel->labels[i], f, cx, y, FONT_ALIGN_CENTER, selected);
         }
     }
 }
 
-static void Pm_DrawConfirm(void)
+static const char *const destinations[] = { "Resume", "Character Select", "Main Menu" };
+
+void PauseMenu_DrawTraining(int count, const char *const *labels, const char *const *values, int cursor)
 {
-    Font *f = g_game->font_medium;
-    int cx = g_targetWidth / 2;
-    const char *what = pm.target == 1 ? "Character Select" : "Main Menu";
-
-    Pm_Pane(cx - 90, 40, cx + 90, 130);
-    Pm_Title(cx, 50, "Leave the fight?");
-    Pm_Text(what, f, cx, 72, FONT_ALIGN_CENTER, 0x100, 0x100, 0xC8);
-    Pm_Text("No", f, cx - 35, 98, FONT_ALIGN_CENTER, pm.yes ? 0x80 : 0x100, pm.yes ? 0x80 : 0x100,
-            pm.yes ? 0x80 : 0xC8);
-    Pm_Text("Yes", f, cx + 35, 98, FONT_ALIGN_CENTER, pm.yes ? 0x100 : 0x80, pm.yes ? 0x100 : 0x80,
-            pm.yes ? 0xC8 : 0x80);
-}
-
-static void Pm_DrawDebug(void)
-{
-    Font *f = g_game->font_medium;
-    Font *small = g_game->font_small;
-    const PmDebugPage *page = &dbg_pages[pm.page];
-    int cx = g_targetWidth / 2;
-    int left = cx - 110, right = cx + 110;
-    int i, y;
-    char head[64];
-
-    Pm_Pane(left, 30, right, 56 + 22 + PM_DEBUG_MAX_ROWS * 14 + 8);
-    Pm_Title(cx, 40, "Debug");
-    _snprintf(head, sizeof(head), "< %s >", page->name);
-    head[sizeof(head) - 1] = '\0';
-    Pm_Text(head, f, cx, 58, FONT_ALIGN_CENTER, 0x100, 0x100, 0xC8);
-    for (i = 0, y = 78; i < page->count; i++, y += 14) {
-        const PmDebugItem *it = &page->items[i];
-
-        if (i == pm.row) {
-            Pm_Text(it->label, f, left + 12, y, FONT_ALIGN_LEFT, 0x100, 0x100, 0x100);
-            Pm_Text(it->shortcut, small, right - 10, y, FONT_ALIGN_RIGHT, 0x100, 0x100, 0xC8);
-        } else {
-            Pm_Text(it->label, f, left + 12, y, FONT_ALIGN_LEFT, 0x80, 0x80, 0x80);
-            Pm_Text(it->shortcut, small, right - 10, y, FONT_ALIGN_RIGHT, 0x70, 0x70, 0x90);
-        }
+    PausePanel panel = { PANEL_TRAINING, count + 3, cursor };
+    for (int i = 0; i < count; i++) {
+        panel.labels[i] = labels[i];
+        panel.values[i] = values[i];
     }
+    panel.labels[count] = "Debug";
+    panel.labels[count + 1] = destinations[PM_SELECT];
+    panel.labels[count + 2] = destinations[PM_TITLE];
+    Pm_Draw(&panel);
 }
 
 void PauseMenu_Draw(void)
 {
-    if (Pm_IsTraining()) {
-        if (pm.screen == PM_DEBUG) {
-            Pm_DrawDebug();
-        }
-        return;
-    }
-    if (!PauseMenu_Eligible()) {
-        return;
-    }
+    if (!Pm_IsTraining() && !PauseMenu_Eligible()) return;
     if (pm.screen == PM_CONFIRM) {
-        Pm_DrawConfirm();
-    } else {
-        Pm_DrawMain();
+        PausePanel panel = { PANEL_EXIT, 2, pm.yes, destinations[pm.target], { "No", "Yes" } };
+        Pm_Draw(&panel);
+    } else if (pm.screen == PM_DEBUG) {
+        const PmDebugPage *page = &dbg_pages[pm.page];
+        PausePanel panel = { PANEL_DEBUG, page->count, pm.row, page->name };
+        for (int i = 0; i < page->count; i++) {
+            panel.labels[i] = page->items[i].label;
+            panel.values[i] = page->items[i].shortcut;
+        }
+        Pm_Draw(&panel);
+    } else if (!Pm_IsTraining()) {
+        PausePanel panel = { PANEL_PAUSE, 3, pm.cursor };
+        for (int i = 0; i < panel.count; i++) panel.labels[i] = destinations[i];
+        Pm_Draw(&panel);
     }
 }

@@ -3,6 +3,7 @@
 #include "mugen.h"
 #include "fight_extras.h"
 #include "glass_hud.h"
+#include "pausemenu.h"
 
 #define HUD_PATH "data/MugenA/hud-v2"
 static SpriteSet *art;
@@ -115,7 +116,7 @@ static void word(const View *v, const char *s, float x, float y, float height, f
         int c = (unsigned char)s[i];
         if (c == ' ') continue;
         if (c >= 'a' && c <= 'z') c -= 'a'-'A';
-        if (!(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'Z')) c = '-';
+        if (!(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'Z') && c != '+') c = '-';
         float dx = (i - (n-1)*.5f)*step - 30*sx;
         blit(v, 40+color, c, mid + v->dir*dx, y-31*sy, sx, sy, 0);
     }
@@ -291,5 +292,60 @@ int GlassHud_Draw(int layer)
     }
     g_palRemapCur=old_map;
     g_palFxCur=old_fx;
+    return 1;
+}
+
+/* Pause art lives in fight.def's SFF. It survives UnloadSystem and is
+ * drawn directly on the paused fight, without a fullscreen dim layer. */
+int GlassHud_DrawPause(const PausePanel *p)
+{
+    if (!art) return 0;
+    int sprites[10];
+    for (int i = 0; i < 10; i++) {
+        sprites[i] = KeyedArray_Find(art->sprites, 50, i);
+        if (sprites[i] < 0) return 0;
+    }
+
+    float scale = fminf(g_targetWidth / 1280.f, g_targetHeight / 720.f);
+    float width = p->kind == PANEL_DEBUG || p->kind == PANEL_TRAINING ? 400 : 328;
+    float step = p->count > 5 ? 32 : 37;
+    float first = p->caption ? 76 : 50;
+    float height = first + (p->count - 1) * step + 48;
+    float half = width / 2;
+    View v = { scale, g_targetWidth / 2.f, g_targetHeight * .458f - height * .5f * scale, 1 };
+    Sprite_DrawAlpha(art, sprites[0], v.x - half * scale, v.y, width / 400 * scale,
+                     height / 260 * scale, 174, 94);
+    blit(&v, 50, 1, -half, 0, width / 400, height / 260, 0);
+    tile(&v, 50, 4 + p->kind, -158, -18);
+    if (p->caption) {
+        word(&v, p->caption, 0, 43, 17, 249, 2, 1);
+        if (p->kind == PANEL_DEBUG) {
+            blit(&v, 50, 3, -137, 32, -1, 1, 0);
+            tile(&v, 50, 3, 137, 32);
+        }
+    }
+
+    for (int i = 0; i < p->count; i++) {
+        float y = first + step * i;
+        int selected = i == p->cursor;
+        if (selected) {
+            float h = step - 1;
+            Sprite_DrawAlpha(art, sprites[2], v.x - (half - 6) * scale, v.y + (y - h / 2) * scale,
+                             scale * (width - 12) / 390, scale * h / 36, 212, 44);
+            tile(&v, 50, 3, -half + 6, y - 11);
+        }
+        if (p->values[i]) {
+            word(&v, p->labels[i], -half + 35, y, 17, 182, selected, 0);
+            word(&v, p->values[i], 100, y, 15, 136, selected ? 1 : 2, 1);
+            if (selected && p->kind == PANEL_TRAINING) {
+                blit(&v, 50, 3, 26, y - 9, -.8f, .8f, 0);
+                blit(&v, 50, 3, 172, y - 9, .8f, .8f, 0);
+            }
+        } else {
+            word(&v, p->labels[i], 0, y, p->kind == PANEL_TRAINING ? 17 : 19,
+                 width - 68, selected, 1);
+        }
+    }
+    tile(&v, 50, p->kind == PANEL_PAUSE || p->kind == PANEL_TRAINING ? 8 : 9, -110, height - 19);
     return 1;
 }
