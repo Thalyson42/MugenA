@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,6 +16,25 @@ val stageScreenpack = tasks.register<Sync>("stageScreenpack") {
         into("screenpack")
     }
     into(screenpackAssets)
+    doLast {
+        val assets = destinationDir.resolve("screenpack")
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        val files = assets.listFiles().orEmpty().filter { it.isFile && it.name != "espelho-revision.txt" }
+        for (file in files.sortedBy { it.name }) {
+            digest.update("${file.name}\u0000${file.length()}\u0000".toByteArray(Charsets.UTF_8))
+            file.inputStream().use { input ->
+                while (true) {
+                    val length = input.read(buffer)
+                    if (length < 0) break
+                    digest.update(buffer, 0, length)
+                }
+            }
+        }
+        assets.resolve("espelho-revision.txt").writeText(
+            digest.digest().joinToString("") { "%02x".format(it) } + "\n"
+        )
+    }
 }
 
 // the APK file is MugenA-release.apk (MugenA-diag-release.apk for the diagnostic build)

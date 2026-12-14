@@ -31,6 +31,7 @@ class LauncherActivity : Activity() {
     private var pickedFolder: File? = null
     private var preparingFolder = false
     private var folderError: String? = null
+    private var checkedScreenpack: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,7 +67,7 @@ class LauncherActivity : Activity() {
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(col) })
 
         // a cold start with a complete folder goes straight into the game
-        if (savedInstanceState == null && refresh()) startGame()
+        if (savedInstanceState == null && refresh(openWhenReady = true)) startGame()
     }
 
     override fun onResume() {
@@ -80,23 +81,23 @@ class LauncherActivity : Activity() {
     }
 
     /** Updates the screen; true when the game can start. */
-    private fun refresh(): Boolean {
+    private fun refresh(openWhenReady: Boolean = false): Boolean {
         val picked = pickedFolder
         dir = picked ?: GameFolder.current(this)
         val needPerm = GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)
         perm.visibility = if (needPerm) android.view.View.VISIBLE else android.view.View.GONE
         choose.isEnabled = !preparingFolder
-        if (picked != null) {
-            play.isEnabled = false
-            if (!needPerm) {
-                choose.isEnabled = false
-                status.text = "Preparando a pasta do jogo:\n${picked.absolutePath}"
-                if (!preparingFolder) prepareFolder(picked)
-                return false
-            }
+        if (preparingFolder) return false
+        if (picked != null && !needPerm) {
+            prepareFolder(picked, newlyPicked = true)
+            return false
         }
         val report = if (needPerm) null else GameData.validate(dir)
         val ready = report != null && report.ok
+        if (ready && checkedScreenpack != dir) {
+            prepareFolder(dir, newlyPicked = false, openWhenReady)
+            return false
+        }
         if (ready) TouchPresets(dir).prepare()
         play.isEnabled = ready
         val message = when {
@@ -108,32 +109,45 @@ class LauncherActivity : Activity() {
         return ready
     }
 
-    private fun prepareFolder(picked: File) {
+    private fun prepareFolder(folder: File, newlyPicked: Boolean, openWhenReady: Boolean = false) {
         preparingFolder = true
+        choose.isEnabled = false
+        play.isEnabled = false
+        status.text = if (newlyPicked) {
+            "Preparando a pasta do jogo:\n${folder.absolutePath}"
+        } else {
+            "Verificando a versão do screenpack Espelho…"
+        }
         val app = applicationContext
         Thread {
+            var prepared: File? = null
             val error = try {
-                val root = GameFolder.findRoot(picked)
+                val root = if (newlyPicked) GameFolder.findRoot(folder) else folder
                 val report = GameData.validate(root)
                 if (report.ok) {
-                    if (!GameFolder.hasSelection(app)) {
-                        val names = app.assets.list(BundledScreenpack.ASSET_DIR).orEmpty()
+                    val names = app.assets.list(BundledScreenpack.ASSET_DIR).orEmpty()
+                    if (newlyPicked && !GameFolder.hasSelection(app)) {
                         BundledScreenpack.install(root, names) { app.assets.open(it) }
+                    } else {
+                        BundledScreenpack.updateInstalled(root, names) { app.assets.open(it) }
                     }
-                    GameFolder.save(app, root)
+                    if (newlyPicked) GameFolder.save(app, root)
+                    prepared = root
                     null
                 } else {
                     report.message
                 }
             } catch (e: Exception) {
-                "Não consegui preparar a pasta do M.U.G.E.N. ${e.message.orEmpty()}"
+                val action = if (newlyPicked) "preparar a pasta do M.U.G.E.N." else "atualizar o Espelho."
+                "Não consegui $action ${e.message.orEmpty()}"
             }
             runOnUiThread {
                 if (!isDestroyed) {
                     preparingFolder = false
                     pickedFolder = null
+                    checkedScreenpack = prepared ?: if (newlyPicked) checkedScreenpack else folder
                     folderError = error
-                    refresh()
+                    if (refresh() && openWhenReady && error == null) startGame()
                 }
             }
         }.start()
