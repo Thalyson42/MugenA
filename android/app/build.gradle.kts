@@ -8,6 +8,13 @@ plugins {
 // Side-by-side build for evaluating the glass HUD with real matches.
 val hudTest = project.hasProperty("mugenHudTest")
 val mugenDiag = project.hasProperty("mugenDiag")
+val screenpackAssets = layout.buildDirectory.dir("generated/screenpack")
+val stageScreenpack = tasks.register<Sync>("stageScreenpack") {
+    from(rootProject.projectDir.resolve("../data/MugenA")) {
+        into("screenpack")
+    }
+    into(screenpackAssets)
+}
 
 // the APK file is MugenA-release.apk (MugenA-diag-release.apk for the diagnostic build)
 base { archivesName.set(if (hudTest) "MugenA-HUD" else if (mugenDiag) "MugenA-diag" else "MugenA") }
@@ -56,6 +63,7 @@ android {
         getByName("main").java.srcDir("../../third_party/SDL2/android-project/app/src/main/java")
         // M12.3 (D-066): generated licenses.txt
         getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/licenses"))
+        getByName("main").assets.srcDir(screenpackAssets)
         // P12 (D-064): the UI watchdog is real only in the diagnostic build; the release gets an empty stand-in
         getByName("main").java.srcDir(if (mugenDiag) "src/diag/java" else "src/nodiag/java")
     }
@@ -131,4 +139,4 @@ val generateLicenses = tasks.register("generateLicenses") {
         f.writeText(sb.toString(), Charsets.UTF_8)
     }
 }
-tasks.named("preBuild") { dependsOn(generateLicenses) }
+tasks.named("preBuild") { dependsOn(generateLicenses, stageScreenpack) }

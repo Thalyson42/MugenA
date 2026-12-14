@@ -20,15 +20,21 @@ class LauncherActivity : Activity() {
     private companion object {
         const val REQ_TREE = 1
         const val REQ_ALL_FILES = 3
+        const val PICKED_FOLDER = "pickedFolder"
     }
 
     private lateinit var dir: File
     private lateinit var status: TextView
     private lateinit var play: Button
     private lateinit var perm: Button
+    private lateinit var choose: Button
+    private var pickedFolder: File? = null
+    private var preparingFolder = false
+    private var folderError: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pickedFolder = savedInstanceState?.getString(PICKED_FOLDER)?.let(::File)
         InputPrefs.load(this)
 
         val col = LinearLayout(this).apply {
@@ -43,13 +49,14 @@ class LauncherActivity : Activity() {
         col.addView(play)
         perm = Button(this).apply { text = "Permitir acesso aos arquivos"; setOnClickListener { askPermission() } }
         col.addView(perm)
-        col.addView(Button(this).apply {
+        choose = Button(this).apply {
             text = "Escolher pasta do M.U.G.E.N"
             setOnClickListener {
                 @Suppress("DEPRECATION")
                 startActivityForResult(GameFolder.pickIntent(), REQ_TREE)
             }
-        })
+        }
+        col.addView(choose)
         if (BuildConfig.MUGEN_DIAG) {      // P12 (D-064): the diagnostic screen only exists in the diagnostic build
             col.addView(Button(this).apply {
                 text = "Diagnóstico"
@@ -67,21 +74,69 @@ class LauncherActivity : Activity() {
         refresh()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pickedFolder?.let { outState.putString(PICKED_FOLDER, it.absolutePath) }
+    }
+
     /** Updates the screen; true when the game can start. */
     private fun refresh(): Boolean {
-        dir = GameFolder.current(this)
+        val picked = pickedFolder
+        dir = picked ?: GameFolder.current(this)
         val needPerm = GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)
+        perm.visibility = if (needPerm) android.view.View.VISIBLE else android.view.View.GONE
+        choose.isEnabled = !preparingFolder
+        if (picked != null) {
+            play.isEnabled = false
+            if (!needPerm) {
+                choose.isEnabled = false
+                status.text = "Preparando a pasta do jogo:\n${picked.absolutePath}"
+                if (!preparingFolder) prepareFolder(picked)
+                return false
+            }
+        }
         val report = if (needPerm) null else GameData.validate(dir)
         val ready = report != null && report.ok
         if (ready) TouchPresets(dir).prepare()
         play.isEnabled = ready
-        perm.visibility = if (needPerm) android.view.View.VISIBLE else android.view.View.GONE
-        status.text = when {
+        val message = when {
             needPerm -> "O app precisa de permissão para ler a pasta do jogo:\n${dir.absolutePath}\n\nToque em \"Permitir acesso aos arquivos\"."
             ready -> "Jogo pronto: ${report!!.message}\n\nPasta: ${dir.absolutePath}"
             else -> "Não consigo iniciar o jogo.\n${report!!.message}\n\nPasta: ${dir.absolutePath}\n\nToque em \"Escolher pasta do M.U.G.E.N\" e selecione a pasta que tem data, chars, stages, sound e font."
         }
+        status.text = folderError?.let { "$it\n\n$message" } ?: message
         return ready
+    }
+
+    private fun prepareFolder(picked: File) {
+        preparingFolder = true
+        val app = applicationContext
+        Thread {
+            val error = try {
+                val root = GameFolder.findRoot(picked)
+                val report = GameData.validate(root)
+                if (report.ok) {
+                    if (!GameFolder.hasSelection(app)) {
+                        val names = app.assets.list(BundledScreenpack.ASSET_DIR).orEmpty()
+                        BundledScreenpack.install(root, names) { app.assets.open(it) }
+                    }
+                    GameFolder.save(app, root)
+                    null
+                } else {
+                    report.message
+                }
+            } catch (e: Exception) {
+                "Não consegui preparar a pasta do M.U.G.E.N. ${e.message.orEmpty()}"
+            }
+            runOnUiThread {
+                if (!isDestroyed) {
+                    preparingFolder = false
+                    pickedFolder = null
+                    folderError = error
+                    refresh()
+                }
+            }
+        }.start()
     }
 
     private fun startGame() {
@@ -110,12 +165,13 @@ class LauncherActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_TREE && resultCode == RESULT_OK) {
-            val uri = data?.data
-            val err = if (uri != null) GameFolder.onPicked(this, uri) else null
+        if (requestCode == REQ_TREE && resultCode == RESULT_OK && data?.data != null) {
+            pickedFolder = data.data?.let(GameFolder::treeToPath)
+            folderError = if (pickedFolder == null) {
+                "Escolha uma pasta do armazenamento interno ou do cartão SD."
+            } else null
             refresh()
-            if (err != null) status.text = err + "\n\n" + status.text
-            else if (GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)) askPermission()
+            if (pickedFolder != null && GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)) askPermission()
         } else {
             refresh()
         }
