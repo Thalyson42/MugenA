@@ -1051,6 +1051,157 @@ static void Select_MoveColor(SelectColor *color, const CharInfo *ci, int directi
         if (mask & (1u << i)) color->number++;
 }
 
+static void Charsel_ResumeStep(CharselState *st, int side, int index)
+{
+    st->scripts[side].current = index;
+    st->scripts[side].entered = 1;
+    st->scripts[side].ticks = 0;
+    st->side_done[side] = 0;
+    st->phase = st->phase_ticks = 0;
+}
+
+static void Charsel_RebuildReservations(const CharselState *st)
+{
+    PalReserve_ResetAll();
+    for (int team = 0; team < 2; team++) {
+        const TeamSel *roster = &st->teams[team];
+        int left = roster->char_count;
+        for (int m = 0; m < MUGEN_TEAM_MAX_SLOTS && left > 0; m++) {
+            const TeamMember *member = &roster->members[m];
+            for (int i = 0; i < member->count && left > 0; i++, left--) {
+                const TeamSlot *slot = &member->slots[i];
+                if (slot->char_index >= 0 && slot->pal >= 0)
+                    g_game->char_info[slot->char_index].pal_free &= ~(1u << slot->pal);
+            }
+        }
+    }
+}
+
+/* In co-op and modes controlled by one player, input may come from the
+ * other controller even though there is only one selection script. */
+static int Charsel_BackScript(const CharselState *st, int player)
+{
+    int side = player == 1;
+    if (st->scripts[side].count > 0) return side;
+    int shared = 1 - side;
+    const CharselScript *script = &st->scripts[shared];
+    if (script->current < script->count) {
+        const CharselStep *step = &script->steps[script->current];
+        const CharselCursor *cursor = &st->cursors[shared];
+        if (step->type == CHARSEL_STEP_TEAM_MENU && step->player == side) return shared;
+        if (step->type == CHARSEL_STEP_CHARS && cursor->slot >= 0 &&
+            cursor->slot < cursor->count && cursor->members[cursor->slot].side == side)
+            return shared;
+    }
+    return side;
+}
+
+/* Pop one confirmed slot and reopen its palette with the saved choice. */
+static void Charsel_RestorePick(CharselState *st, int side, const CharselStep *step)
+{
+    TeamSel *roster = &st->teams[step->team];
+    CharselCursor *cursor = &st->cursors[side];
+    int slot = --roster->char_count;
+    int turns = step->mode == TEAM_TURNS;
+    TeamMember *member = &roster->members[turns ? slot : 0];
+    TeamSlot *pick = &member->slots[--member->count];
+    int palette = pick->pal;
+    int character = pick->char_index;
+    *pick = (TeamSlot){.char_index = -1, .pal = -1};
+    roster->member_count = turns ? slot : 0;
+    st->team_done[step->team] = 0;
+
+    CharselBox *box = &st->boxes[step->team][slot];
+    Charsel_StartChars(side, st, step);
+    st->scripts[side].entered = 0;
+    cursor->slot = slot;
+    cursor->col = box->col;
+    cursor->row = box->row;
+    cursor->sel_col = box->sel_col;
+    cursor->sel_row = box->sel_row;
+    box->state = CHARSEL_BOX_ACTIVE;
+    extras.variant[side] = 0;
+    if (Select_HasPages()) {
+        int view = extras.pages.size == SELECT_DUAL_SIZE ? box->side : 0;
+        extras.pages.cursor[view] = box->row * g_selectColumns + box->col;
+    }
+    SelectColor *color = &extras.colors[step->team][slot];
+    *color = (SelectColor){0};
+    if (MotifUI_PaletteEnabled()) {
+        color->palette = palette + 1;
+        unsigned int mask = g_game->char_info[character].pal_mask;
+        for (int p = 0; p <= palette; p++)
+            if (mask & (1u << p)) color->number++;
+        if (!color->number) {
+            *color = (SelectColor){0};
+            Select_MoveColor(color, &g_game->char_info[character], 1);
+        }
+    }
+}
+
+static void Charsel_Back(CharselState *st, int player)
+{
+    int side = Charsel_BackScript(st, player);
+    CharselScript *script = &st->scripts[side];
+    CharselCursor *cursor = &st->cursors[side];
+    int current = script->current;
+    if (current < script->count && script->steps[current].type == CHARSEL_STEP_CHARS &&
+        !script->entered && cursor->slot >= 0 && cursor->slot < cursor->count) {
+        SelectColor *color = &extras.colors[cursor->team][cursor->slot];
+        if (color->number) {
+            *color = (SelectColor){0};
+            script->ticks = 0;
+            return;
+        }
+    }
+
+    for (int index = current < script->count ? current : script->count - 1; index >= 0; index--) {
+        CharselStep *step = &script->steps[index];
+        if (step->type == CHARSEL_STEP_STAGE && st->stage_done && st->stage_owner == side + 1) {
+            st->stage_done = st->stage_owner = 0;
+            Charsel_ResumeStep(st, side, index);
+            return;
+        }
+
+        TeamSel *roster = &st->teams[step->team];
+        int undo_character = step->type == CHARSEL_STEP_CHARS && roster->char_count > 0;
+        int undo_team = step->type == CHARSEL_STEP_TEAM_MENU && index < current;
+        if (!undo_character && !undo_team) continue;
+
+        // Discard the abandoned cursor and any automatic team from later steps.
+        if (current < script->count && script->steps[current].type == CHARSEL_STEP_CHARS &&
+            !script->entered && cursor->slot >= 0 && cursor->slot < cursor->count) {
+            CharselBox *box = &st->boxes[cursor->team][cursor->slot];
+            *box = (CharselBox){.x = -FLT_MAX, .y = -FLT_MAX, .col = -1, .row = -1,
+                               .cell = -1, .sel_col = -1, .sel_row = -1, .sel_cell = -1};
+        }
+        for (int i = index + 1; i < current; i++) {
+            const CharselStep *later = &script->steps[i];
+            if (later->type == CHARSEL_STEP_AUTO_TEAM) {
+                st->teams[later->team] = (TeamSel){0};
+                st->team_done[later->team] = 0;
+            }
+        }
+        st->menus[side].active = 0;
+        Charsel_ResumeStep(st, side, index);
+        if (undo_character) {
+            Charsel_RestorePick(st, side, step);
+        } else {
+            cursor->count = 0;
+        }
+
+        st->stage_select_shown = st->stage_done;
+        for (int t = 0; t < 2; t++) {
+            const CharselScript *other = &st->scripts[t];
+            if (other->current < other->count && other->steps[other->current].type == CHARSEL_STEP_STAGE)
+                st->stage_select_shown = 1;
+        }
+        Charsel_RebuildReservations(st);
+        return;
+    }
+    st->exit_choice = 1;
+}
+
 /* 0x00406020: runs the select script of each side. */
 int Charsel_Update(ScreenLoop *screen, CharselState *st)
 {
@@ -1063,17 +1214,26 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
     int side;
 
     auto_play = g->stresstest != 0 || g->demo_mode != 0;
-    if ((key == 27 || (screen->input & SCREEN_IN_BACK)) && !g_quitRequested && !auto_play) {
-        for (int t = 0; t < 2; t++) {
-            for (int i = 0; i < MUGEN_TEAM_MAX_SLOTS; i++) {
-                SelectColor *color = &extras.colors[t][i];
-                if (!color->number || (screen->input_side >= 0 && screen->input_side != st->boxes[t][i].side))
-                    continue;
-                /* Screen_MenuInput turns B into Escape before this callback. */
-                *color = (SelectColor){0};
-                screen->input = screen->key = screen->done = 0;
+    if (!g_quitRequested && !auto_play && !screen->fade_out) {
+        unsigned int input = screen->input;
+        if (st->exit_choice) {
+            if ((input & SCREEN_IN_BACK) || key == 27) {
+                st->exit_choice = 0;
+                screen->done = 0;
                 return 1;
             }
+            if (input & SCREEN_IN_LEFT) st->exit_choice = 1;
+            if (input & SCREEN_IN_RIGHT) st->exit_choice = 2;
+            if (!(input & SCREEN_IN_CONFIRM)) return 1;
+            int leave = st->exit_choice == 2;
+            st->exit_choice = 0;
+            if (!leave) return 1;
+            screen->done = 1;
+            goto fade_out;
+        }
+        if (input & SCREEN_IN_BACK) {
+            Charsel_Back(st, screen->input_side);
+            return 1;
         }
     }
     if (g->demo_mode && ((key != 0 && !(key & 0x200)) || (input2 != 0 && !(input2 & 0x100)) ||
@@ -1440,6 +1600,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     if (!st->stage_done) {
                         goto stay;
                     }
+                    st->stage_owner = side + 1;
                     Select_PlaySnd(&info->stage_done_snd[0], &info->stage_done_snd[1], -1);
                     if (extras.stage_group >= 0 && g->stage_count > 0) {
                         if (st->stage == -1) {
@@ -1493,6 +1654,7 @@ fade_out:
 /* 0x00406DB0: fades the cell flashes; phase 2 once both sides are done and the flashes are over. */
 int Charsel_Tick(ScreenLoop *screen, CharselState *st)
 {
+    if (st->exit_choice) return 1;
     if (st->flash[0].ticks > 0) {
         st->flash[0].ticks--;
     }
@@ -1957,6 +2119,21 @@ team_menus:
     g = g_game;
     if (g->skip_draw == 0 && g->game_mode >= GAME_MODE_ARCADE && g->game_mode <= GAME_MODE_WATCH) {
         FontSpec_DrawText(&info->title_font, mode_titles[g->game_mode], info->title_offset[0] + (int)roundf(MotifUI_Inset()), info->title_offset[1]);
+    }
+    if (st->exit_choice && !g->skip_draw) {
+        if (MotifUI_SelectionEnabled() && g_motifOptions.enabled) {
+            MotifUI_Art(35, 1, 300, 220);
+            MotifUI_Text("Return to title?", 640, 315, 480, 36, 0);
+            MotifUI_Text("NO", 520, 394, 96, 37, st->exit_choice == 1);
+            MotifUI_Text("YES", 760, 394, 96, 37, st->exit_choice == 2);
+        } else {
+            int x = g_targetWidth / 2, y = g_targetHeight / 2;
+            g_gfxFillRectColor(x - g_targetWidth / 4, y - g_targetHeight / 9,
+                              x + g_targetWidth / 4, y + g_targetHeight / 9, Video_MapRGB(12, 24, 44));
+            Font_DrawText("Return to title?", g->font_medium, x, y - 5, FONT_ALIGN_CENTER, 0, 256, 256, 256);
+            Font_DrawText(st->exit_choice == 1 ? "[No]      Yes" : " No      [Yes]", g->font_medium,
+                          x, y + g_targetHeight / 16, FONT_ALIGN_CENTER, 0, 256, 230, 170);
+        }
     }
     return 1;
 }
@@ -2938,6 +3115,7 @@ void Charsel_StartChars(int side, CharselState *st, const CharselStep *step)
     SelectInfo *info;
     int k;
 
+    memset(cur->members, 0, sizeof(cur->members));
     cur->team = step->team;
     cur->slot = 0;
     cur->count = step->count;

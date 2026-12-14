@@ -472,7 +472,8 @@ MUGEN_ASSERT_SIZE(TeamMenu, 0xB4);
 /* State of the select screen (0x3D14 bytes, calloc'ed by Charsel_Setup). */
 typedef struct CharselState {
     CharselScript scripts[2];       /* 0x0000 per side */
-    int pad_340[2];                 /* 0x0340 never accessed by the game */
+    int exit_choice;                /* 0: closed, 1: No, 2: Yes */
+    int stage_owner;                /* confirming script index + 1 */
     TeamSel teams[2];               /* 0x0348 */
     int team_done[2];               /* 0x3900 */
     int stage;                      /* 0x3908 selected stage, -1 = random */
@@ -561,14 +562,17 @@ typedef struct ScreenLoop {
 int Select_HasPages(void);
 
 #ifdef MUGEN_PLATFORM_ANDROID
-/* B follows the Escape path on screens that can go back. */
+/* Character select handles B itself. Other back actions use Escape. */
 static inline void Screen_MenuInput(ScreenLoop *screen)
 {
     if (screen->kind == 4) return;
-    if (screen->kind != 1 && (screen->input & SCREEN_IN_BACK)) screen->key = 27;
+    if (screen->kind != 1 && screen->kind != 2 && (screen->input & SCREEN_IN_BACK)) screen->key = 27;
     unsigned int allowed = SCREEN_IN_UP | SCREEN_IN_DOWN | SCREEN_IN_LEFT | SCREEN_IN_RIGHT | SCREEN_IN_CONFIRM;
     if (screen->kind == 2 || screen->kind == 3) allowed |= SCREEN_IN_START;
-    if (screen->kind == 2 && Select_HasPages()) allowed |= SCREEN_IN_C | SCREEN_IN_Z;
+    if (screen->kind == 2) {
+        allowed |= SCREEN_IN_BACK;
+        if (Select_HasPages()) allowed |= SCREEN_IN_C | SCREEN_IN_Z;
+    }
     screen->input &= allowed;
 }
 #endif
