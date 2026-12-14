@@ -14,7 +14,10 @@ Os arquivos hud-v2 são gerados separadamente por `tools/glass-hud/pack.py`.
 
 Os DEF de cada grade compartilham os mesmos SFF. Em Title Info,
 `menu.preview.priority = 1` dá preferência aos sprites em relação à
-mídia externa. `menu.transition.spin` controla o giro inicial em ticks e
+mídia externa. `menu.roll.spr` aponta para o primeiro quadro intermediário
+da roleta no SFF. Cada opção usa sete quadros entre a sua posição central
+e a próxima, e a engine usa a sequência inversa ao subir no menu.
+`menu.transition.spin` controla o giro inicial em ticks e
 `menu.transition.time` controla a duração da animação de saída após o giro.
 A opção `mugena.glasshud = 1` em Files do fight.def usa o próprio SFF
 de luta e o layout hud-v2.def da mesma pasta. A referência de tamanho

@@ -304,7 +304,12 @@ static void selection(void)
     for (int kind = 1; kind <= 10; ++kind) {
         ScreenLoop input = {.kind = kind, .input = SCREEN_IN_BACK};
         Screen_MenuInput(&input);
-        CHECK(kind == 4 ? !input.key && input.input == SCREEN_IN_BACK : input.key == 27 && !input.input);
+        if (kind == 1)
+            CHECK(!input.key && !input.input);
+        else if (kind == 4)
+            CHECK(!input.key && input.input == SCREEN_IN_BACK);
+        else
+            CHECK(input.key == 27 && !input.input);
         input.input = SCREEN_IN_START | SCREEN_IN_CONFIRM | SCREEN_IN_LEFT;
         Screen_MenuInput(&input);
         CHECK(input.input == (SCREEN_IN_CONFIRM | SCREEN_IN_LEFT |

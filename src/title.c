@@ -90,6 +90,25 @@ static int Title_Pulse(int t, int period, int base)
 
 /* ---- title screen ---- */
 
+/* The exported wheel has seven intermediate poses per turn between items. */
+enum { TITLE_ROLL_STEPS = 8, TITLE_ROLL_LENGTH = TITLE_ITEM_COUNT * TITLE_ROLL_STEPS };
+
+static void Title_Move(const TitleInfo *ti, TitleState *st, int direction)
+{
+    TitleExtras *extras = &g_titleExtras;
+    int next = (st->item + direction + TITLE_ITEM_COUNT) % TITLE_ITEM_COUNT;
+    if (st->items[next] && extras->roll.type == SYSELEM_SPRITE) {
+        extras->roll_offset = (extras->roll_offset - direction * TITLE_ROLL_STEPS) % TITLE_ROLL_LENGTH;
+    } else {
+        extras->roll_offset = 0;
+        while (!st->items[next])
+            next = (next + direction + TITLE_ITEM_COUNT) % TITLE_ITEM_COUNT;
+    }
+    st->item = next;
+    Title_PlaySnd(ti->move_snd);
+    if (extras->voice[next][0] >= 0) Title_PlaySnd(extras->voice[next]);
+}
+
 /* 0x00428AF0 */
 int Title_Init(ScreenLoop *screen, TitleState *st)
 {
@@ -103,6 +122,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
     memset(st, 0, sizeof(*st));
     g_titleExtras.item = -1;
     g_titleExtras.departure = -1;
+    g_titleExtras.roll_offset = 0;
     st->chosen = 0;
     st->chosen_side = 1;
     st->item = g->game_mode;
@@ -230,29 +250,11 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         return 1;
     }
     if (!st->box_shown && !st->chosen) {
-        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_LEFT : SCREEN_IN_UP)) {
-            do {
-                if (--st->item < 0) {
-                    st->item = TITLE_ITEM_COUNT - 1;
-                }
-            } while (st->items[st->item] == NULL);
-            Title_PlaySnd(ti->move_snd);
-            if (g_titleExtras.voice[st->item][0] >= 0) {
-                Title_PlaySnd(g_titleExtras.voice[st->item]);
-            }
-        }
-        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_RIGHT : SCREEN_IN_DOWN)) {
-            do {
-                if (++st->item >= TITLE_ITEM_COUNT) {
-                    st->item = 0;
-                }
-            } while (st->items[st->item] == NULL);
-            Title_PlaySnd(ti->move_snd);
-            if (g_titleExtras.voice[st->item][0] >= 0) {
-                Title_PlaySnd(g_titleExtras.voice[st->item]);
-            }
-        }
-        if (screen->input & TITLE_IN_BUTTONS) {
+        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_LEFT : SCREEN_IN_UP))
+            Title_Move(ti, st, -1);
+        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_RIGHT : SCREEN_IN_DOWN))
+            Title_Move(ti, st, 1);
+        if (screen->input & (TITLE_IN_BUTTONS & ~SCREEN_IN_BACK)) {
             st->chosen = 1;
             st->chosen_side = screen->input_side + 1;
             Title_PlaySnd(ti->done_snd);
@@ -288,6 +290,7 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     } else if (!chosen) {
         return 1;
     }
+    g_titleExtras.roll_offset = 0;
     if (chosen && !g->demo_mode && st->item != TITLE_ITEM_EXIT &&
         g_titleExtras.transition_ticks && Motif_HasArt(&g_titleExtras.transition)) {
         g_titleExtras.departure = screen->ticks;
@@ -317,6 +320,13 @@ int Title_Tick(ScreenLoop *screen, TitleState *st)
     int rows = 0;
     int i, cur, target;
     float dist;
+
+    int roll = g_titleExtras.roll_offset;
+    if (roll) {
+        /* Catch up when several inputs arrive within a single turn. */
+        int step = 1 + (abs(roll) - 1) / TITLE_ROLL_STEPS;
+        g_titleExtras.roll_offset += roll > 0 ? -step : step;
+    }
 
     if (st->item >= 0) {
         for (i = 0; i <= st->item; i++) {
@@ -440,6 +450,26 @@ static void Title_DrawInfoBox(TitleState *st)
     g_fontWrapMode = wrap;
 }
 
+static int Title_DrawRoll(int item)
+{
+    const TitleExtras *extras = &g_titleExtras;
+    if (!extras->roll_offset || extras->roll.type != SYSELEM_SPRITE) return 0;
+
+    int position = (item * TITLE_ROLL_STEPS + extras->roll_offset + TITLE_ROLL_LENGTH) % TITLE_ROLL_LENGTH;
+    int step = position % TITLE_ROLL_STEPS;
+    if (step == 0) {
+        const SysElem *preview = &extras->preview[position / TITLE_ROLL_STEPS];
+        if (!Motif_HasArt(preview)) return 0;
+        SysElem_DrawMotif(preview, 0, 0);
+    } else {
+        SysElem frame = extras->roll;
+        frame.number += position / TITLE_ROLL_STEPS * (TITLE_ROLL_STEPS - 1) + step - 1;
+        if (!Motif_HasArt(&frame)) return 0;
+        SysElem_DrawMotif(&frame, 0, 0);
+    }
+    return 1;
+}
+
 /* 0x004291D0 */
 int Title_Draw(ScreenLoop *screen, TitleState *st)
 {
@@ -486,7 +516,7 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     displayed = TitleVideo_DrawSlide(st->video, (float)g_targetWidth, (float)g_targetHeight, ticks,
                                      extras->slide, extras->distance * (float)g->motif_scale);
 #endif
-    if (!displayed && Motif_HasArt(&extras->preview[st->item])) {
+    if (!displayed && !Title_DrawRoll(st->item) && Motif_HasArt(&extras->preview[st->item])) {
         SysElem_DrawMotif(&extras->preview[st->item], slide, 0.0f);
     }
 

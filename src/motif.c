@@ -65,6 +65,7 @@ static void load_title_info(Ini *ini, TitleInfo *ti)
     Ini_GetInt(ini, "menu.horizontal", &g_titleExtras.horizontal);
     Ini_GetInt(ini, "menu.preview.priority", &g_titleExtras.prefer_preview);
     Ini_Scanf(ini, "menu.preview.slide", "%i,%i", &g_titleExtras.slide, &g_titleExtras.distance);
+    SysElem_Read(&g_titleExtras.roll, "menu.roll", ini);
     SysElem_Read(&g_titleExtras.transition, "menu.transition", ini);
     Ini_GetInt(ini, "menu.transition.time", &g_titleExtras.transition_ticks);
     Ini_GetInt(ini, "menu.transition.spin", &g_titleExtras.spin_ticks);

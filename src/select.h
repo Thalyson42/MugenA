@@ -561,11 +561,11 @@ typedef struct ScreenLoop {
 int Select_HasPages(void);
 
 #ifdef MUGEN_PLATFORM_ANDROID
-/* B follows the normal Escape path. Start is a shortcut, never confirmation. */
+/* B follows the Escape path on screens that can go back. */
 static inline void Screen_MenuInput(ScreenLoop *screen)
 {
     if (screen->kind == 4) return;
-    if (screen->input & SCREEN_IN_BACK) screen->key = 27;
+    if (screen->kind != 1 && (screen->input & SCREEN_IN_BACK)) screen->key = 27;
     unsigned int allowed = SCREEN_IN_UP | SCREEN_IN_DOWN | SCREEN_IN_LEFT | SCREEN_IN_RIGHT | SCREEN_IN_CONFIRM;
     if (screen->kind == 2 || screen->kind == 3) allowed |= SCREEN_IN_START;
     if (screen->kind == 2 && Select_HasPages()) allowed |= SCREEN_IN_C | SCREEN_IN_Z;
