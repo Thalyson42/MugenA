@@ -99,14 +99,17 @@ class LauncherActivity : Activity() {
             return false
         }
         if (ready) TouchPresets(dir).prepare()
+        val updatePending = ready && BundledScreenpack.activeUpdatePending(dir)
         play.isEnabled = ready
+        play.text = if (updatePending) "Retomar atualização" else "Jogar"
         val message = when {
             needPerm -> "O app precisa de permissão para ler a pasta do jogo:\n${dir.absolutePath}\n\nToque em \"Permitir acesso aos arquivos\"."
+            updatePending -> "Conclua a atualização do Espelho para iniciar o jogo."
             ready -> "Jogo pronto: ${report!!.message}\n\nPasta: ${dir.absolutePath}"
             else -> "Não consigo iniciar o jogo.\n${report!!.message}\n\nPasta: ${dir.absolutePath}\n\nToque em \"Escolher pasta do M.U.G.E.N\" e selecione a pasta que tem data, chars, stages, sound e font."
         }
         status.text = folderError?.let { "$it\n\n$message" } ?: message
-        return ready
+        return ready && !updatePending
     }
 
     private fun prepareFolder(folder: File, newlyPicked: Boolean, openWhenReady: Boolean = false) {
@@ -154,7 +157,10 @@ class LauncherActivity : Activity() {
     }
 
     private fun startGame() {
-        if (!refresh()) return
+        if (!refresh()) {
+            if (!preparingFolder && play.isEnabled) prepareFolder(dir, newlyPicked = false, openWhenReady = true)
+            return
+        }
         try {
             Native.initPlatform(dir.absolutePath)      // chdir to the game folder: data/mugen.cfg, chars/..., mugen.log (D-044)
         } catch (t: Throwable) {
