@@ -1,0 +1,110 @@
+#ifndef MUGEN_ROLLBACK_H
+#define MUGEN_ROLLBACK_H
+
+/*
+ * Rollback core for the online 1v1 mode.
+ *
+ * Pure C, no engine dependency: the fight is reached through RbCallbacks, so the same code
+ * runs over the real engine (adapter) and over the host test simulation (tests/rollback).
+ *
+ * Model
+ *  - frame N is the Nth simulation step. snapshot[N] is the state BEFORE step N runs.
+ *  - Every player has an input per frame, either confirmed (real) or predicted (the remote
+ *    player's last confirmed input repeated).
+ *  - When a confirmed remote input differs from what was predicted for an already simulated
+ *    frame, the session restores the snapshot of the first wrong frame and re-runs up to the
+ *    current frame (step called with replay = 1 so sounds / external effects are skipped).
+ *  - The simulation never gets more than max_prediction frames ahead of the last confirmed
+ *    remote frame (it stalls instead), so the history can always repair a misprediction.
+ */
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define RB_PLAYERS 2
+#define RB_INPUT_CAP 256        /* input history per player (frames) */
+#define RB_MAX_SNAPSHOTS 32     /* snapshot ring size (frames) */
+#define RB_HASH_CAP 256         /* per-frame hash history */
+
+typedef uint16_t RbInput;       /* bit mask, meaning is up to the adapter */
+
+enum RbStatus {
+    RB_OK = 0,
+    RB_STALL = 1,               /* waiting for remote input: do not advance this tick */
+    RB_ERR_ARGS = -1,
+    RB_ERR_TOO_OLD = -2,        /* remote input older than the input history: ignored */
+    RB_ERR_TOO_NEW = -3,        /* input too far in the future: ignored */
+    RB_ERR_ALLOC = -4
+};
+
+typedef struct RbCallbacks {
+    void *user;
+    /* Size in bytes of one full snapshot (constant for the match). */
+    size_t (*state_size)(void *user);
+    /* Copy the complete mutable fight state into buf / restore it from buf. */
+    void (*save)(void *user, void *buf);
+    void (*load)(void *user, const void *buf);
+    /* Advance exactly one frame. replay != 0: re-execution after a rollback, so the adapter must
+     * not start sounds or other external effects. */
+    void (*step)(void *user, const RbInput inputs[RB_PLAYERS], int replay);
+    /* Hash of the whole simulated state (used to find the first divergent frame). */
+    uint32_t (*hash)(void *user);
+} RbCallbacks;
+
+typedef struct RbStats {
+    uint32_t rollbacks;         /* number of times a rollback happened */
+    uint32_t frames_replayed;   /* frames re-executed in total */
+    uint32_t max_depth;         /* deepest rollback, in frames */
+    uint32_t stalls;            /* ticks in which the session waited for the remote */
+    int32_t last_from;          /* first / last frame re-executed by the latest rollback */
+    int32_t last_to;
+} RbStats;
+
+typedef struct RbSession {
+    RbCallbacks cb;
+    int local;                  /* local player index (0 or 1) */
+    int max_prediction;         /* frames the simulation may run ahead of the remote */
+    int delay;                  /* local input delay in frames */
+    size_t state_size;
+    uint8_t *snap;              /* RB_MAX_SNAPSHOTS * state_size */
+    int32_t frame;              /* next frame to simulate */
+    int32_t first_bad;          /* earliest simulated frame with a wrong prediction, -1 none */
+    int32_t next_local;         /* first frame without local input */
+    int32_t next_remote;        /* first frame without confirmed remote input (contiguous) */
+    RbInput input[RB_PLAYERS][RB_INPUT_CAP];
+    uint8_t known[RB_PLAYERS][RB_INPUT_CAP];    /* 1 confirmed */
+    int32_t tag[RB_PLAYERS][RB_INPUT_CAP];      /* frame stored in the slot, -1 empty */
+    RbInput used[RB_PLAYERS][RB_INPUT_CAP];     /* input the simulation used for the frame */
+    int32_t hash_tag[RB_HASH_CAP];
+    uint32_t hash_val[RB_HASH_CAP];             /* state hash AFTER the frame ran */
+    int32_t confirmed;          /* last frame whose inputs are all confirmed and hash final, -1 none */
+    RbStats stats;
+} RbSession;
+
+/* local = index of the player controlled here. delay = local input delay (0..max_prediction),
+ * must be the same on both peers. Returns RB_OK or RB_ERR_*. */
+int Rb_Init(RbSession *s, const RbCallbacks *cb, int local, int max_prediction, int delay);
+void Rb_Free(RbSession *s);
+
+/* 1 when the session wants the local input of this tick. Then read the controls once and call
+ * Rb_AddLocal(s, in): it is stored for frame next_local (= the current frame + delay). */
+int Rb_NeedsLocal(const RbSession *s);
+int Rb_AddLocal(RbSession *s, RbInput in);
+
+/* A remote input arrived (duplicates, reordering and late arrival are fine). */
+int Rb_AddRemote(RbSession *s, int32_t frame, RbInput in);
+
+/* Run one tick: roll back and re-run if needed, then simulate one new frame.
+ * Returns RB_OK when a frame ran, RB_STALL when it had to wait. */
+int Rb_Advance(RbSession *s);
+
+/* Local inputs [from, next_local) available for sending, and the next remote frame wanted. */
+int Rb_GetLocal(const RbSession *s, int32_t frame, RbInput *out);
+static inline int32_t Rb_NextRemote(const RbSession *s) { return s->next_remote; }
+
+/* Hash of the state after `frame` finished, valid only if it is still in the hash history. */
+int Rb_FrameHash(const RbSession *s, int32_t frame, uint32_t *hash);
+/* Newest frame whose hash can be compared with the remote peer's (all inputs confirmed). */
+static inline int32_t Rb_ConfirmedFrame(const RbSession *s) { return s->confirmed; }
+
+#endif
