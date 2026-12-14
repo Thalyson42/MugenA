@@ -164,7 +164,11 @@ void Screen_Present(void)
     y = 0;
     w = g_videoWidth;
     h = g_videoHeight;
-    if (g->keep_aspect != 0) {
+    if (g->keep_aspect != 0
+#ifdef MUGEN_PLATFORM_ANDROID
+        || g_androidWideWidth > 0
+#endif
+    ) {
         float aspect, t;
         int fit;
         int gw = Ftol(g->game_coord[0]);

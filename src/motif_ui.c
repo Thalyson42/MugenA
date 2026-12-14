@@ -27,7 +27,7 @@ typedef struct {
 static struct {
     SpriteSet *art, *stage;
     Bg *comic_bg, *active_comic_bg;
-    int comic;
+    int comic, wide_menu, wide_versus;
     char file[512];
     int selection, options, masks, actors, palette, stages, action, font, grid, cells, shine;
     int last_stage, stage_group, stage_number;
@@ -190,6 +190,8 @@ void MotifUI_Load(Ini *ini)
         return;
     Path_Join(file, g_game->motif_dir, ui.file);
     Ini_GetInt(ini, "comic.bg", &ui.comic);
+    Ini_GetInt(ini, "menu.wide", &ui.wide_menu);
+    Ini_GetInt(ini, "versus.wide", &ui.wide_versus);
     Ini_GetInt(ini, "select.advanced", &ui.selection);
     Ini_GetInt(ini, "select.pages", &ui.paging);
     Ini_GetInt(ini, "portrait.mask", &ui.masks);
@@ -346,11 +348,81 @@ void MotifUI_Preview(Ini *def, Stream *zip, const char *dir, int cell, int *pair
     }
 }
 
+/* The comic tiles follow the render target. Other artwork stays on the
+ * original 1280-wide canvas, except for the independently anchored corners. */
+int MotifUI_WideMenu(void)
+{
+#ifdef MUGEN_PLATFORM_ANDROID
+    return ui.wide_menu && ui.comic_bg && g_motifOptions.enabled &&
+           (g_game->screen_kind == 1 || g_game->screen_kind == 3 ||
+            (g_game->screen_kind == 9 && ui.wide_versus) ||
+            (g_game->screen_kind == 2 && MotifUI_SelectionEnabled())) &&
+           g_game->motif_coord[0] == 1280 && g_game->motif_coord[1] == 720 &&
+           g_androidWideWidth > 0;
+#else
+    return 0;
+#endif
+}
+
+float MotifUI_Inset(void)
+{
+    if (!MotifUI_WideMenu() || g_game->motif_scale <= 0) return 0;
+    return fmaxf(0, (g_targetWidth / (float)g_game->motif_scale - 1280) * .5f);
+}
+
+void MotifUI_TitleCorners(void)
+{
+    float inset=MotifUI_Inset();
+    if (!inset) return;
+    SpriteSet *sprites=g_game->motif_sprites;
+    int index=find(sprites,1,4);
+    if (index<0) return;
+    float s=(float)g_game->motif_scale;
+    int left=g_clipX1, right=g_clipX2;
+    int mid=g_targetWidth/2;
+    Gfx_SetClipRect(left,g_clipY1,mid,g_clipY2);
+    Sprite_DrawAt(sprites,index,0,0,s,s);
+    Gfx_SetClipRect(mid,g_clipY1,right,g_clipY2);
+    Sprite_DrawAt(sprites,index,2*inset*s,0,s,s);
+    Gfx_SetClipRect(left,g_clipY1,right,g_clipY2);
+}
+
+static void draw_corners(void)
+{
+    if (!ui.wide_menu) return;
+    int left = find(ui.art, 1, 3), right = find(ui.art, 1, 4);
+    if (left < 0 || right < 0) return;
+    float s = (float)g_game->motif_scale;
+    Sprite_DrawAt(ui.art, left, 0, 0, s, s);
+    Sprite_DrawAt(ui.art, right, g_targetWidth - 380*s, 440*s, s, s);
+}
+
+/* Anchor the decorations behind the VS panels. At 16:9 their edges
+ * overlap the portrait and nameplate. The loading meter uses layer 1. */
+void MotifUI_Versus(void)
+{
+    if (!ui.wide_versus) return;
+    SpriteSet *sprites = g_game->motif_sprites;
+    float inset = MotifUI_Inset();
+    int index = find(sprites, 4, inset > 0 ? 1 : 0);
+    if (index < 0) return;
+    if (inset > 0) draw_corners();
+    float scale = (float)g_game->motif_scale;
+    Sprite_DrawAt(sprites, index, inset * scale, 0, scale, scale);
+}
+
 static void draw_art(int group, int key, float x, float y, float scale, int alpha)
 {
     int index = find(ui.art, group, key);
     if (index < 0) return;
     float s = (float)g_game->motif_scale;
+    float inset=MotifUI_Inset();
+    if (inset && group==1 && key==0 && find(ui.art,1,2)>=0 &&
+        find(ui.art,1,3)>=0 && find(ui.art,1,4)>=0) {
+        draw_corners();
+        index=find(ui.art,1,2);
+    }
+    x+=group==35 && key==0 ? inset*2 : inset;
     if (alpha < 256)
         Sprite_DrawAlpha(ui.art, index, x * s, y * s, scale * s, scale * s, alpha, 256);
     else
@@ -359,6 +431,16 @@ static void draw_art(int group, int key, float x, float y, float scale, int alph
 
 void MotifUI_Art(int group, int number, float x, float y) { draw_art(group, number, x, y, 1, 256); }
 
+/* Anchor to the visible frame, including the extra width of Fit device. */
+void MotifUI_MenuHints(void)
+{
+    int index = find(ui.art, 35, 2);
+    if (index < 0) return;
+    float scale = (float)g_game->motif_scale;
+    Sprite_DrawAt(ui.art, index, g_targetWidth - 274 * scale,
+                  g_targetHeight - 74 * scale, scale, scale);
+}
+
 void MotifUI_Text(const char *text, float x, float y, float width, float height, int bank)
 {
     Font *font = g_game->motif_fonts[ui.font];
@@ -366,7 +448,7 @@ void MotifUI_Text(const char *text, float x, float y, float width, float height,
     float s = (float)g_game->motif_scale;
     float sy = height / font->size_h;
     float sx = fminf(sy, width / fmaxf(1, Font_TextWidth(text, font)));
-    Font_DrawTextScaled(text, font, x * s, (y + height * .5f) * s, sx * s, sy * s, FONT_ALIGN_CENTER, bank, 256,
+    Font_DrawTextScaled(text, font, (x + MotifUI_Inset()) * s, (y + height * .5f) * s, sx * s, sy * s, FONT_ALIGN_CENTER, bank, 256,
                         256, 256);
 }
 
@@ -408,7 +490,8 @@ static void masked_image(const Pane *p, SpriteSet *set, int index, int flip)
     DrawParams_Init(&dp);
     dp.scale_x = (flip ? -size : size) * s;
     dp.scale_y = size * s;
-    dp.x = (p->x + p->w * .5f) * s + (sp->x - sp->w * .5f) * dp.scale_x;
+    float origin = p->x + MotifUI_Inset();
+    dp.x = (origin + p->w * .5f) * s + (sp->x - sp->w * .5f) * dp.scale_x;
     dp.y = (p->y + p->h * .5f) * s + (sp->y - sp->h * .5f) * dp.scale_y;
     dp.angle = p->angle;
     dp.shear_x = p->shear;
@@ -423,8 +506,8 @@ static void masked_image(const Pane *p, SpriteSet *set, int index, int flip)
         float cuts[MAX_POINTS];
         int n = intersections(p, (b + .5f) * p->h / bands, cuts);
         for (int j = 1; j < n; j += 2) {
-            int x1 = (int)ceilf((p->x + cuts[j - 1] + 1) * s);
-            int x2 = (int)floorf((p->x + cuts[j] - 1) * s);
+            int x1 = (int)ceilf((origin + cuts[j - 1] + 1) * s);
+            int x2 = (int)floorf((origin + cuts[j] - 1) * s);
             if (x1 < left) x1 = left;
             if (x2 > right) x2 = right;
             if (x2 <= x1) continue;
@@ -445,12 +528,13 @@ static void draw_pane(int id, SpriteSet *set, int index, int flip, int focus, in
     if (ui.shine > 0) {
         float s = (float)g_game->motif_scale;
         float phase = (float)(ticks % ui.shine) / ui.shine;
-        int a = (int)((phase * g_game->motif_coord[0] * 1.4f - 90) * s);
+        float inset = MotifUI_Inset();
+        int a = (int)((inset + phase * g_game->motif_coord[0] * 1.4f - 90) * s);
         int b = a + (int)(42 * s);
         int left = g_clipX1, right = g_clipX2;
         if (a < left) a = left;
         if (b > right) b = right;
-        if (a < b && b > pane->x * s && a < (pane->x + pane->w) * s) {
+        if (a < b && b > (inset + pane->x) * s && a < (inset + pane->x + pane->w) * s) {
             Gfx_SetClipRect(a, g_clipY1, b, g_clipY2);
             draw_art(11, id, x, y, 1, 138);
             Gfx_SetClipRect(left, g_clipY1, right, g_clipY2);
@@ -493,7 +577,7 @@ static void actor(const Pane *p, int cell, int team, int ticks, int palette)
     /* P1, P2, the grid and the portrait can share this very sprite. */
     int original = sp->pal_index;
     if (palette && original >= 0) SpriteSet_LinkPalette(set, sp, 1, palette);
-    Sprite_DrawAt(set, index, (x + (ax + pose->dx) * factor * dir) * s,
+    Sprite_DrawAt(set, index, (MotifUI_Inset() + x + (ax + pose->dx) * factor * dir) * s,
                   (p->actor[1] + (ay + pose->dy) * factor) * s, dir * factor * s, factor * s);
     sp->pal_index = original;
 }

@@ -77,6 +77,10 @@ void Keyboard_SyncState(void)
     for (i = 0; i < count; i++) {
         g_keyState[i] = state[i];
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* Do not restore a held Escape when the app regains focus. */
+    g_keyState[SDLK_ESCAPE] = 0;
+#endif
 }
 
 /*

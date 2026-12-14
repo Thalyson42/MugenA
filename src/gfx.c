@@ -341,6 +341,10 @@ void Gfx_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
     dst.y = (Sint16)(int)y;
     dst.w = 0;
     dst.h = 0;
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_androidWideWidth && surface->w < g_screenSurface->w)
+        SDL_FillRect(g_screenSurface, NULL, 0);
+#endif
     SDL_UpperBlit(surface, NULL, g_screenSurface, &dst);
     SDL_UpdateRect(g_screenSurface, 0, 0, 0, 0);
 #if defined(MUGEN_PLATFORM_ANDROID) && defined(MUGEN_ANDROID_DIAG)

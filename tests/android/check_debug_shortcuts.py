@@ -51,6 +51,9 @@ shorts = [i["short"] for i in items]
 if len(shorts) != len(set(shorts)):
     errors.append("duplicate short labels")
 by_cmd = {i["cmd"]: i for i in items}
+if "consoletoggle" in by_cmd or 30 in ids:
+    errors.append("console must not be assignable")
+engine.pop("consoletoggle")
 for cmd, (mod, key) in engine.items():
     it = by_cmd.get(cmd)
     if it is None:

@@ -64,16 +64,19 @@ async () => {
     });
   }
   save(3);
-  base();
-  for(const i of [0,1]){
-    const x=i?1000:280;
-    panel(x,285,414,436,colors[i],i);
-    type('P'+(i+1),x,71,36,colors[i]);
-    panel(x,561,365,126,colors[i],i);
+  for(const variant of [0,1]){
+    if(variant===0)base();
+    else {reset();backdrop(art.mugena,false,'mirror');}
+    for(const i of [0,1]){
+      const x=i?1000:280;
+      panel(x,285,414,436,colors[i],i);
+      type('P'+(i+1),x,71,36,colors[i]);
+      panel(x,561,365,126,colors[i],i);
+    }
+    window.drawClash(1);
+    type('LOADING',640,604,30,gold,233,-.03);
+    panel(640,659,770,50,null); save(4,variant);
   }
-  window.drawClash(1);
-  type('LOADING',640,604,30,gold,233,-.03);
-  panel(640,659,770,50,null); save(4);
   for(let i=1;i<=22;i++){
     reset(682,16);
     for(let j=0;j<i;j++){

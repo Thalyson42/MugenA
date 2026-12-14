@@ -232,6 +232,21 @@ int Config_Load(void)
     Ini_GetInt(ini, "depth", &g_game->depth);
     Ini_GetInt(ini, "vretrace", &g_game->vretrace);
     Ini_GetInt(ini, "keepaspect", &g_game->keep_aspect);
+#ifdef MUGEN_PLATFORM_ANDROID
+    int adapt = 0;
+    g_androidWideWidth = 0;
+    Ini_GetInt(ini, "AdaptScreen", &adapt);
+    if (adapt && g->game_width > 0 && g->game_height > 0) {
+        const SDL_VideoInfo *display = SDL_GetVideoInfo();
+        if (display && display->current_w > 0 && display->current_h > 0) {
+            int w = display->current_w, h = display->current_h;
+            /* Android may report its natural portrait orientation. */
+            int wide = (int)fmin(4096, floor(g->game_height *
+                (double)(w > h ? w : h) / (w > h ? h : w) + .5));
+            if (wide > g->game_width) g_androidWideWidth = wide;
+        }
+    }
+#endif
     Ini_GetInt(ini, "filterindexed", &g_game->filter_indexed);
     Ini_GetInt(ini, "fullscreen", &g_game->fullscreen);
     /* mugen-unleashed: shadows of the lights of 3D stages, as Ikemen GO's option (model.c) */
@@ -523,6 +538,7 @@ int Config_Load(void)
 
 #if defined(MUGEN_PLATFORM_ANDROID)
 /* MUGEN-UNLEASHED (D-070): the Video Config menu of the Options screen. Same keys and presets as the app's Video screen (VideoCfg.kt). */
+int g_androidAdaptScreen, g_androidFormatDirty;
 int g_androidVideoRenderer;
 int g_androidVideoRes = 1;
 int g_androidVideoDirty;
@@ -549,6 +565,10 @@ static void Options_VideoReadIni(Ini *ini)
     const char *value;
     int w = 0, h = 0, i;
 
+    g_androidAdaptScreen = 0;
+    g_androidFormatDirty = 0;
+    if (Ini_SelectGroup(ini, "Video") >= 0)
+        Ini_GetInt(ini, "AdaptScreen", &g_androidAdaptScreen);
     g_androidVideoRenderer = 0;
     if (Ini_SelectGroup(ini, "Video") != -1 && (value = Ini_GetValue(ini, "RenderMode")) != NULL) {
         if (_stricmp(value, "gles") == 0) {
@@ -591,6 +611,23 @@ static void Options_VideoWrite(Ini *ini)
 {
     int w, h;
 
+    if (g_androidFormatDirty && Ini_SelectGroup(ini, "Video") >= 0) {
+        if (Ini_FindKeyLine(ini, "AdaptScreen") >= 0) {
+            if (Ini_SetValuef(ini, "AdaptScreen", "%d", g_androidAdaptScreen) != 1)
+                Error_Fatal("Unable to save screen format");
+        } else {
+            /* Older configs lack this key. Insert directly after the original
+             * section header in the editable source used by Ini_Save. */
+            char **header = &ini->src->src_lines[ini->src->line_map[ini->group_line - 1]];
+            size_t size = strlen(*header) + 32;
+            char *updated = malloc(size);
+            if (!updated) Error_Fatal("Unable to save screen format");
+            snprintf(updated, size, "%s\nAdaptScreen = %d", *header, g_androidAdaptScreen);
+            free(*header);
+            *header = updated;
+        }
+        g_androidFormatDirty = 0;
+    }
     if (!g_androidVideoDirty) {
         return;
     }
@@ -622,6 +659,8 @@ void Options_SetDefaults(void)
     g->wav_volume_pct = (int)(g->wav_volume + 0.5);
     g->bgm_volume_pct = (int)(g->bgm_volume + 0.5);
 #if defined(MUGEN_PLATFORM_ANDROID)
+    g_androidAdaptScreen = 0;
+    g_androidFormatDirty = 1;
     g_androidVideoRenderer = 0;     /* System, 1280x720 (written to the file by "Save") */
     g_androidVideoRes = 1;
     g_androidVideoDirty = 1;

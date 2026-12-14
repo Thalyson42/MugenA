@@ -27,10 +27,12 @@ bind = bind[:bind.index("};")]
 bound = re.findall(r'"([^"]+)"\s*\}', bind)
 assert len(bound) == 24, "expected 24 console bindings, found %d" % len(bound)
 for b in bound:
-    if b == "toggletrainingmode":
+    if b in ("toggletrainingmode", "consoletoggle"):
         continue
     if b not in cmds:
         fail.append("console binding missing in the debug window: " + b)
+if "consoletoggle" in cmds:
+    fail.append("debug menu must not open the console")
 if "toggletrainingmode" in cmds:
     fail.append("the debug window must not toggle the training mode it lives in")
 
@@ -62,9 +64,11 @@ if "g_pmExitTarget == 2" not in flow or "intro_played = 1" not in flow:
     fail.append("Match_Run does not send 'Main Menu' to the title screen")
 if "PauseMenu_Update(screen)" not in flow:
     fail.append("Match_Update does not call the pause menu")
-if "PauseMenu_Draw()" not in loop or "PauseMenu_CapturesEsc" not in loop:
-    fail.append("gameloop.c does not draw the menu / keep Escape for it")
-if "PauseMenu_OpenDebug()" not in title or '"Debug"' not in title:
+if "PauseMenu_Draw()" not in loop or "PauseMenu_DrawTraining(" not in title:
+    fail.append("missing in-engine pause menu")
+if "ev.key.keysym.sym == SDLK_ESCAPE" not in rd("src/events.c"):
+    fail.append("physical Escape must be ignored")
+if "PauseMenu_OpenDebug()" not in title or '"Debug"' not in pm:
     fail.append("the training menu has no Debug row")
 
 # nothing of the menu is an Android view any more
@@ -80,4 +84,4 @@ for f in os.listdir(kt):
 if fail:
     print("\n".join(fail))
     sys.exit(1)
-print("pause menu ok: %d commands, %d console bindings covered" % (len(cmds), len(bound) - 1))
+print("pause menu ok: %d commands, %d console bindings covered" % (len(cmds), len(bound) - 2))

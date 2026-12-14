@@ -562,7 +562,7 @@ again:
         double vx = p->consts.stand_friction * p->vel.x;
         float limit;
         p->vel.x = vx;
-        limit = (float)((double)Ftol(g_game->game_coord[0]) / 320.0);
+        limit = (float)((double)Ftol(g_gameCoord[0]) / 320.0);
         if (limit > fabs(vx)) {
             p->vel.x = 0.0;
         }
@@ -1157,12 +1157,12 @@ void Players_PushApart(Player *a, Player *b)
         wr = PS_RoundWidth(g_gameCoord[0] / r->data->localcoord[0] * (extra + base));
     }
     dist = (float)(r->pos.x - l->pos.x);
-    limit = (float)((double)Ftol(g_game->game_coord[0]) * 10.0 / 320.0);
+    limit = (float)((double)Ftol(g_gameCoord[0]) * 10.0 / 320.0);
     if (limit > dist) {
         float mid = (float)((r->pos.x + l->pos.x) * 0.5);
-        float off = (float)((double)Ftol(g_game->game_coord[0]) * 5.0 / 320.0);
+        float off = (float)((double)Ftol(g_gameCoord[0]) * 5.0 / 320.0);
         l->pos.x = (double)mid - off;
-        off = (float)(5.0 * Ftol(g_game->game_coord[0]) / 320.0);
+        off = (float)(5.0 * Ftol(g_gameCoord[0]) / 320.0);
         r->pos.x = (double)mid + off;
     }
     {
@@ -1684,7 +1684,7 @@ common:
     }
     g = g_game;
     if (hd->yaccel == PS_NEG_FLT_MAX) {
-        tgt->gethit_yaccel = (float)((double)Ftol(g->game_coord[0]) * (double)0.35f / 320.0);
+        tgt->gethit_yaccel = (float)((double)Ftol(g_gameCoord[0]) * (double)0.35f / 320.0);
     } else {
         tgt->gethit_yaccel = (float)Player_FromLocalCoord(att, hd->yaccel);
     }

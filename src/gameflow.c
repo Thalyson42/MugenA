@@ -430,10 +430,9 @@ int Match_Update(ScreenLoop *screen, void *state)
     int pm;
 
     pm = PauseMenu_Update(screen);          /* P18: the pause menu of the fight / the debug window of the training */
-    if (pm == 2) {
+    if (pm == 2 || (pm == 0 && Training_HandleKey(screen->key_code))) {
         g_game->defocus_paused = 0;
-    } else if (pm == 0 && Training_HandleKey(screen->key_code)) {
-        g_game->defocus_paused = 0;
+        g_pauseToggled = 0;
     }
     g = g_game;
     if (g->demo_mode != 0) {

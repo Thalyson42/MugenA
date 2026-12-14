@@ -8,7 +8,10 @@ object Commands {
     const val OFF = -1
     const val PAUSE = 12
     const val DEBUG = 100
-    val ids = (0..PAUSE).toList() + DebugShortcuts.ITEMS.map { DEBUG + it.id }
+    // Retired IDs remain reserved in existing presets.
+    const val OLD_ESC = 11
+    const val OLD_CONSOLE = DEBUG + 30
+    val ids = Act.NAMES.indices.toList() + PAUSE + DebugShortcuts.ITEMS.map { DEBUG + it.id }
     fun label(id: Int): String = when (id) {
         in Act.NAMES.indices -> Act.NAMES[id]
         PAUSE -> "Pause menu"
@@ -44,7 +47,7 @@ object PadBindings {
         "R2","R1","Y","X","B","A","Start","R3")
     val choices = Commands.ids + Commands.OFF
     private val defaults = listOf(Commands.OFF, Act.Z, Act.UP, Act.LEFT, Act.RIGHT, Act.DOWN,
-        Act.ESC, Commands.OFF, Commands.OFF, Act.C, Act.B, Act.A, Act.Y, Act.X, Act.START, Commands.PAUSE)
+        Commands.OFF, Commands.OFF, Commands.OFF, Act.C, Act.B, Act.A, Act.Y, Act.X, Act.START, Commands.PAUSE)
     private var prefs: SharedPreferences? = null
     @Volatile private var bindings = codes.zip(defaults).toMap()
 

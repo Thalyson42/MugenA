@@ -150,6 +150,7 @@ Ini * g_selectIni; /* 0x00504090 */
 Log * g_log; /* 0x00504094 */
 void * g_richEditLib; /* 0x00504098 */
 int g_screenshotNumber; /* 0x0050409c */
+int g_androidWideWidth;
 double g_gameCoord[4]; /* 0x005040a0 */
 int g_sysElemSerial; /* 0x005040c0 */
 int * g_gameflowState; /* 0x005040c4 */

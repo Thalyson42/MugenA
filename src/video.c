@@ -151,6 +151,12 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
         width = game_width;
         height = game_height;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_androidWideWidth > 0) {
+        width = g_androidWideWidth;
+        height = game_height;
+    }
+#endif
     if (g_unusedSurface1 != NULL) {
         SDL_FreeSurface(g_unusedSurface1);
     }

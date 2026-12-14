@@ -4,7 +4,7 @@ import android.util.Log
 import android.view.KeyEvent
 import java.io.File
 
-/** The 12 logical inputs of one player, in the order the touch overlay, the gamepad and [KeyMap] use. */
+/** The logical inputs of one player, in the order the touch overlay, the gamepad and [KeyMap] use. */
 object Act {
     const val UP = 0
     const val DOWN = 1
@@ -17,9 +17,8 @@ object Act {
     const val Y = 8
     const val Z = 9
     const val START = 10
-    const val ESC = 11
-    const val COUNT = 12
-    val NAMES = arrayOf("Up", "Down", "Left", "Right", "A", "B", "C", "X", "Y", "Z", "Start", "Esc")
+    const val COUNT = 11
+    val NAMES = arrayOf("Up", "Down", "Left", "Right", "A", "B", "C", "X", "Y", "Z", "Start")
 }
 
 /**
@@ -50,7 +49,7 @@ object KeyMap {
         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
         KeyEvent.KEYCODE_COMMA, KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_SLASH,
         KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_APOSTROPHE,
-        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_ESCAPE
+        KeyEvent.KEYCODE_ENTER
     )
 
     /** SDL 1.2 key symbol (as written in mugen.cfg) -> Android key code, or -1. */
@@ -60,7 +59,6 @@ object KeyMap {
         in 48..57 -> KeyEvent.KEYCODE_0 + (sym - 48)
         32 -> KeyEvent.KEYCODE_SPACE
         13 -> KeyEvent.KEYCODE_ENTER
-        27 -> KeyEvent.KEYCODE_ESCAPE
         9 -> KeyEvent.KEYCODE_TAB
         8 -> KeyEvent.KEYCODE_DEL
         127 -> KeyEvent.KEYCODE_FORWARD_DEL
@@ -151,7 +149,6 @@ object KeyMap {
                 val sym = when (i) {
                     Act.UP -> g["jump"]
                     Act.DOWN -> g["crouch"]
-                    Act.ESC -> 27
                     else -> g[names[i]]
                 }
                 out[p][i] = if (sym == null || sym == 0 || sym == 0x200) -1 else sdlToAndroid(sym)

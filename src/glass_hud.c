@@ -3,6 +3,7 @@
 #include "mugen.h"
 #include "fight_extras.h"
 #include "glass_hud.h"
+#include "pausemenu.h"
 
 #define HUD_PATH "data/MugenA/hud-v2"
 static SpriteSet *art;
@@ -115,7 +116,7 @@ static void word(const View *v, const char *s, float x, float y, float height, f
         int c = (unsigned char)s[i];
         if (c == ' ') continue;
         if (c >= 'a' && c <= 'z') c -= 'a'-'A';
-        if (!(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'Z')) c = '-';
+        if (!(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'Z') && c != '+') c = '-';
         float dx = (i - (n-1)*.5f)*step - 30*sx;
         blit(v, 40+color, c, mid + v->dir*dx, y-31*sy, sx, sy, 0);
     }
@@ -169,7 +170,12 @@ static void energy(const View *v, const Slot *s, Player *p, int side)
     int max=p->power_max_ref ? *p->power_max_ref : p->power_max;
     int kind=(int)(s-slots);
     if (amount<0) amount=0;
-    if (max>0 && amount>0) {
+    if (kind>=3 && KeyedArray_Find(art->sprites,60+kind,40)>=0) {
+        if (max>0 && amount>0) {
+            int step=amount>=max ? 40 : 1+(int)(((long long)amount*40-1)/max);
+            tile(v,60+kind,step,s->power_x,s->power_y);
+        }
+    } else if (max>0 && amount>0) {
         float a=v->x + v->dir*s->power_x*v->scale;
         float b=a + v->dir*v->scale*s->power_width*fminf(1,(float)amount/max);
         int x1=g_clipX1, x2=g_clipX2;
@@ -189,7 +195,7 @@ static void energy(const View *v, const Slot *s, Player *p, int side)
     word(v,number,s->level_x,s->level_y,s->level_h,kind ? 30 : 53,side+1,1);
 }
 
-static void fragments(const View *v, const Slot *s, int index)
+static void fragments(const View *v, const Slot *s, int index, float extension)
 {
     unsigned int age=g_game->frames-state[index].frame;
     if (!state[index].broken || age>=42) return;
@@ -197,7 +203,7 @@ static void fragments(const View *v, const Slot *s, int index)
     int circular=s>=slots+3;
     for (int i=0; i<20; i++) {
         float u=(i+.5f)/20, a=2.33f+4.87f*u;
-        float x=s->hp_x+s->hp_width*(circular ? .5f+.42f*cosf(a) : u);
+        float x=s->hp_x+(s->hp_width+extension)*(circular ? .5f+.42f*cosf(a) : u);
         float y=s->hp_y+s->hp_height*(circular ? .5f+.42f*sinf(a) : .5f);
         float spread=(i*71%101-50)*t;
         float fall=(i*37%131-42)*t+186*t*t;
@@ -207,19 +213,94 @@ static void fragments(const View *v, const Slot *s, int index)
     }
 }
 
+/* Copy a horizontal section in original artwork units. Use the same rounded
+ * boundary for neighbours, including mirrored bars at fractional scales. */
+static void section(const View *v, int group, int key, float x, float y,
+                    float start, float end, float offset)
+{
+    int left=g_clipX1, right=g_clipX2;
+    float a=v->x+v->dir*start*v->scale, b=v->x+v->dir*end*v->scale;
+    int lo=(int)fmaxf(left,roundf(fminf(a,b)));
+    int hi=(int)fminf(right,roundf(fmaxf(a,b)));
+    if (hi<=lo) return;
+    Gfx_SetClipRect(lo,g_clipY1,hi,g_clipY2);
+    tile(v,group,key,x+offset,y);
+    Gfx_SetClipRect(left,g_clipY1,right,g_clipY2);
+}
+
+/* Keep both bevels intact. Insert glass separately inside the full and
+ * depleted regions so the damage boundary moves with the new length. */
+static void rail(const View *v, const Slot *s, int kind, int step, int side, float extra)
+{
+    int group=(step ? 20 : 10)+kind, key=step ? step : side;
+    float x=step ? s->hp_x : s->frame_x, y=step ? s->hp_y : s->frame_y;
+    // Use the native 20:9 drawing above 16:9. Intermediate widths remove
+    // interior strips, wider targets insert strips in the same positions.
+    int wide=step ? (kind ? 81 : 80) : 70+kind;
+    float width=s->hp_width;
+    if (extra>0 && KeyedArray_Find(art->sprites,wide,key)>=0) {
+        group=wide;
+        width+=160;
+        extra-=160;
+    }
+    if (extra==0) {
+        tile(v,group,key,x,y);
+        return;
+    }
+    float from=x, offset=0;
+    float fraction=step/40.f;
+    float boundary=s->hp_x+16+(width-16)*fraction;
+    for (int i=0;i<(step ? 2 : 1);i++) {
+        // At 97.5% the empty region lies in the bevel. Keep it whole.
+        float delta=extra;
+        if (step && step<39) delta=i ? extra-offset : roundf(extra*fraction);
+        else if (i) break;
+        if (!delta) continue;
+        float begin=i ? boundary+1 : s->hp_x+10;
+        float end=i ? s->hp_x+width-16 : fminf(boundary-3,s->hp_x+width-18);
+        if (!step) {begin=444;end=530;}
+        if (end-begin<4) {
+            // A nearly full bar has only the tapered end left.
+            begin=boundary-24;
+            end=boundary-18;
+        }
+        float cut=roundf((begin+end+fminf(0,delta))*.5f);
+        section(v,group,key,x,y,from+offset,cut+offset,offset);
+        if (delta<0) {
+            from=cut-delta;
+            offset+=delta;
+        } else {
+            from=cut;
+            while (delta>0) {
+                float span=fminf(delta,fmaxf(1,cut-begin));
+                section(v,group,key,x,y,cut+offset,cut+offset+span,offset+span);
+                offset+=span;
+                delta-=span;
+            }
+        }
+    }
+    section(v,group,key,x,y,from+offset,g_targetWidth/v->scale,offset);
+}
+
 static void fighter(View v, Player *p, int index, int members, int pos)
 {
     int side=index&1;
     int kind=members==1 ? 0 : members==2 ? 1+pos : members;
     const Slot *s=&slots[kind];
-    if (members>=3) v.x+=v.dir*s->spacing*pos*v.scale;
-    tile(&v,10+kind,side,s->frame_x,s->frame_y);
-    if (members>=3)
-        blit(&v,2,index+1,s->player_x-v.dir*24,s->player_y-16,1,1,0);
+    float half=g_targetWidth/(2*v.scale);
+    float extra=0;
+    if (members>=3) {
+        float last=half-100-s->hp_width*.5f;
+        float pitch=fmaxf(s->spacing,(last-s->player_x)/(members-1));
+        v.x+=v.dir*pitch*pos*v.scale;
+    } else {
+        extra=fmaxf(0,roundf(half-66-s->hp_x-s->hp_width));
+    }
+    rail(&v,s,kind,0,side,extra);
     int life=p->life_max>0 ? p->life : 0;
     if (life>0) {
         int step=life>=p->life_max ? 40 : 1+(int)(((long long)life*40-1)/p->life_max);
-        tile(&v,20+kind,step,s->hp_x,s->hp_y);
+        rail(&v,s,kind,step,side,extra);
         state[index].alive=1;
         state[index].broken=0;
     } else if (state[index].alive) {
@@ -252,7 +333,9 @@ static void fighter(View v, Player *p, int index, int members, int pos)
         tile(&meter,15,side,3,621);
     }
     energy(&meter,s,p,side);
-    fragments(&v,s,index);
+    if (members>=3)
+        blit(&v,2,index+1,s->player_x-v.dir*24,s->player_y-16,1,1,0);
+    fragments(&v,s,index,extra);
 }
 
 int GlassHud_Draw(int layer)
@@ -291,5 +374,60 @@ int GlassHud_Draw(int layer)
     }
     g_palRemapCur=old_map;
     g_palFxCur=old_fx;
+    return 1;
+}
+
+/* Pause art lives in fight.def's SFF. It survives UnloadSystem and is
+ * drawn directly on the paused fight, without a fullscreen dim layer. */
+int GlassHud_DrawPause(const PausePanel *p)
+{
+    if (!art) return 0;
+    int sprites[10];
+    for (int i = 0; i < 10; i++) {
+        sprites[i] = KeyedArray_Find(art->sprites, 50, i);
+        if (sprites[i] < 0) return 0;
+    }
+
+    float scale = fminf(g_targetWidth / 1280.f, g_targetHeight / 720.f);
+    float width = p->kind == PANEL_DEBUG || p->kind == PANEL_TRAINING ? 400 : 328;
+    float step = p->count > 5 ? 32 : 37;
+    float first = p->caption ? 76 : 50;
+    float height = first + (p->count - 1) * step + 48;
+    float half = width / 2;
+    View v = { scale, g_targetWidth / 2.f, g_targetHeight * .458f - height * .5f * scale, 1 };
+    Sprite_DrawAlpha(art, sprites[0], v.x - half * scale, v.y, width / 400 * scale,
+                     height / 260 * scale, 174, 94);
+    blit(&v, 50, 1, -half, 0, width / 400, height / 260, 0);
+    tile(&v, 50, 4 + p->kind, -158, -18);
+    if (p->caption) {
+        word(&v, p->caption, 0, 43, 17, 249, 2, 1);
+        if (p->kind == PANEL_DEBUG) {
+            blit(&v, 50, 3, -137, 32, -1, 1, 0);
+            tile(&v, 50, 3, 137, 32);
+        }
+    }
+
+    for (int i = 0; i < p->count; i++) {
+        float y = first + step * i;
+        int selected = i == p->cursor;
+        if (selected) {
+            float h = step - 1;
+            Sprite_DrawAlpha(art, sprites[2], v.x - (half - 6) * scale, v.y + (y - h / 2) * scale,
+                             scale * (width - 12) / 390, scale * h / 36, 212, 44);
+            tile(&v, 50, 3, -half + 6, y - 11);
+        }
+        if (p->values[i]) {
+            word(&v, p->labels[i], -half + 35, y, 17, 182, selected, 0);
+            word(&v, p->values[i], 100, y, 15, 136, selected ? 1 : 2, 1);
+            if (selected && p->kind == PANEL_TRAINING) {
+                blit(&v, 50, 3, 26, y - 9, -.8f, .8f, 0);
+                blit(&v, 50, 3, 172, y - 9, .8f, .8f, 0);
+            }
+        } else {
+            word(&v, p->labels[i], 0, y, p->kind == PANEL_TRAINING ? 17 : 19,
+                 width - 68, selected, 1);
+        }
+    }
+    tile(&v, 50, p->kind == PANEL_PAUSE || p->kind == PANEL_TRAINING ? 8 : 9, -110, height - 19);
     return 1;
 }

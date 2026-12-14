@@ -1,5 +1,5 @@
 MugenA • Espelho
-Screenpack 16:9 • 1280 × 720
+Tela de referência • 1280 × 720
 
 INSTALAÇÃO
 
@@ -61,6 +61,10 @@ menu.preview. A animação de saída, o ajuste automático dos retratos e
 a ativação do HUD pelo fight.def precisam do suporte correspondente na
 engine. Em versões antigas, arquivos pessoais de data/title-ring podem
 cobrir o menu. Guarde uma cópia deles fora dessa pasta durante o teste.
+
+Com Options > Video > Screen Format em Fit device, o título e Options
+estendem os quadrinhos até as bordas em telas largas. O espelho mantém
+a proporção original. A largura da luta depende dos limites do cenário.
 
 No HUD de vidro, as barras de vida racham conforme o dano e estilhaçam
 no KO. O retrato perde a cor. A energia permanece intacta. Para testar

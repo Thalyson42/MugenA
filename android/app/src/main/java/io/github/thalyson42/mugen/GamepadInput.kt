@@ -74,7 +74,6 @@ object GamepadInput {
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> Act.A
             KeyEvent.KEYCODE_BUTTON_B -> Act.B
             KeyEvent.KEYCODE_BUTTON_START -> Act.START
-            KeyEvent.KEYCODE_BUTTON_SELECT -> Act.ESC
             KeyEvent.KEYCODE_BUTTON_C -> Act.C
             KeyEvent.KEYCODE_BUTTON_Z -> Act.Z
             else -> {

@@ -15,6 +15,7 @@
 
 #include "mugen.h"
 #include "motif_extras.h"
+#include "motif_ui.h"
 
 /* ---- font references and the game resolution ---- */
 
@@ -82,6 +83,7 @@ int Game_SetResolution(int width, int height)
         height = g->game_height;
     }
     if (g->screen != NULL && width == Ftol(g->game_coord[0]) && height == Ftol(g->game_coord[1])) {
+        g_gameCoord[0] = width;
         return 1;
     }
     Log_Printf("Setting game resolution %ix%i...", width, height);
@@ -295,7 +297,7 @@ static void Vs_DrawFace(const SysElem *face, const SelectCell *cell)
     if (face->layerno != 0) {
         return;
     }
-    idx = SysElem_Add(&portrait, list, cell->sprites, NULL, NULL, 0.0f, 0.0f);
+    idx = SysElem_Add(&portrait, list, cell->sprites, NULL, NULL, MotifUI_Inset(), 0.0f);
     if (idx >= 0) {
         float s = (float)g_game->motif_scale;
         SysElem_SetScale(idx, s, scale);
@@ -371,6 +373,7 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
     if (g->skip_draw) {
         return 1;
     }
+    MotifUI_Versus();
     for (side = 0; side < 2; side++) {
         const SelectCell *cell = state->cells[side][0];
         /* MUGEN-UNLEASHED (P16): the portrait of a 3 or 4 character team too (was 1 or 2) */
@@ -382,7 +385,7 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
     for (side = 0; side < 2; side++) {
         const VsSideLayout *l = &vs->sides[side];
         const int *count = &g_game->teams[side].members[0].count;
-        int x = l->name_pos[0];
+        int x = l->name_pos[0] + (int)roundf(MotifUI_Inset());
         int y = l->name_pos[1];
         if (*count == 1) {
             if (state->cells[side][0] != NULL) {
@@ -409,7 +412,7 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
         g = g_game;
         list = g->sysexplods;
         if (vs->match.layerno == 0) {
-            idx = SysElem_Add(&vs->match, list, g->motif_sprites, g->motif_anims, g->motif_fonts, 0.0f, 0.0f);
+            idx = SysElem_Add(&vs->match, list, g->motif_sprites, g->motif_anims, g->motif_fonts, MotifUI_Inset(), 0.0f);
             if (idx >= 0) {
                 float s = (float)g_game->motif_scale;
                 SysElem_SetScale(idx, s, 1.0f);

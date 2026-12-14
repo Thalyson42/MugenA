@@ -10,6 +10,8 @@
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
 static GameVars game;
+int g_androidWideWidth, g_targetWidth;
+int g_teamCoopSize = 2;
 GameVars *g_game = &game;
 SelectCell *g_selectCells;
 SelectInfo *g_selectInfo;
@@ -60,6 +62,25 @@ static void ui_extensions(void)
     MotifUI_Load(regular);
     CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
     CHECK(MotifUI_Background(NULL) == &comic_bg);
+    game.motif_coord[0] = 1280;
+    game.motif_coord[1] = 720;
+    for (int h = 540; h <= 900; h += 180) {
+        game.motif_scale = h / 720.0;
+        g_targetWidth = g_androidWideWidth = h * 20 / 9;
+        game.screen_kind = 1;
+        CHECK(MotifUI_Inset() == 160);
+        game.screen_kind = 3;
+        CHECK(MotifUI_Inset() == 160);
+        game.screen_kind = 2;
+        CHECK(MotifUI_Inset() == 160);
+        game.screen_kind = 9;
+        CHECK(MotifUI_Inset() == 160);
+        game.screen_kind = 4;
+        CHECK(!MotifUI_WideMenu() && MotifUI_Inset() == 0);
+        game.screen_kind = 1;
+        g_androidWideWidth = 0;
+        CHECK(!MotifUI_WideMenu() && MotifUI_Inset() == 0);
+    }
     CHECK(MotifUI_PaletteEnabled());
     missing_group = 14;
     CHECK(!MotifUI_PaletteEnabled() && MotifUI_SelectionEnabled());
@@ -251,6 +272,57 @@ static void selection_colors(void)
     select_input(&st, 0, 0);
     CHECK(st.teams[0].char_count == 2 && !Select_GetColor(0, 1)->number);
     CHECK(st.teams[0].members[1].slots[0].pal == 0 && Select_GetColor(0, 0)->palette == 12);
+    select_input(&st, 0, SCREEN_IN_BACK);
+    CHECK(st.teams[0].char_count == 1 && st.teams[0].member_count == 1);
+    CHECK(Select_GetColor(0, 1)->number == 1 && st.teams[1].char_count == 1);
+    select_input(&st, 0, SCREEN_IN_BACK);
+    CHECK(!Select_GetColor(0, 1)->number && st.cursors[0].slot == 1);
+    select_input(&st, 0, SCREEN_IN_BACK);
+    CHECK(Select_GetColor(0, 0)->palette == 12 && !st.teams[0].char_count);
+    CHECK(ci[0].pal_free == 0x801 && st.teams[1].char_count == 1);
+    select_input(&st, 0, SCREEN_IN_BACK);
+    select_input(&st, 0, SCREEN_IN_BACK);
+    CHECK(st.exit_choice == 1);
+    select_input(&st, 0, SCREEN_IN_CONFIRM);
+    CHECK(!st.exit_choice);
+
+    for (int count = 1; count <= 4; count++) {
+        memset(&st, 0, sizeof(st));
+        Charsel_SetupMode(&st, GAME_MODE_TEAM_VERSUS, 0);
+        g_selectInfo->teammenu[0].saved_item = count == 1 ? 0 : 1;
+        g_selectInfo->teammenu[0].saved_value = count == 1 ? -1 : count;
+        select_input(&st, 0, 0);
+        select_input(&st, 0, SCREEN_IN_CONFIRM);
+        for (int i = 0; i < count; i++) {
+            select_input(&st, 0, SCREEN_IN_CONFIRM);
+            select_input(&st, 0, SCREEN_IN_CONFIRM);
+        }
+        CHECK(st.teams[0].char_count == count && st.stage_select_shown);
+        select_input(&st, 0, SCREEN_IN_CONFIRM);
+        CHECK(st.stage_done);
+        select_input(&st, 0, SCREEN_IN_BACK);
+        CHECK(!st.stage_done && st.teams[0].char_count == count);
+        for (int i = count - 1; i >= 0; i--) {
+            select_input(&st, 0, SCREEN_IN_BACK);
+            CHECK(st.teams[0].char_count == i && st.teams[0].members[0].count == i);
+            CHECK(Select_GetColor(0, i)->number && st.cursors[0].slot == i);
+            select_input(&st, 0, SCREEN_IN_BACK);
+            CHECK(!Select_GetColor(0, i)->number && st.cursors[0].slot == i);
+        }
+        select_input(&st, 0, SCREEN_IN_BACK);
+        select_input(&st, 0, 0);
+        CHECK(st.menus[0].active && !st.stage_select_shown && !st.exit_choice);
+        select_input(&st, 0, SCREEN_IN_BACK);
+        CHECK(st.exit_choice == 1);
+        select_input(&st, 0, SCREEN_IN_BACK);
+        CHECK(!st.exit_choice && st.menus[0].active);
+    }
+
+    select_input(&st, 0, SCREEN_IN_BACK);
+    select_input(&st, 0, SCREEN_IN_RIGHT);
+    ScreenLoop leave = {.kind = 2, .input_side = 0, .input = SCREEN_IN_CONFIRM};
+    Charsel_Update(&leave, &st);
+    CHECK(leave.done && leave.fade_out);
     MotifUI_Free();
 }
 
@@ -306,7 +378,7 @@ static void selection(void)
         Screen_MenuInput(&input);
         if (kind == 1)
             CHECK(!input.key && !input.input);
-        else if (kind == 4)
+        else if (kind == 2 || kind == 4)
             CHECK(!input.key && input.input == SCREEN_IN_BACK);
         else
             CHECK(input.key == 27 && !input.input);

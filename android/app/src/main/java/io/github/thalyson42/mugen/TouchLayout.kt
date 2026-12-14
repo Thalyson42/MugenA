@@ -41,8 +41,11 @@ class TouchLayout(
             for (i in 0 until a.length()) {
                 val b = a.getJSONObject(i)
                 val ids = b.getJSONArray("commands")
-                require(ids.length() in 1..Act.COUNT)
+                require(ids.length() in 1..(Act.COUNT + 1))
+                // Keep old presets usable, including macros containing Escape.
                 val actions = List(ids.length()) { ids.getInt(it) }
+                    .filterNot { it == Commands.OLD_ESC || it == Commands.OLD_CONSOLE }
+                if (actions.isEmpty()) continue
                 require(actions.distinct().size == actions.size && actions.all {
                     it in Commands.ids && (actions.size == 1 || it < Act.COUNT)
                 })
@@ -66,11 +69,12 @@ class TouchLayout(
             val y = .92f - .1925f*s + offset("offy1")
             for (i in 0..5) add(x + (i%3-1)*.1075f*s, y + (.5f-i/3)*.215f*s, .085f*s, listOf(Act.A+i))
             add(.96f-.055f*s+offset("offx2"), .1f+offset("offy2"), .055f*s, listOf(Act.START))
-            add(.23f+offset("offx3"), .1f+offset("offy3"), .055f*s, listOf(Act.ESC))
             if (p?.getBoolean("pausebtn", true) != false)
                 add(.31f+offset("offx3"), .1f+offset("offy3"), .052f*s, listOf(Commands.PAUSE))
             if (p != null) for (k in 0 until p.getInt("exn", 0).coerceIn(0,9)) {
-                val dbg = DebugShortcuts.byId(p.getInt("exd$k", -1))
+                val debugId = p.getInt("exd$k", -1)
+                if (debugId + Commands.DEBUG == Commands.OLD_CONSOLE) continue
+                val dbg = DebugShortcuts.byId(debugId)
                 val mask = p.getInt("exm$k", 0)
                 val ids = if (dbg != null) listOf(Commands.DEBUG + dbg.id)
                     else (0..Act.START).filter { mask and (1 shl it) != 0 }.ifEmpty { listOf(Act.A) }

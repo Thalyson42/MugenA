@@ -8,9 +8,8 @@
  * ("Finished playing storyboard", 0x4F5728). It ends before Lua_Init.
  *
  * The title screen is called "mode select" by the log: it is the menu of game
- * modes over TitleBG, with the info box (F1). The options screen and the
- * training menu are drawn with the built-in fonts and plain rectangles; the
- * key configuration runs its own frame loop.
+ * modes over TitleBG, with the info box (F1). Training shares the pause renderer.
+ * Key configuration runs its own frame loop.
  */
 #include "platform/platform.h"
 #include <SDL.h>
@@ -201,7 +200,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
 #ifdef __ANDROID__
     st->video_item = -1;
 #endif
-    screen->bg = g->title_bg;
+    screen->bg = MotifUI_Inset() ? MotifUI_Background(g->title_bg) : g->title_bg;
     screen->scale = (float)g->motif_scale;
     screen->bgm = &g->title_bgm;
     g->fade.type = FADE_PALETTE;
@@ -461,12 +460,12 @@ static int Title_DrawRoll(int item)
     if (step == 0) {
         const SysElem *preview = &extras->preview[position / TITLE_ROLL_STEPS];
         if (!Motif_HasArt(preview)) return 0;
-        SysElem_DrawMotif(preview, 0, 0);
+        SysElem_DrawMotif(preview, MotifUI_Inset(), 0);
     } else {
         SysElem frame = extras->roll;
         frame.number += position / TITLE_ROLL_STEPS * (TITLE_ROLL_STEPS - 1) + step - 1;
         if (!Motif_HasArt(&frame)) return 0;
-        SysElem_DrawMotif(&frame, 0, 0);
+        SysElem_DrawMotif(&frame, MotifUI_Inset(), 0);
     }
     return 1;
 }
@@ -484,6 +483,7 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
         return 1;
     }
 
+    MotifUI_TitleCorners();
     TitleExtras *extras = &g_titleExtras;
     if (extras->item != st->item) {
         if (extras->item >= 0) {
@@ -496,12 +496,12 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     if (extras->departure >= 0) {
         int t = ticks - extras->departure;
         if (t >= extras->spin_ticks) {
-            SysElem_DrawMotif(&extras->transition, 0.0f, 0.0f);
+            SysElem_DrawMotif(&extras->transition, MotifUI_Inset(), 0.0f);
             return 1;
         }
         int item = (st->item + t / 2) % TITLE_ITEM_COUNT;
         if (Motif_HasArt(&extras->preview[item])) {
-            SysElem_DrawMotif(&extras->preview[item], 0.0f, 0.0f);
+            SysElem_DrawMotif(&extras->preview[item], MotifUI_Inset(), 0.0f);
             return 1;
         }
     }
@@ -518,7 +518,7 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
                                      extras->slide, extras->distance * (float)g->motif_scale);
 #endif
     if (!displayed && !Title_DrawRoll(st->item) && Motif_HasArt(&extras->preview[st->item])) {
-        SysElem_DrawMotif(&extras->preview[st->item], slide, 0.0f);
+        SysElem_DrawMotif(&extras->preview[st->item], slide + MotifUI_Inset(), 0.0f);
     }
 
     /* the menu, clipped to its window; items slide out sideways while the info box shows */
@@ -564,6 +564,7 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     if (st->box_moving) {
         Title_DrawInfoBox(st);
     }
+    if (!st->chosen && !g->demo_mode) MotifUI_MenuHints();
 
     /* bottom bar: version and copyright, or "Loading demo" */
     y_bar = g_targetHeight - 2;
@@ -762,7 +763,8 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     /* MUGEN-UNLEASHED (D-070): renderer and resolution, read from the file each time the screen opens */
     st->video_items[0] = "Renderer";
     st->video_items[1] = "Resolution";
-    st->video_items[2] = "Return to Options";
+    st->video_items[2] = "Screen Format";
+    st->video_items[3] = "Return to Options";
     st->menus[OPTIONS_MENU_VIDEO] = st->video_items;
     st->menus[OPTIONS_MENU_ABOUT] = st->main_items;     /* never listed: the About screen draws its own text */
     Options_VideoRead();
@@ -981,7 +983,8 @@ static const OptionLink option_tabs[TAB_COUNT][6] = {
     {{"Key Config", OPTIONS_MENU_INPUT, 0}, {"Joystick", OPTIONS_MENU_INPUT, 1},
      {"Joystick Config", OPTIONS_MENU_INPUT, 2}, {"Touch Config", OPTIONS_MENU_MAIN, OPTIONS_TOUCH_CONFIG},
      {"Reset joystick", OPTIONS_MENU_INPUT, 3}},
-    {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1}},
+    {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1},
+     {"Screen Format", OPTIONS_MENU_VIDEO, 2}},
     {{"Game Folder", OPTIONS_MENU_MAIN, OPTIONS_GAME_FOLDER}, {"About", OPTIONS_MENU_MAIN, OPTIONS_ABOUT},
      {"Default Values", OPTIONS_MENU_MAIN, OPTIONS_DEFAULTS}, {"Return to Main Menu", OPTIONS_MENU_MAIN, OPTIONS_RETURN}}
 };
@@ -1208,9 +1211,9 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->value_x = st->box_w;
         break;
     case OPTIONS_MENU_VIDEO:
-        st->item_count = 3;
+        st->item_count = 4;
         st->row_h = st->line_gap + st->line_h;
-        st->box_h = st->line_h + st->row_h * 5;     /* 3 items, the gap before "Return", the note in the gap */
+        st->box_h = st->line_h + st->row_h * 6;
         st->columns = 1;
         st->box_w = st->char_w * 32;
         st->value_x = st->box_w;
@@ -1478,15 +1481,18 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
                 g_androidVideoRes = r;
                 g_androidVideoDirty = 1;
             }
+        } else if (item == 2 && (left || right)) {
+            g_androidAdaptScreen = !g_androidAdaptScreen;
+            g_androidFormatDirty = 1;
         }
         if (key == SDLK_ESCAPE || g_quitRequested) {
-            cursor[side] = 2;
+            cursor[side] = 3;
             st->accept = 1;
         }
         if (!st->accept) {
             break;
         }
-        if (cursor[side] == 2) {
+        if (cursor[side] == 3) {
             Title_PlaySnd(oi->cancel_snd);
             Options_ReturnToMain(st);
         } else {
@@ -1606,6 +1612,12 @@ static void Options_JoystickText(int v, char *text)
     }
 }
 
+#ifdef MUGEN_PLATFORM_ANDROID
+#define BACK_HINT "(B)"
+#else
+#define BACK_HINT "(Esc)"
+#endif
+
 /* Key hint drawn right-aligned after an item, or NULL. */
 static const char *Options_Hint(int menu, int col, int item)
 {
@@ -1617,7 +1629,7 @@ static const char *Options_Hint(int menu, int col, int item)
             return "(F2)";
         }
         if (item == OPTIONS_RETURN) {
-            return "(Esc)";
+            return BACK_HINT;
         }
     } else if (menu == OPTIONS_MENU_INPUT) {
         if (col == 1) {
@@ -1628,15 +1640,15 @@ static const char *Options_Hint(int menu, int col, int item)
                 return "(F2)";
             }
             if (item == 4) {
-                return "(Esc)";
+                return BACK_HINT;
             }
         }
     } else if (menu == OPTIONS_MENU_TEAM && item == 3) {
-        return "(Esc)";
+        return BACK_HINT;
     }
 #if defined(MUGEN_PLATFORM_ANDROID)
-    else if (menu == OPTIONS_MENU_VIDEO && item == 2) {
-        return "(Esc)";
+    else if (menu == OPTIONS_MENU_VIDEO && item == 3) {
+        return BACK_HINT;
     }
 #endif
     return NULL;
@@ -1658,7 +1670,7 @@ static int Options_HasGap(int menu, int item)
         return item == 3;
 #if defined(MUGEN_PLATFORM_ANDROID)
     case OPTIONS_MENU_VIDEO:
-        return item == 2;
+        return item == 3;
 #endif
     }
     return 0;
@@ -1701,6 +1713,10 @@ static int Options_TabValue(const OptionLink *row, int side, char text[64])
             snprintf(text, 64, "%s", Options_VideoRendererName(g_androidVideoRenderer));
             return g_androidVideoRenderer * 10;
         }
+        if (i == 2) {
+            strcpy(text, g_androidAdaptScreen ? "Fit device" : "Original");
+            return g_androidAdaptScreen ? 20 : 0;
+        }
         if (g_androidVideoRes < 0) strcpy(text, "Custom");
         else {
             int w, h;
@@ -1718,12 +1734,14 @@ static void Options_DrawTabs(OptionsState *st)
     MotifUI_Art(1, 0, 0, 0);
     if (ui->pad_open) {
         Options_DrawPad(ui);
+        MotifUI_MenuHints();
         return;
     }
     for (int i = 0; i < TAB_COUNT; i++)
         MotifUI_Art(i == ui->tab ? 31 : 32, i, ui->cards[i][0], ui->cards[i][1]);
     MotifUI_Art(30, ui->entered ? ui->tab : TAB_COUNT, 355, 0);
-    MotifUI_Art(35, 0, 1010, 650);
+    MotifUI_Art(35, 0, 1034, 600);
+    MotifUI_MenuHints();
     int n = ui->entered ? Options_RowCount(ui->tab) : 0;
     float cx = ui->center_x, k = ui->width / 572.0f;
     float spacing = ui->spacing;
@@ -1864,7 +1882,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
         for (k = 0; k < (int)(sizeof(lines) / sizeof(lines[0])); k++) {
             Font_DrawText(lines[k], font, box_x + box_w / 2, box_y + line_h / 2 + row_h * (k + 2), FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
         }
-        Font_DrawText("(Esc)", font, box_x + box_w / 2, box_y + line_h / 2 + row_h * 18, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+        Font_DrawText(BACK_HINT, font, box_x + box_w / 2, box_y + line_h / 2 + row_h * 18, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
         return 1;
     }
 #endif
@@ -1937,6 +1955,8 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                         Options_VideoResolution(g_androidVideoRes, &w, &h);
                         sprintf(text, "%ix%i", w, h);
                     }
+                } else if (i == 2) {
+                    strcpy(text, g_androidAdaptScreen ? "Fit device" : "Original");
                 }
 #endif
             } else if (menu == OPTIONS_MENU_TEAM) {
@@ -1967,7 +1987,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     if (menu == OPTIONS_MENU_VIDEO) {
         /* the note sits in the blank row before "Return to Options" */
-        Font_DrawText("Restart the app to apply", font, box_x + box_w / 2, 2 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+        Font_DrawText("Restart the app to apply", font, box_x + box_w / 2, 3 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
     }
 #endif
 
@@ -2423,7 +2443,7 @@ int KeyConfig_Run(int joystick, int ticks)
                                    0x80);
                     hint = "(F4)";
                 } else if (i == KEYCONFIG_EXIT) {
-                    KeyConfig_Text("(Esc)", font, (float)(box_x + value_x), (float)y, FONT_ALIGN_RIGHT, 0x100, 0x100,
+                    KeyConfig_Text(BACK_HINT, font, (float)(box_x + value_x), (float)y, FONT_ALIGN_RIGHT, 0x100, 0x100,
                                    0x80);
                 } else {
                     KeyConfig_KeyName(joystick, cur[0][i - 1], none, text);
@@ -2514,8 +2534,7 @@ static int *Training_Values(GameVars *g, int page)
 /*
  * 0x0042D750: key handler of the training menu while the game is paused.
  * The dummy is the player that did not choose training mode, the menu uses
- * the keys of the other one. Z toggles the menu. Returns 1 when a button or
- * escape was pressed.
+ * the keys of the other one. Z toggles the menu. Return 1 to resume.
  */
 int Training_HandleKey(int code)
 {
@@ -2527,7 +2546,7 @@ int Training_HandleKey(int code)
     Player *dummy;
     const int *keys;
 
-    if (!g->defocus_paused) {
+    if (!g->defocus_paused || g->team_variant != 3 || g->screen_kind != 4 || code == SDLK_ESCAPE) {
         return 0;
     }
     if (g->game_mode_side == 1) {
@@ -2537,9 +2556,13 @@ int Training_HandleKey(int code)
         dummy = g->players[2];
         keys = g->input_keys[0];
     }
-    if (code == Input_TranslateKey(keys[KEY_Z]) && g->team_variant == 3 && g->screen_kind == 4) {
+    if (code && code == Input_TranslateKey(keys[KEY_Z])) {
         g->training_menu = g->training_menu == 0;
         return 0;
+    }
+    if (code && code == Input_TranslateKey(keys[KEY_B])) {
+        g->training_menu = 1;
+        return 1;
     }
     if (!g->training_menu) {
         return 0;
@@ -2562,46 +2585,31 @@ int Training_HandleKey(int code)
         values[1] = dummy->ai_level - 1;
     }
 
-    if (code == Input_TranslateKey(keys[KEY_LEFT]) || code == Input_TranslateKey(keys[KEY_RIGHT])) {
-        if (g->training_cursor >= training_item_count[page]) {
-            code = -1;              /* P18: the "Debug" row has no value */
-        }
-    }
-    if (code == Input_TranslateKey(keys[KEY_LEFT])) {
-        if (--g->training_value < 0) {
-            g->training_value = training_value_count[page][g->training_cursor] - 1;
-        }
+    /* The action rows never index the dummy settings. */
+    int n = training_item_count[page];
+    int rows = n + 3;  /* Debug, Character Select, Main Menu */
+    int cursor = g->training_cursor;
+    if (code && cursor < n && (code == Input_TranslateKey(keys[KEY_LEFT]) ||
+                               code == Input_TranslateKey(keys[KEY_RIGHT]))) {
+        int delta = code == Input_TranslateKey(keys[KEY_LEFT]) ? -1 : 1;
+        int count = training_value_count[page][cursor];
+        values[cursor] = (values[cursor] + delta + count) % count;
         changed = 1;
-    } else if (code == Input_TranslateKey(keys[KEY_RIGHT])) {
-        if (++g->training_value == training_value_count[page][g->training_cursor]) {
-            g->training_value = 0;
-        }
-        changed = 1;
-    } else if (code == Input_TranslateKey(keys[KEY_JUMP])) {
-        if (--g->training_cursor < 0) {
-            g->training_cursor = training_item_count[page];     /* P18: one more row, "Debug" */
-        }
-        g->training_value = g->training_cursor < training_item_count[page] ? values[g->training_cursor] : 0;
-    } else if (code == Input_TranslateKey(keys[KEY_CROUCH])) {
-        if (++g->training_cursor > training_item_count[page]) {
-            g->training_cursor = 0;
-        }
-        g->training_value = g->training_cursor < training_item_count[page] ? values[g->training_cursor] : 0;
-#ifdef MUGEN_PLATFORM_ANDROID
-    } else if (code == Input_TranslateKey(keys[KEY_A]) || code == Input_TranslateKey(keys[KEY_B]) ||
-               code == SDLK_ESCAPE) {
-#else
-    } else if (Keys_IsButtonCode(keys, code) || code == SDLK_ESCAPE) {
-#endif
-        if (g->training_cursor >= training_item_count[page] && code != SDLK_ESCAPE) {
-            PauseMenu_OpenDebug();      /* P18: the "Debug" row opens the debug window */
+    } else if (code && code == Input_TranslateKey(keys[KEY_JUMP])) {
+        cursor = (cursor + rows - 1) % rows;
+    } else if (code && code == Input_TranslateKey(keys[KEY_CROUCH])) {
+        cursor = (cursor + 1) % rows;
+    } else if (code && code == Input_TranslateKey(keys[KEY_A])) {
+        if (cursor == n) {
+            PauseMenu_OpenDebug();
+        } else if (cursor > n) {
+            PauseMenu_ConfirmExit(cursor == n + 1 ? PM_SELECT : PM_TITLE);
         } else {
             result = 1;
         }
     }
-    if (g->training_cursor < training_item_count[page]) {
-        values[g->training_cursor] = g->training_value;
-    }
+    g->training_cursor = cursor;
+    g->training_value = cursor < n ? values[cursor] : 0;
 
     /* write them back (the page is the one shown when the key came) */
     if (page == TRAINING_MANUAL) {
@@ -2677,55 +2685,13 @@ void Training_Draw(void)
     static const char *const ai_labels[] = { "Dummy control", "AI Level" };
     static const char *const manual_labels[] = { "Dummy control" };
     static const char *const *const page_labels[TRAINING_PAGES] = { coop_labels, ai_labels, manual_labels };
-    int cx = g_targetWidth / 2;
-    int lx = cx - 70;
-    int right = g_targetWidth - lx + 20;
-    int left = lx - 20;
-    GfxRectFn frame = (GfxRectFn)g_gfxDrawRect;
     int page = g_game->training_page;
     int *values = Training_Values(g_game, page);
-    int n, i, y;
-
-    int bottom = 60 + 20 * training_item_count[page] + 20;      /* P18: room for the "Debug" row */
-
-    if (bottom < 150) {
-        bottom = 150;
+    int n = training_item_count[page];
+    const char *display[5];
+    for (int i = 0; i < n; i++) {
+        int v = i == 0 ? page : values[i];
+        display[i] = v >= 0 && v < training_value_count[page][i] ? page_values[page][i][v] : "-";
     }
-    g_gfxBlendRect(left, 30, right, bottom, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
-    frame(left - 1, 29, right + 1, bottom + 1, Video_MapRGB(0x50, 0x50, 0x80));
-    frame(left, 30, right, bottom, Video_MapRGB(0xC0, 0xC0, 0xF0));
-    Font_DrawText("Training Menu", g_game->font_medium, cx, 41, FONT_ALIGN_CENTER, 0, 0, 0, 0);
-    Font_DrawText("Training Menu", g_game->font_medium, cx - 1, 40, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
-    n = training_item_count[page];
-    values[0] = page;
-    for (i = 0, y = 60; i < n; i++, y += 20) {
-        const char *label = page_labels[page][i];
-        int v;
-        KeyConfig_Text(label, g_game->font_medium, (float)(lx + 1), (float)(y + 1), FONT_ALIGN_LEFT, 0, 0, 0);
-        v = values[i];
-        if (v == -1) {
-            KeyConfig_Text(label, g_game->font_medium, (float)lx, (float)(y + 1), FONT_ALIGN_LEFT, 100, 100, 100);
-            continue;
-        }
-        Font_DrawText(page_values[page][i][v], g_game->font_medium, cx + 21, y + 1, FONT_ALIGN_LEFT, 0, 0, 0, 0);
-        if (g_game->training_cursor == i) {
-            Font_DrawText(label, g_game->font_medium, lx, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x100);
-            Font_DrawText(page_values[page][i][v], g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100,
-                          0xC8);
-        } else {
-            Font_DrawText(label, g_game->font_medium, lx, y, FONT_ALIGN_LEFT, 0, 0x80, 0x80, 0x80);
-            Font_DrawText(page_values[page][i][v], g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100,
-                          0);
-        }
-    }
-    /* P18: the last row opens the debug window (pausemenu.c) */
-    Font_DrawText("Debug", g_game->font_medium, lx + 1, y + 1, FONT_ALIGN_LEFT, 0, 0, 0, 0);
-    Font_DrawText(">", g_game->font_medium, cx + 21, y + 1, FONT_ALIGN_LEFT, 0, 0, 0, 0);
-    if (g_game->training_cursor == n) {
-        Font_DrawText("Debug", g_game->font_medium, lx, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x100);
-        Font_DrawText(">", g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0xC8);
-    } else {
-        Font_DrawText("Debug", g_game->font_medium, lx, y, FONT_ALIGN_LEFT, 0, 0x80, 0x80, 0x80);
-        Font_DrawText(">", g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0);
-    }
+    PauseMenu_DrawTraining(n, page_labels[page], display, g_game->training_cursor);
 }

@@ -45,6 +45,11 @@ async () => {
   clear();
   backdrop(art.mugena, false);
   save(1,0);
+  // Independent anchors for Fit device. Keep the original layer for older builds.
+  clear();backdrop(art.mugena,false,'mirror');save(1,2);
+  clear();backdrop(art.mugena,false,'corners');
+  save(1,3,0,0,380,280);
+  save(1,4,900,440,380,280);
   clear();
   header(false);
   arrow(370,612,-1,gold);arrow(910,612,1,gold);
@@ -140,6 +145,21 @@ async () => {
   glass([[335,269],[894,242],[945,298],[914,449],[383,474],[323,404]],
         [322,241,626,234],()=>{},{color:gold});
   save(35,1,300,220,680,274);
+  clear();
+  glass([[4,15],[20,4],[234,4],[252,14],[243,41],[230,49],[16,49],[4,40]],
+        [4,4,248,45],()=>{},{color:ice,depth:4});
+  poly([[130,12],[133,12],[125,41],[122,41]],'#b5eaff77');
+  for (const [x, letter, color] of [[27,'A',gold],[155,'B',blue]]) {
+    ctx.save();
+    ctx.translate(x,25);
+    ctx.scale(.72,.72);
+    ctx.translate(0,-24);
+    pageButton(0,letter,color);
+    ctx.restore();
+  }
+  type('CONFIRM',87,25,17,'silver',78);
+  type('CANCEL',212,25,17,'silver',72);
+  save(35,2,0,0,256,56);
   controllerSheet(clear,save);
   return {images,config:config.join('\n').trim()};
 }

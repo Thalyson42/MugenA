@@ -1254,7 +1254,7 @@ int Char_LoadConstants(CharData *c, Ini *ini)
     Const_ReadInt(ini, "life", 1, 0x7FFFFFFF, c, 1000, "data.life");
     Const_ReadInt(ini, "power", 0, 0x7FFFFFFF, c, 3000, "data.power");
     Const_ReadInt(ini, "attack", 0, 0x7FFFFFFF, c, 100, "data.attack");
-    w = (float)((int)g_game->game_coord[0] * 4.0 / 320.0);
+    w = (float)((int)g_gameCoord[0] * 4.0 / 320.0);
     front = back = w / (g_gameCoord[0] / c->localcoord[0]);
     Ini_Scanf(ini, "attack.z.width", "%lf,%lf", &front, &back);
     CharLua_SetConstFloat(c, g_luaState, "size.attack.z.width.front", front);
@@ -2530,9 +2530,9 @@ void Player_Reset(Player *p)
     p->hitby_attr = 0xFFF;
     g = g_game;
     p->gethit_recovertime = p->consts.liedown_time;
-    p->gethit_yaccel = (float)((int)g->game_coord[0] * (double)0.35f / 320.0);
+    p->gethit_yaccel = (float)((int)g_gameCoord[0] * (double)0.35f / 320.0);
     p->gethit_fall_xvel = -3.402823466e+38F;
-    p->gethit_fall_yvel = (float)((int)g->game_coord[0] * -4.5 / 320.0);
+    p->gethit_fall_yvel = (float)((int)g_gameCoord[0] * -4.5 / 320.0);
     for (i = 0; i <= g->player_slots; i++) {
         p->hit_ids[i] = -1;
     }
