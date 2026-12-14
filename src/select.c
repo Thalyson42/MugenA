@@ -2120,6 +2120,7 @@ team_menus:
     if (g->skip_draw == 0 && g->game_mode >= GAME_MODE_ARCADE && g->game_mode <= GAME_MODE_WATCH) {
         FontSpec_DrawText(&info->title_font, mode_titles[g->game_mode], info->title_offset[0] + (int)roundf(MotifUI_Inset()), info->title_offset[1]);
     }
+    if (MotifUI_SelectionEnabled() && !g->skip_draw) MotifUI_MenuHints();
     if (st->exit_choice && !g->skip_draw) {
         if (MotifUI_SelectionEnabled() && g_motifOptions.enabled) {
             MotifUI_Art(35, 1, 300, 220);

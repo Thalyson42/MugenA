@@ -564,6 +564,7 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     if (st->box_moving) {
         Title_DrawInfoBox(st);
     }
+    if (!st->chosen && !g->demo_mode) MotifUI_MenuHints();
 
     /* bottom bar: version and copyright, or "Loading demo" */
     y_bar = g_targetHeight - 2;
@@ -1733,12 +1734,14 @@ static void Options_DrawTabs(OptionsState *st)
     MotifUI_Art(1, 0, 0, 0);
     if (ui->pad_open) {
         Options_DrawPad(ui);
+        MotifUI_MenuHints();
         return;
     }
     for (int i = 0; i < TAB_COUNT; i++)
         MotifUI_Art(i == ui->tab ? 31 : 32, i, ui->cards[i][0], ui->cards[i][1]);
     MotifUI_Art(30, ui->entered ? ui->tab : TAB_COUNT, 355, 0);
-    MotifUI_Art(35, 0, 1010, 650);
+    MotifUI_Art(35, 0, 1034, 600);
+    MotifUI_MenuHints();
     int n = ui->entered ? Options_RowCount(ui->tab) : 0;
     float cx = ui->center_x, k = ui->width / 572.0f;
     float spacing = ui->spacing;

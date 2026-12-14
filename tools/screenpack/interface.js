@@ -145,6 +145,21 @@ async () => {
   glass([[335,269],[894,242],[945,298],[914,449],[383,474],[323,404]],
         [322,241,626,234],()=>{},{color:gold});
   save(35,1,300,220,680,274);
+  clear();
+  glass([[4,15],[20,4],[234,4],[252,14],[243,41],[230,49],[16,49],[4,40]],
+        [4,4,248,45],()=>{},{color:ice,depth:4});
+  poly([[130,12],[133,12],[125,41],[122,41]],'#b5eaff77');
+  for (const [x, letter, color] of [[27,'A',gold],[155,'B',blue]]) {
+    ctx.save();
+    ctx.translate(x,25);
+    ctx.scale(.72,.72);
+    ctx.translate(0,-24);
+    pageButton(0,letter,color);
+    ctx.restore();
+  }
+  type('CONFIRM',87,25,17,'silver',78);
+  type('CANCEL',212,25,17,'silver',72);
+  save(35,2,0,0,256,56);
   controllerSheet(clear,save);
   return {images,config:config.join('\n').trim()};
 }

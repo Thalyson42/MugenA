@@ -431,6 +431,16 @@ static void draw_art(int group, int key, float x, float y, float scale, int alph
 
 void MotifUI_Art(int group, int number, float x, float y) { draw_art(group, number, x, y, 1, 256); }
 
+/* Anchor to the visible frame, including the extra width of Fit device. */
+void MotifUI_MenuHints(void)
+{
+    int index = find(ui.art, 35, 2);
+    if (index < 0) return;
+    float scale = (float)g_game->motif_scale;
+    Sprite_DrawAt(ui.art, index, g_targetWidth - 274 * scale,
+                  g_targetHeight - 74 * scale, scale, scale);
+}
+
 void MotifUI_Text(const char *text, float x, float y, float width, float height, int bank)
 {
     Font *font = g_game->motif_fonts[ui.font];

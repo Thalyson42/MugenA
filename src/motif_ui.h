@@ -12,6 +12,7 @@ int MotifUI_WideMenu(void);
 float MotifUI_Inset(void);
 void MotifUI_Versus(void);
 void MotifUI_TitleCorners(void);
+void MotifUI_MenuHints(void);
 void MotifUI_StartBackground(Bg *bg);
 void MotifUI_Free(void);
 void MotifUI_Preview(Ini *def, Stream *zip, const char *dir, int cell, int *pairs);
