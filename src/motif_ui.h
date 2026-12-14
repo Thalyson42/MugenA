@@ -3,7 +3,6 @@
 
 /* Extra pairs reserved in the selection loader for a short AIR preview. */
 #define UI_PREVIEW_FRAMES 16
-#define UI_MAX_CELLS 64
 
 void MotifUI_Load(Ini *ini);
 void MotifUI_Unload(void);
@@ -14,7 +13,10 @@ void MotifUI_Free(void);
 void MotifUI_Preview(Ini *def, Stream *zip, const char *dir, int cell, int *pairs);
 int MotifUI_SelectionEnabled(void);
 int MotifUI_PaletteEnabled(void);
-void MotifUI_Select(CharselState *state, int ticks, const int *icons);
+struct SelectPages;
+int MotifUI_ResizeRoster(Ini *select);
+int MotifUI_FinishRoster(void);
+void MotifUI_Select(CharselState *state, int ticks, const struct SelectPages *pages);
 void MotifUI_ClearStage(void);
 
 typedef struct {

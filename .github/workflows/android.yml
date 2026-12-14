@@ -39,6 +39,9 @@ jobs:
       - name: Debug shortcuts equal the engine's own (P17)
         run: python3 tests/android/check_debug_shortcuts.py .
 
+      - name: In-engine pause menu is consistent with the console (P18)
+        run: python3 tests/android/check_pause_menu.py .
+
       - name: Android SDK components (NDK r27 LTS, CMake 3.22.1)
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true

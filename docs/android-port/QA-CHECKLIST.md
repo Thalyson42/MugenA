@@ -40,3 +40,15 @@ Repita 1 a 7 para cada renderizador em **Vídeo**: Software (System), GLES, Vulk
 7. Desligar "A pausa abre o menu": o botão pausa e continua direto. Desligar o botão de pausa: ele some.
 8. Rodar o jogo com e sem a chave: com ela desligada o comportamento é o de antes (o `mugen.cfg` manda).
 
+
+## P18 — pause dentro do motor (aparelho)
+1. Luta Arcade/Versus: botão **II** (ou Pause do teclado, R3 no controle): o jogo congela e o MENU DO MUGEN aparece (nenhuma tela do Android cobre o jogo) com Resume / Character Select / Main Menu.
+2. **Resume** e o botão II de novo continuam a luta. Esc/Back também continua (não sai da luta).
+3. **Character Select** → janela "Leave the fight?" com No (padrão) / Yes. No volta ao menu; Esc volta ao menu; Yes vai à seleção de personagens.
+4. **Main Menu** → mesma janela; Yes vai ao menu principal (sem repetir a intro).
+5. Repetir 1–4 com toque, com controle e com teclado; em Arcade, Survival, Team Turns, Simul e Watch.
+6. **Training**: pause mostra o menu do training com a nova linha **Debug** no fim; A/B nela abre a janela de debug; esquerda/direita muda de página; A/B executa o item; Esc volta ao training.
+7. Na janela: Restore life, P1/P2 life, Max power, Restart round, Restart match, Collision boxes, Debug info, Speed up, Frame skip, VSync, Frame step, AI/players funcionam **sem** AllowDebugKeys no mugen.cfg.
+8. Fora da janela de debug, as teclas de debug continuam exigindo AllowDebugKeys (ou a chave do app).
+9. Demo e quick VS: Pause mostra só a caixa "PAUSED" de antes.
+10. A caixa fica legível e centralizada no motif Espelho (16:9) e nos motifs clássicos.

@@ -1,6 +1,7 @@
 package io.github.thalyson42.mugen
 
 import java.io.File
+import java.io.IOException
 
 /**
  * P11 M11.1 (D-061): reads and changes single keys of `data/mugen.cfg` without touching the rest of the file: other
@@ -8,12 +9,15 @@ import java.io.File
  * are matched ignoring case, as the engine's Ini does.
  */
 object VideoCfg {
+    // The engine accepts UTF-8 BOMs even when the rest of the file is read as raw bytes.
+    private const val BOM = "\u00ef\u00bb\u00bf"
+
     fun file(gameDir: File) = File(gameDir, "data/mugen.cfg")
 
     /** The value of [key] in [group] (text after '=', without a ';' comment), or null when the key is not there. */
     fun get(text: String, group: String, key: String): String? {
         var inGroup = false
-        for (raw in text.split("\n")) {
+        for (raw in text.removePrefix(BOM).split("\n")) {
             val t = raw.substringBefore(';').trim()
             if (t.startsWith("[")) {
                 if (inGroup) return null
@@ -42,7 +46,8 @@ object VideoCfg {
         var lastInGroup = -1
         var inGroup = false
         for (i in lines.indices) {
-            val t = lines[i].substringBefore(';').trim()
+            val line = if (i == 0) lines[i].removePrefix(BOM) else lines[i]
+            val t = line.substringBefore(';').trim()
             if (t.startsWith("[")) {
                 if (inGroup) break
                 inGroup = t.trim('[', ']', ' ').equals(group, ignoreCase = true)
@@ -80,9 +85,13 @@ object VideoCfg {
     fun write(f: File, text: String): String? = try {
         val bak = File(f.parentFile, f.name + ".bak")
         if (!bak.exists() && f.exists()) f.copyTo(bak)
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(text, Charsets.ISO_8859_1)
-        if (!tmp.renameTo(f)) { f.writeText(text, Charsets.ISO_8859_1); tmp.delete() }
+        val tmp = File.createTempFile(f.name, ".tmp", f.parentFile)
+        try {
+            tmp.writeText(text, Charsets.ISO_8859_1)
+            if (!tmp.renameTo(f)) throw IOException("Não consegui substituir ${f.name}.")
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
         null
     } catch (e: Exception) {
         "Não consegui gravar ${f.name}: $e"

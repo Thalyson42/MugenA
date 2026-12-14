@@ -82,11 +82,34 @@ async () => {
   const stageShape=polygon;
   glass=original;
   pane(100,stageShape);
-  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
-    const joint=(a,b)=>[424+a*54+(b%2?5:-4),106+b*54+(a%2?5:-4)];
-    const pts=[joint(c,r),joint(c+1,r),joint(c+1,r+1),joint(c,r+1)];
-    const mx=424+(c+.5)*54,my=106+(r+.5)*54;
-    pane(36+r*8+c,pts.map(([a,b])=>[mx+(a-mx)*.90,my+(b-my)*.90]),true);
+  // The horizontal player grids use the same shard size as the solo grid.
+  function grid(first,y,rows) {
+    const joint=(a,b)=>[424+a*54+(b%2?5:-4),y+b*54+(a%2?5:-4)];
+    for(let r=0;r<rows;r++)for(let c=0;c<8;c++){
+      const pts=[joint(c,r),joint(c+1,r),joint(c+1,r+1),joint(c,r+1)];
+      const mx=424+(c+.5)*54,my=y+(r+.5)*54;
+      pane(first+r*8+c,pts.map(([a,b])=>[mx+(a-mx)*.90,my+(b-my)*.90]),true);
+    }
+  }
+  grid(36,106,8);
+  grid(101,128,3);
+  grid(125,315,3);
+
+  function pageButton(x,letter,color) {
+    circle(x,27,21,ink,ink,3);
+    circle(x,24,19,gradient(0,5,0,43,ice,color,ink),ink,2);
+    circle(x,24,15,gradient(0,9,0,38,'#375775','#0b1831','#152e47'),ink,1.5);
+    type(letter,x+3,23,18,color,20);
+    star(ctx,x-11,10,4);
+  }
+  for(let t=0;t<2;t++) {
+    clear();
+    const color=colors[t];
+    arrow(18,24,-1,color);
+    pageButton(55,'C',color);
+    pageButton(385,'Z',color);
+    arrow(422,24,1,color);
+    save(16,t,0,0,440,52);
   }
   const ui=window.exportOptions;
   clear();ui.heading(false);save(30,6,355,0,570,90);

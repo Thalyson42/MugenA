@@ -5,6 +5,8 @@ typedef struct TitleExtras {
     int horizontal, slide, distance, item, since, prefer_preview;
     SysElem transition;
     int spin_ticks, transition_ticks, departure;
+    SysElem roll;
+    int roll_offset;
     SysElem preview[TITLE_ITEM_COUNT];
     int voice[TITLE_ITEM_COUNT][2];
 } TitleExtras;

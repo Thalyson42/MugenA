@@ -26,7 +26,7 @@ class Sprites:
         self.palettes = bytearray()
         self.data = bytearray()
 
-    def add(self, group, number, img):
+    def add(self, group, number, img, *, compress=False):
         key = (group, number)
         if key in self.keys:
             raise ValueError(key)
@@ -46,9 +46,15 @@ class Sprites:
         pal[1:, 3] = 255
         self.palettes += struct.pack('<HHHHII', 1, i, 256, 0, len(self.data), 1024)
         self.data += pal.tobytes()
+        pixels = indices.tobytes()
+        if compress:
+            encoded = rle8(indices)
+            compress = len(encoded) < len(pixels)
+            if compress:
+                pixels = encoded
         self.nodes += struct.pack('<HHHHhhHBBIIHH', group, number, w, h, 0, 0, 0,
-                                  0, 8, len(self.data), w*h, i, 0)
-        self.data += indices.tobytes()
+                                  2 if compress else 0, 8, len(self.data), len(pixels), i, 0)
+        self.data += pixels
         self.data += bytes(-len(self.data) % 4)
 
     def save(self, name):
@@ -59,6 +65,24 @@ class Sprites:
                          len(self.data), 0, 0)
         (DEST/name).write_bytes(header+self.nodes+self.palettes+self.data)
         print(name, n, 'sprites')
+
+
+def rle8(indices):
+    pixels = indices.ravel()
+    ends = np.flatnonzero(np.r_[pixels[1:] != pixels[:-1], True]) + 1
+    data = bytearray(struct.pack('<I', len(pixels)))
+    start = 0
+    for end in ends.tolist():
+        length = end - start
+        color = int(pixels[start])
+        runs, tail = divmod(length, 63)
+        data.extend(bytes((0x7F, color)) * runs)
+        if tail == 1 and (color & 0xC0) != 0x40:
+            data.append(color)
+        elif tail:
+            data.extend((0x40 | tail, color))
+        start = end
+    return data
 
 
 def sound():
@@ -89,6 +113,14 @@ def export(browser, url):
     for i in range(11):
         page.evaluate('i=>{position=target=i;draw(i)}', i)
         sprites.add(100, i, Image.open(io.BytesIO(page.screenshot(omit_background=True, clip=clip))))
+    # Match TITLE_ROLL_STEPS in title.c. The same poses play in both directions.
+    roll_steps = 8
+    for i in range(11):
+        for step in range(1, roll_steps):
+            page.evaluate('p=>{position=p;target=Math.round(p);draw(p)}', i + step / roll_steps)
+            number = i * (roll_steps - 1) + step - 1
+            image = Image.open(io.BytesIO(page.screenshot(omit_background=True, clip=clip)))
+            sprites.add(120, number, image, compress=True)
     # A single shared departure after the live wheel spin. Use a half-size
     # target for these short motion frames to keep RAM bounded on phones.
     page.set_viewport_size(dict(width=640, height=360))

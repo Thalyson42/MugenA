@@ -80,6 +80,7 @@ set(MUGEN_SOURCES
   src/motif_ui.c
   src/pads.c
   src/palette.c
+  src/pausemenu.c
   src/playerinput.c
   src/playerrel.c
   src/playerstate.c

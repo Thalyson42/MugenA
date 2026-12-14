@@ -12,10 +12,10 @@ INSTALAÇÃO
 3. Em data/mugen.cfg, localize a seção [Options] e altere a linha motif.
    Use só uma das três opções abaixo.
 
-   Roleta de vidro, grade 4 × 4, até 16 posições
+   Roleta de vidro, grade automática a partir de 4 × 4
    motif = data/MugenA/system.def
 
-   Roleta de vidro, grade 8 × 8, até 64 posições
+   Roleta de vidro, grade inicial de 8 × 8
    motif = data/MugenA/system-64.def
 
    Menu em lista, grade 8 × 8, para versões sem menu.preview
@@ -29,9 +29,25 @@ ELENCO E ARQUIVOS DO JOGO
 
 O pacote usa data/select.def, data/fightfx.sff, data/fightfx.air e
 data/common.snd da sua instalação. Se o elenco estiver em outra pasta,
-ajuste select em [Files] no DEF escolhido. Cada entrada de select.def
-ocupa uma posição, inclusive randomselect e espaços vazios. Entradas
-acima da capacidade da grade podem ficar de fora da seleção.
+ajuste select em [Files] no DEF escolhido. Em system.def, a grade passa
+de 4 × 4 para 8 × 8 quando a lista ultrapassa 16 posições. Em
+system-64.def, a grade já começa em 8 × 8. O modo clássico tem 64 posições.
+
+Com mais de 64 personagens carregados, as duas versões com roleta
+ativam a paginação. No individual, cada página tem 64 posições (8 × 8).
+Em Versus, Team Versus, Team Co-op e Survival Co-op, cada jogador tem
+uma grade independente de 8 colunas por 3 linhas. Os botões C e Z
+aparecem acima da grade individual ou, no multiplayer, acima da grade
+do P1 e abaixo da grade do P2.
+
+Na grade, C volta uma página e Z avança. Esquerda na primeira coluna
+e direita na última posição da linha também mudam de página. A última
+página se conecta à primeira. Ao escolher uma cor, use B para voltar
+à grade antes de trocar de página. As escolhas já confirmadas ficam salvas.
+
+Cada randomselect ocupa uma posição. Ao ultrapassar 64 entradas, a
+seleção ignora espaços vazios e arquivos de personagem ausentes. Se
+couberem até 64 personagens, eles têm prioridade sobre randomselect.
 
 Os personagens usam os retratos 9000,0 e 9000,1 de seus próprios SFF.
 Um retrato ausente pode deixar a janela vazia. A frase de vitória depende

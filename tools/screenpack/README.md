@@ -14,7 +14,10 @@ Os arquivos hud-v2 são gerados separadamente por `tools/glass-hud/pack.py`.
 
 Os DEF de cada grade compartilham os mesmos SFF. Em Title Info,
 `menu.preview.priority = 1` dá preferência aos sprites em relação à
-mídia externa. `menu.transition.spin` controla o giro inicial em ticks e
+mídia externa. `menu.roll.spr` aponta para o primeiro quadro intermediário
+da roleta no SFF. Cada opção usa sete quadros entre a sua posição central
+e a próxima, e a engine usa a sequência inversa ao subir no menu.
+`menu.transition.spin` controla o giro inicial em ticks e
 `menu.transition.time` controla a duração da animação de saída após o giro.
 A opção `mugena.glasshud = 1` em Files do fight.def usa o próprio SFF
 de luta e o layout hud-v2.def da mesma pasta. A referência de tamanho
@@ -33,6 +36,13 @@ O exportador usa `interface.js` para gerar `interface.sff` e `panes.def`.
 Os painéis 0–9 e 10–19 representam as formações de um a quatro jogadores
 de cada lado. A grade inicia em `grid.start` (20 ou 36) e ocupa até 64
 painéis em ordem de leitura. O painel 100 pertence ao cenário.
+
+Com `select.pages = 1`, a grade de 16 posições pode crescer para 64.
+Acima de 64 personagens, cada página individual usa os painéis 36–99
+(8 × 8). No multiplayer, o P1 usa os painéis 101–124 e o P2 usa 125–148
+em duas grades independentes de 8 × 3. Os sprites 16,0 e 16,1 de
+`interface.sff` indicam C e Z acima do P1 e abaixo do P2, respectivamente.
+C e Z mudam de página, assim como o direcional nas bordas horizontais.
 
 - `box` define x, y, largura e altura nas coordenadas do motif. `mask`
   recebe de 3 a 16 pares x,y relativos à caixa quando `portrait.mask = 1`.

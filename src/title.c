@@ -19,6 +19,7 @@
 #include "motif_extras.h"
 #include "motif_ui.h"
 #include "pad_menu.h"
+#include "pausemenu.h"
 #ifdef __ANDROID__
 #include "title_video.h"
 #endif
@@ -90,6 +91,25 @@ static int Title_Pulse(int t, int period, int base)
 
 /* ---- title screen ---- */
 
+/* The exported wheel has seven intermediate poses per turn between items. */
+enum { TITLE_ROLL_STEPS = 8, TITLE_ROLL_LENGTH = TITLE_ITEM_COUNT * TITLE_ROLL_STEPS };
+
+static void Title_Move(const TitleInfo *ti, TitleState *st, int direction)
+{
+    TitleExtras *extras = &g_titleExtras;
+    int next = (st->item + direction + TITLE_ITEM_COUNT) % TITLE_ITEM_COUNT;
+    if (st->items[next] && extras->roll.type == SYSELEM_SPRITE) {
+        extras->roll_offset = (extras->roll_offset - direction * TITLE_ROLL_STEPS) % TITLE_ROLL_LENGTH;
+    } else {
+        extras->roll_offset = 0;
+        while (!st->items[next])
+            next = (next + direction + TITLE_ITEM_COUNT) % TITLE_ITEM_COUNT;
+    }
+    st->item = next;
+    Title_PlaySnd(ti->move_snd);
+    if (extras->voice[next][0] >= 0) Title_PlaySnd(extras->voice[next]);
+}
+
 /* 0x00428AF0 */
 int Title_Init(ScreenLoop *screen, TitleState *st)
 {
@@ -103,6 +123,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
     memset(st, 0, sizeof(*st));
     g_titleExtras.item = -1;
     g_titleExtras.departure = -1;
+    g_titleExtras.roll_offset = 0;
     st->chosen = 0;
     st->chosen_side = 1;
     st->item = g->game_mode;
@@ -230,29 +251,11 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         return 1;
     }
     if (!st->box_shown && !st->chosen) {
-        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_LEFT : SCREEN_IN_UP)) {
-            do {
-                if (--st->item < 0) {
-                    st->item = TITLE_ITEM_COUNT - 1;
-                }
-            } while (st->items[st->item] == NULL);
-            Title_PlaySnd(ti->move_snd);
-            if (g_titleExtras.voice[st->item][0] >= 0) {
-                Title_PlaySnd(g_titleExtras.voice[st->item]);
-            }
-        }
-        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_RIGHT : SCREEN_IN_DOWN)) {
-            do {
-                if (++st->item >= TITLE_ITEM_COUNT) {
-                    st->item = 0;
-                }
-            } while (st->items[st->item] == NULL);
-            Title_PlaySnd(ti->move_snd);
-            if (g_titleExtras.voice[st->item][0] >= 0) {
-                Title_PlaySnd(g_titleExtras.voice[st->item]);
-            }
-        }
-        if (screen->input & TITLE_IN_BUTTONS) {
+        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_LEFT : SCREEN_IN_UP))
+            Title_Move(ti, st, -1);
+        if (screen->input & (g_titleExtras.horizontal ? SCREEN_IN_RIGHT : SCREEN_IN_DOWN))
+            Title_Move(ti, st, 1);
+        if (screen->input & (TITLE_IN_BUTTONS & ~SCREEN_IN_BACK)) {
             st->chosen = 1;
             st->chosen_side = screen->input_side + 1;
             Title_PlaySnd(ti->done_snd);
@@ -288,6 +291,7 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     } else if (!chosen) {
         return 1;
     }
+    g_titleExtras.roll_offset = 0;
     if (chosen && !g->demo_mode && st->item != TITLE_ITEM_EXIT &&
         g_titleExtras.transition_ticks && Motif_HasArt(&g_titleExtras.transition)) {
         g_titleExtras.departure = screen->ticks;
@@ -317,6 +321,13 @@ int Title_Tick(ScreenLoop *screen, TitleState *st)
     int rows = 0;
     int i, cur, target;
     float dist;
+
+    int roll = g_titleExtras.roll_offset;
+    if (roll) {
+        /* Catch up when several inputs arrive within a single turn. */
+        int step = 1 + (abs(roll) - 1) / TITLE_ROLL_STEPS;
+        g_titleExtras.roll_offset += roll > 0 ? -step : step;
+    }
 
     if (st->item >= 0) {
         for (i = 0; i <= st->item; i++) {
@@ -440,6 +451,26 @@ static void Title_DrawInfoBox(TitleState *st)
     g_fontWrapMode = wrap;
 }
 
+static int Title_DrawRoll(int item)
+{
+    const TitleExtras *extras = &g_titleExtras;
+    if (!extras->roll_offset || extras->roll.type != SYSELEM_SPRITE) return 0;
+
+    int position = (item * TITLE_ROLL_STEPS + extras->roll_offset + TITLE_ROLL_LENGTH) % TITLE_ROLL_LENGTH;
+    int step = position % TITLE_ROLL_STEPS;
+    if (step == 0) {
+        const SysElem *preview = &extras->preview[position / TITLE_ROLL_STEPS];
+        if (!Motif_HasArt(preview)) return 0;
+        SysElem_DrawMotif(preview, 0, 0);
+    } else {
+        SysElem frame = extras->roll;
+        frame.number += position / TITLE_ROLL_STEPS * (TITLE_ROLL_STEPS - 1) + step - 1;
+        if (!Motif_HasArt(&frame)) return 0;
+        SysElem_DrawMotif(&frame, 0, 0);
+    }
+    return 1;
+}
+
 /* 0x004291D0 */
 int Title_Draw(ScreenLoop *screen, TitleState *st)
 {
@@ -486,7 +517,7 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     displayed = TitleVideo_DrawSlide(st->video, (float)g_targetWidth, (float)g_targetHeight, ticks,
                                      extras->slide, extras->distance * (float)g->motif_scale);
 #endif
-    if (!displayed && Motif_HasArt(&extras->preview[st->item])) {
+    if (!displayed && !Title_DrawRoll(st->item) && Motif_HasArt(&extras->preview[st->item])) {
         SysElem_DrawMotif(&extras->preview[st->item], slide, 0.0f);
     }
 
@@ -2531,6 +2562,11 @@ int Training_HandleKey(int code)
         values[1] = dummy->ai_level - 1;
     }
 
+    if (code == Input_TranslateKey(keys[KEY_LEFT]) || code == Input_TranslateKey(keys[KEY_RIGHT])) {
+        if (g->training_cursor >= training_item_count[page]) {
+            code = -1;              /* P18: the "Debug" row has no value */
+        }
+    }
     if (code == Input_TranslateKey(keys[KEY_LEFT])) {
         if (--g->training_value < 0) {
             g->training_value = training_value_count[page][g->training_cursor] - 1;
@@ -2543,23 +2579,29 @@ int Training_HandleKey(int code)
         changed = 1;
     } else if (code == Input_TranslateKey(keys[KEY_JUMP])) {
         if (--g->training_cursor < 0) {
-            g->training_cursor = training_item_count[page] - 1;
+            g->training_cursor = training_item_count[page];     /* P18: one more row, "Debug" */
         }
-        g->training_value = values[g->training_cursor];
+        g->training_value = g->training_cursor < training_item_count[page] ? values[g->training_cursor] : 0;
     } else if (code == Input_TranslateKey(keys[KEY_CROUCH])) {
-        if (++g->training_cursor >= training_item_count[page]) {
+        if (++g->training_cursor > training_item_count[page]) {
             g->training_cursor = 0;
         }
-        g->training_value = values[g->training_cursor];
+        g->training_value = g->training_cursor < training_item_count[page] ? values[g->training_cursor] : 0;
 #ifdef MUGEN_PLATFORM_ANDROID
     } else if (code == Input_TranslateKey(keys[KEY_A]) || code == Input_TranslateKey(keys[KEY_B]) ||
                code == SDLK_ESCAPE) {
 #else
     } else if (Keys_IsButtonCode(keys, code) || code == SDLK_ESCAPE) {
 #endif
-        result = 1;
+        if (g->training_cursor >= training_item_count[page] && code != SDLK_ESCAPE) {
+            PauseMenu_OpenDebug();      /* P18: the "Debug" row opens the debug window */
+        } else {
+            result = 1;
+        }
     }
-    values[g->training_cursor] = g->training_value;
+    if (g->training_cursor < training_item_count[page]) {
+        values[g->training_cursor] = g->training_value;
+    }
 
     /* write them back (the page is the one shown when the key came) */
     if (page == TRAINING_MANUAL) {
@@ -2644,9 +2686,14 @@ void Training_Draw(void)
     int *values = Training_Values(g_game, page);
     int n, i, y;
 
-    g_gfxBlendRect(left, 30, right, 150, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
-    frame(left - 1, 29, right + 1, 151, Video_MapRGB(0x50, 0x50, 0x80));
-    frame(left, 30, right, 150, Video_MapRGB(0xC0, 0xC0, 0xF0));
+    int bottom = 60 + 20 * training_item_count[page] + 20;      /* P18: room for the "Debug" row */
+
+    if (bottom < 150) {
+        bottom = 150;
+    }
+    g_gfxBlendRect(left, 30, right, bottom, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
+    frame(left - 1, 29, right + 1, bottom + 1, Video_MapRGB(0x50, 0x50, 0x80));
+    frame(left, 30, right, bottom, Video_MapRGB(0xC0, 0xC0, 0xF0));
     Font_DrawText("Training Menu", g_game->font_medium, cx, 41, FONT_ALIGN_CENTER, 0, 0, 0, 0);
     Font_DrawText("Training Menu", g_game->font_medium, cx - 1, 40, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
     n = training_item_count[page];
@@ -2670,5 +2717,15 @@ void Training_Draw(void)
             Font_DrawText(page_values[page][i][v], g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100,
                           0);
         }
+    }
+    /* P18: the last row opens the debug window (pausemenu.c) */
+    Font_DrawText("Debug", g_game->font_medium, lx + 1, y + 1, FONT_ALIGN_LEFT, 0, 0, 0, 0);
+    Font_DrawText(">", g_game->font_medium, cx + 21, y + 1, FONT_ALIGN_LEFT, 0, 0, 0, 0);
+    if (g_game->training_cursor == n) {
+        Font_DrawText("Debug", g_game->font_medium, lx, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x100);
+        Font_DrawText(">", g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0xC8);
+    } else {
+        Font_DrawText("Debug", g_game->font_medium, lx, y, FONT_ALIGN_LEFT, 0, 0x80, 0x80, 0x80);
+        Font_DrawText(">", g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0);
     }
 }

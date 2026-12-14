@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -8,6 +10,32 @@ plugins {
 // Side-by-side build for evaluating the glass HUD with real matches.
 val hudTest = project.hasProperty("mugenHudTest")
 val mugenDiag = project.hasProperty("mugenDiag")
+val screenpackAssets = layout.buildDirectory.dir("generated/screenpack")
+val stageScreenpack = tasks.register<Sync>("stageScreenpack") {
+    from(rootProject.projectDir.resolve("../data/MugenA")) {
+        into("screenpack")
+    }
+    into(screenpackAssets)
+    doLast {
+        val assets = destinationDir.resolve("screenpack")
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        val files = assets.listFiles().orEmpty().filter { it.isFile && it.name != "espelho-revision.txt" }
+        for (file in files.sortedBy { it.name }) {
+            digest.update("${file.name}\u0000${file.length()}\u0000".toByteArray(Charsets.UTF_8))
+            file.inputStream().use { input ->
+                while (true) {
+                    val length = input.read(buffer)
+                    if (length < 0) break
+                    digest.update(buffer, 0, length)
+                }
+            }
+        }
+        assets.resolve("espelho-revision.txt").writeText(
+            digest.digest().joinToString("") { "%02x".format(it) } + "\n"
+        )
+    }
+}
 
 // the APK file is MugenA-release.apk (MugenA-diag-release.apk for the diagnostic build)
 base { archivesName.set(if (hudTest) "MugenA-HUD" else if (mugenDiag) "MugenA-diag" else "MugenA") }
@@ -56,6 +84,7 @@ android {
         getByName("main").java.srcDir("../../third_party/SDL2/android-project/app/src/main/java")
         // M12.3 (D-066): generated licenses.txt
         getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/licenses"))
+        getByName("main").assets.srcDir(screenpackAssets)
         // P12 (D-064): the UI watchdog is real only in the diagnostic build; the release gets an empty stand-in
         getByName("main").java.srcDir(if (mugenDiag) "src/diag/java" else "src/nodiag/java")
     }
@@ -131,4 +160,4 @@ val generateLicenses = tasks.register("generateLicenses") {
         f.writeText(sb.toString(), Charsets.UTF_8)
     }
 }
-tasks.named("preBuild") { dependsOn(generateLicenses) }
+tasks.named("preBuild") { dependsOn(generateLicenses, stageScreenpack) }

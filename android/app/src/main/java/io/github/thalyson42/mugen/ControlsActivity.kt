@@ -192,10 +192,6 @@ class ControlsActivity : Activity() {
                 InputPrefs.debugForce = !InputPrefs.debugForce
                 changed()
             }
-            tools.tool(if (InputPrefs.pauseMenu) "Pause menu ON" else "Pause menu OFF") {
-                InputPrefs.pauseMenu = !InputPrefs.pauseMenu
-                changed()
-            }
             return
         }
         tools.tool("Resize") {

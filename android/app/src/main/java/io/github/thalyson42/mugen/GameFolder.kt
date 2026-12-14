@@ -31,6 +31,8 @@ object GameFolder {
     /** The folder the engine runs in: the picked one, else the app's own. */
     fun current(c: Context): File = saved(c) ?: appDir(c)
 
+    fun hasSelection(c: Context): Boolean = saved(c) != null
+
     fun save(c: Context, dir: File) {
         c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, dir.absolutePath).apply()
     }
@@ -71,7 +73,7 @@ object GameFolder {
     }
 
     /** The folder itself, or its only subfolder that holds the game (the user picked the parent of the M.U.G.E.N folder). */
-    private fun findRoot(dir: File): File {
+    internal fun findRoot(dir: File): File {
         if (GameData.isRoot(dir)) return dir
         val subs = dir.listFiles()?.filter { it.isDirectory && GameData.isRoot(it) } ?: emptyList()
         return if (subs.size == 1) subs[0] else dir

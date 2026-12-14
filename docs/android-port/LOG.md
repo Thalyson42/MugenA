@@ -862,3 +862,6 @@ Posição de P5..P8 (padrão x explícito, direção, extras presentes) e fallba
 
 ### P17 — botão de pausa e atalhos de debug (2026-12-12, branch `android/p17-atalhos-debug`, NÃO mesclado)
 Catálogo de 31 atalhos tirado do motor (console, `Game_DebugKeys`, `Game_ReadInput`), botões extras do tipo "Atalho de debug", botão de pausa (toque e controle) e menu de pausa sobre a superfície do SDL; chave "Permitir as teclas de debug" (`g_androidDebugForce`) e estado da luta para o app (`g_androidFightFlags`, `Native.fightFlags`). Teste de consistência com o motor no CI (`tests/android/check_debug_shortcuts.py`). D-095, D-096. Kotlin/JNI só compilam no CI; nada verificado no aparelho.
+
+### P18 — pause dentro do motor (2026-12-14, branch `android/p18-pause-no-mugen`, sobre `motif/menu-espelho`, NÃO mesclado)
+Menu de pausa da P17 (View do Android) removido; novo `src/pausemenu.c`: Resume / Character Select / Main Menu (com confirmação) fora do training e janela **Debug** (5 páginas) no menu do training. D-097. Teste de consistência no CI (`check_pause_menu.py`); nada verificado no aparelho.
