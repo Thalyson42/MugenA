@@ -1193,7 +1193,7 @@ void Combo_Tick(int team)
         int target = fc->start_x;
         if (c->x != target) {
             int dir = c->x < target ? 1 : -1;
-            float step = (float)((double)Ftol(g->game_coord[0]) * 3.0 / 320.0);
+            float step = (float)((double)Ftol(g_gameCoord[0]) * 3.0 / 320.0);
             c->x = Ftol((double)step * dir + c->x);
             if ((target - c->x) * dir <= 0) {
                 c->x = target;

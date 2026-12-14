@@ -82,6 +82,7 @@ int Game_SetResolution(int width, int height)
         height = g->game_height;
     }
     if (g->screen != NULL && width == Ftol(g->game_coord[0]) && height == Ftol(g->game_coord[1])) {
+        g_gameCoord[0] = width;
         return 1;
     }
     Log_Printf("Setting game resolution %ix%i...", width, height);

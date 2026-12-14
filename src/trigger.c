@@ -2098,7 +2098,7 @@ void Trigger_Eval(Player *p, const Trigger *t)
         if (Trigger_PopFloat(&fval) == 3) {
             goto bottom_fval;
         }
-        f = (float)((double)(int)g_game->game_coord[0] * fval / (t->id == TRIGGER_CONST480P ? 640.0 : 1280.0));
+        f = (float)((double)(int)g_gameCoord[0] * fval / (t->id == TRIGGER_CONST480P ? 640.0 : 1280.0));
         fval = (float)Player_ToLocalCoord(p, f);
         break;
     case TRIGGER_STAGEVAR:

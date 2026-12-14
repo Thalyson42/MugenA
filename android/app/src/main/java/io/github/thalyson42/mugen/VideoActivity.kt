@@ -59,7 +59,7 @@ class VideoActivity : Activity() {
         }
 
         col.addView(TextView(this).apply { textSize = 18f; this.text = "Resolução interna do jogo"; setPadding(0, 32, 0, 8) })
-        col.addView(TextView(this).apply { textSize = 14f; this.text = "A imagem é esticada para a tela inteira: isto muda a nitidez e o custo de desenho, não o tamanho na tela." })
+        col.addView(TextView(this).apply { textSize = 14f; this.text = "Higher resolutions render more pixels and can improve sharpness." })
         val curW = VideoCfg.get(text, "Config", "GameWidth")?.toIntOrNull()
         val curH = VideoCfg.get(text, "Config", "GameHeight")?.toIntOrNull()
         val resGroup = RadioGroup(this)
@@ -80,6 +80,17 @@ class VideoActivity : Activity() {
             if (VideoCfg.has(n, "Video", "Width")) n = VideoCfg.set(n, "Video", "Width", p.width.toString())
             if (VideoCfg.has(n, "Video", "Height")) n = VideoCfg.set(n, "Video", "Height", p.height.toString())
             write(n, "Resolução: ${p.width} x ${p.height}")
+        }
+
+        col.addView(TextView(this).apply { this.text = "Screen Format"; textSize = 18f; setPadding(0, 32, 0, 8) })
+        val format = RadioGroup(this)
+        listOf("Original", "Fit device").forEachIndexed { index, label ->
+            format.addView(RadioButton(this).apply { id = 300 + index; this.text = label })
+        }
+        format.check(if (VideoCfg.get(text, "Video", "AdaptScreen")?.toIntOrNull() == 1) 301 else 300)
+        col.addView(format)
+        format.setOnCheckedChangeListener { _, id ->
+            save("Video", "AdaptScreen", if (id == 301) "1" else "0", "Screen format saved")
         }
 
         note = TextView(this).apply { textSize = 14f; setPadding(0, 32, 0, 0) }

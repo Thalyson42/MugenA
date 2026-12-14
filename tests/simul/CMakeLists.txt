@@ -29,7 +29,13 @@ target_compile_options(pause_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(pause_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME pause_tests COMMAND pause_tests)
 
-foreach(test engine_tests motif_tests pause_tests)
+add_executable(screen_format_tests test_screen_format.c "${ROOT}/src/matchload.c"
+    "${ROOT}/src/versus.c" "${ROOT}/src/gameflow.c" "${ROOT}/src/camera.c")
+target_compile_options(screen_format_tests PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(screen_format_tests PRIVATE -Wl,--gc-sections)
+add_test(NAME screen_format_tests COMMAND screen_format_tests)
+
+foreach(test engine_tests motif_tests pause_tests screen_format_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"
         "${ROOT}/third_party/glew-1.5.4/include" "${ROOT}/third_party/sdl12-compat/include/SDL" "${ROOT}/third_party/lua-5.1.4/src"
         "${ROOT}/third_party/libpng-1.2.38" "${ROOT}/third_party/minizip-0.15" "${ROOT}/third_party/cgltf-1.14" "${ROOT}/third_party/stb")

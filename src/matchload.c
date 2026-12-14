@@ -667,7 +667,25 @@ int Stage_Activate(Stage *st)
     if (st->loaded == 0) {
         return 0;
     }
-    Gfx_SetCoordSpace(Ftol(st->unit), Ftol(st->height), g_game->stage_fit);
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_androidWideWidth > 0) {
+        int base = g_game->game_width;
+        if (g_game->stage_fit && st->height > 0)
+            base = (int)fmax(1, fmin(base, floor(g_game->game_height * st->unit / st->height + .5)));
+        /* The declared camera travel is the extra stage area available at
+         * maximum zoom-out. Limit the view before the camera reaches an edge. */
+        double travel = fmax(0, (double)st->boundright - st->boundleft);
+        double capacity = base + travel * base / st->unit * st->zoomout;
+        int width = (int)fmin(g_androidWideWidth, capacity);
+        if (!Game_SetResolution(width, g_game->game_height)) return 0;
+        /* game_coord describes the viewport. Stage and character unit
+         * conversions use the configured render scale in g_gameCoord[0]. */
+        g_gameCoord[0] = base;
+    } else
+#endif
+    {
+        Gfx_SetCoordSpace(Ftol(st->unit), Ftol(st->height), g_game->stage_fit);
+    }
     g_glNear = 1000.0;
     g_glFar = 10000.0;
     g_glProjection = 1;

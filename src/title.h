@@ -183,7 +183,7 @@ typedef struct OptionsState {
     const char *team_items[4];      /* 0xC0 */
     const char **menus[OPTIONS_MENU_COUNT];     /* 0xD0 item names by OPTIONS_MENU_* */
 #if defined(MUGEN_PLATFORM_ANDROID)
-    const char *video_items[3];     /* MUGEN-UNLEASHED (D-070) */
+    const char *video_items[4];     /* MUGEN-UNLEASHED (D-070) */
 #endif
 } OptionsState;
 MUGEN_ASSERT_OFFSET(OptionsState, skip_draw, 0x34);
@@ -217,6 +217,8 @@ typedef void (MUGEN_CDECL *GfxPixelFn)(int x, int y, unsigned int color);
 
 #if defined(MUGEN_PLATFORM_ANDROID)
 /* MUGEN-UNLEASHED (D-070): what Options > Video Config shows; written to mugen.cfg by Options_Save when changed (config.c). */
+extern int g_androidAdaptScreen, g_androidFormatDirty;
+extern int g_androidWideWidth; /* active output width, zero for original framing */
 extern int g_androidVideoRenderer;      /* 0 System, 1 GLES, 2 Vulkan */
 extern int g_androidVideoRes;           /* 0 960x540, 1 1280x720, 2 1600x900, -1 another size set in the file */
 extern int g_androidVideoDirty;

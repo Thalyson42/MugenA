@@ -205,10 +205,16 @@ void Camera_Set(float x, float y)
     double half;
     float e;
 
+    half = (double)Ftol(g->game_coord[0]) / g->camera_zoom * 0.5;
+    if (g->game_coord[0] > g_gameCoord[0] && g->stage.zoomout > 0) {
+        double unit = g_gameCoord[0] / g->stage.unit;
+        double margin = half - g_gameCoord[0] * .5 / g->stage.zoomout;
+        x = (float)fmax(g->stage.boundleft * unit + margin,
+                        fmin(x, g->stage.boundright * unit - margin));
+    }
     g->camera_offset_x = x;
     g->camera_offset_y = y;
     g->camera_y_target = y;
-    half = (double)Ftol(g->game_coord[0]) / g->camera_zoom * 0.5;
     e = (float)(x - half);
     g->screen_left = e;
     g->screen_left_target = e;
@@ -248,7 +254,7 @@ void Camera_Update(void)
     GameVars *g = g_game;
     Stage *st = &g->stage;
     double k0 = g_gameCoord[0] / st->unit;
-    double k1, hz;
+    double k1, hz, authored_half;
     Player *left = NULL, *right = NULL, *top = NULL, *bottom = NULL;
     int snap = 0;
     float tension, floortension, tensionhigh, tensionlow, vfollow, wf, speed_l, speed_r, old_ty;
@@ -322,8 +328,9 @@ void Camera_Update(void)
 
     k1 = g_gameCoord[0] / st->unit;
     hz = 0.5 * zoomout_w;
-    ll = (float)(st->boundleft * k1 - hz);
-    rl = (float)(st->boundright * k1 + hz);
+    authored_half = 0.5 * (float)(g_gameCoord[0] / st->zoomout);
+    ll = (float)(st->boundleft * k1 - authored_half);
+    rl = (float)(st->boundright * k1 + authored_half);
     if (top != NULL && bottom != NULL && left != NULL && right != NULL) {
         float xl, xr, sh, q1, q2, d;
         double lv, rv;
@@ -561,7 +568,7 @@ void Camera_Update(void)
                 }
             }
         } else {
-            float step = (float)((double)Ftol(g->game_coord[0]) * 5.0 / 320.0);
+            float step = (float)((double)Ftol(g_gameCoord[0]) * 5.0 / 320.0);
             g->camera_offset_y = Math_Approach(g->camera_offset_y, g->camera_y_target, step, 0.5f, 1.0f);
         }
         if (boundlow < g->camera_offset_y) {

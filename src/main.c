@@ -82,7 +82,7 @@ int Screen_IsSpecial(void)
 /* 0x00421720: v in 320-wide units to game units. */
 float Units_From320(float v)
 {
-    float r = (float)((double)Ftol(g_game->game_coord[0]) * v / 320.0);
+    float r = (float)((double)Ftol(g_gameCoord[0]) * v / 320.0);
 
     return r;
 }

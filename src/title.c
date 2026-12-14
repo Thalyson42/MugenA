@@ -761,7 +761,8 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     /* MUGEN-UNLEASHED (D-070): renderer and resolution, read from the file each time the screen opens */
     st->video_items[0] = "Renderer";
     st->video_items[1] = "Resolution";
-    st->video_items[2] = "Return to Options";
+    st->video_items[2] = "Screen Format";
+    st->video_items[3] = "Return to Options";
     st->menus[OPTIONS_MENU_VIDEO] = st->video_items;
     st->menus[OPTIONS_MENU_ABOUT] = st->main_items;     /* never listed: the About screen draws its own text */
     Options_VideoRead();
@@ -980,7 +981,8 @@ static const OptionLink option_tabs[TAB_COUNT][6] = {
     {{"Key Config", OPTIONS_MENU_INPUT, 0}, {"Joystick", OPTIONS_MENU_INPUT, 1},
      {"Joystick Config", OPTIONS_MENU_INPUT, 2}, {"Touch Config", OPTIONS_MENU_MAIN, OPTIONS_TOUCH_CONFIG},
      {"Reset joystick", OPTIONS_MENU_INPUT, 3}},
-    {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1}},
+    {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1},
+     {"Screen Format", OPTIONS_MENU_VIDEO, 2}},
     {{"Game Folder", OPTIONS_MENU_MAIN, OPTIONS_GAME_FOLDER}, {"About", OPTIONS_MENU_MAIN, OPTIONS_ABOUT},
      {"Default Values", OPTIONS_MENU_MAIN, OPTIONS_DEFAULTS}, {"Return to Main Menu", OPTIONS_MENU_MAIN, OPTIONS_RETURN}}
 };
@@ -1207,9 +1209,9 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->value_x = st->box_w;
         break;
     case OPTIONS_MENU_VIDEO:
-        st->item_count = 3;
+        st->item_count = 4;
         st->row_h = st->line_gap + st->line_h;
-        st->box_h = st->line_h + st->row_h * 5;     /* 3 items, the gap before "Return", the note in the gap */
+        st->box_h = st->line_h + st->row_h * 6;
         st->columns = 1;
         st->box_w = st->char_w * 32;
         st->value_x = st->box_w;
@@ -1477,15 +1479,18 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
                 g_androidVideoRes = r;
                 g_androidVideoDirty = 1;
             }
+        } else if (item == 2 && (left || right)) {
+            g_androidAdaptScreen = !g_androidAdaptScreen;
+            g_androidFormatDirty = 1;
         }
         if (key == SDLK_ESCAPE || g_quitRequested) {
-            cursor[side] = 2;
+            cursor[side] = 3;
             st->accept = 1;
         }
         if (!st->accept) {
             break;
         }
-        if (cursor[side] == 2) {
+        if (cursor[side] == 3) {
             Title_PlaySnd(oi->cancel_snd);
             Options_ReturnToMain(st);
         } else {
@@ -1640,7 +1645,7 @@ static const char *Options_Hint(int menu, int col, int item)
         return BACK_HINT;
     }
 #if defined(MUGEN_PLATFORM_ANDROID)
-    else if (menu == OPTIONS_MENU_VIDEO && item == 2) {
+    else if (menu == OPTIONS_MENU_VIDEO && item == 3) {
         return BACK_HINT;
     }
 #endif
@@ -1663,7 +1668,7 @@ static int Options_HasGap(int menu, int item)
         return item == 3;
 #if defined(MUGEN_PLATFORM_ANDROID)
     case OPTIONS_MENU_VIDEO:
-        return item == 2;
+        return item == 3;
 #endif
     }
     return 0;
@@ -1705,6 +1710,10 @@ static int Options_TabValue(const OptionLink *row, int side, char text[64])
         if (i == 0) {
             snprintf(text, 64, "%s", Options_VideoRendererName(g_androidVideoRenderer));
             return g_androidVideoRenderer * 10;
+        }
+        if (i == 2) {
+            strcpy(text, g_androidAdaptScreen ? "Fit device" : "Original");
+            return g_androidAdaptScreen ? 20 : 0;
         }
         if (g_androidVideoRes < 0) strcpy(text, "Custom");
         else {
@@ -1942,6 +1951,8 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                         Options_VideoResolution(g_androidVideoRes, &w, &h);
                         sprintf(text, "%ix%i", w, h);
                     }
+                } else if (i == 2) {
+                    strcpy(text, g_androidAdaptScreen ? "Fit device" : "Original");
                 }
 #endif
             } else if (menu == OPTIONS_MENU_TEAM) {
@@ -1972,7 +1983,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     if (menu == OPTIONS_MENU_VIDEO) {
         /* the note sits in the blank row before "Return to Options" */
-        Font_DrawText("Restart the app to apply", font, box_x + box_w / 2, 2 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+        Font_DrawText("Restart the app to apply", font, box_x + box_w / 2, 3 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
     }
 #endif
 
