@@ -138,7 +138,7 @@ function reflections(ms) {
     if(a>.01) star(fx,x,y,r*a,ms*.0004);
   });
 }
-function backdrop(logo, tint = true) {
+function backdrop(logo, tint = true, layer = 'all') {
   // Aro e vidro do menu. As fraturas convergem em dois pontos de impacto.
   let seed=7329;
   const rnd=()=> (seed=seed*16807%2147483647)/2147483647;
@@ -147,7 +147,7 @@ function backdrop(logo, tint = true) {
     ctx.fillStyle=gradient(0,0,1280,0,'#1c0d3336','#081638bf','#101938bb','#071d4536');
     ctx.fillRect(0,0,1280,720);
   }
-  for(let side=0;side<2;side++){
+  if(layer!=='mirror')for(let side=0;side<2;side++){
     ctx.save();
     if(side){ ctx.translate(1280,720);ctx.rotate(Math.PI); }
     const corner=loop([[0,0],[368,0],[0,275]]);
@@ -157,6 +157,10 @@ function backdrop(logo, tint = true) {
     poly([[0,28],[34,0],[84,0],[0,85]],'#ffd181');
     poly([[0,158],[222,0],[194,0]],'#234278');
     ctx.restore();
+  }
+  if(layer==='corners'){
+    ctx.drawImage(logo,16,10,235,72);
+    return;
   }
   // Filetes de velocidade e lascas soltas pelo impacto.
   for(let i=0;i<124;i++){
@@ -221,5 +225,5 @@ function backdrop(logo, tint = true) {
     if(i%8===0)star(ctx,0,0,l*.17);
     ctx.restore();
   }
-  ctx.drawImage(logo,16,10,235,72);
+  if(layer!=='mirror')ctx.drawImage(logo,16,10,235,72);
 }

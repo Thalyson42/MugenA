@@ -56,22 +56,22 @@
   const layout={};
   const configs=[
     // size, slot, base frame, life, power, portrait, name, level
-    [1,0,[6,4,590,136],[127,52,447,36],[98,661,337,27],[18,16,125,116],[200,27,27,185],[66,666,44]],
-    [2,0,[6,3,580,100],[98,42,467,23],[103,80,244,13],[18,12,92,83],[155,24,21,155],[363,86,23]],
-    [2,1,[6,104,580,100],[98,143,428,23],[103,181,244,13],[18,113,92,83],[155,125,21,155],[363,187,23]]
+    [1,0,[6,4,590,136],[127,52,447,25],[98,661,337,27],[18,16,125,116],[200,27,27,185],[66,666,44]],
+    [2,0,[6,3,590,100],[98,42,476,19],[103,80,244,13],[18,12,92,83],[155,24,21,155],[363,86,23]],
+    [2,1,[6,104,590,100],[98,143,476,19],[103,181,244,13],[18,113,92,83],[155,125,21,155],[363,187,23]]
   ];
   for(count of [3,4]){
     const {x,y,r,w,px,py}=compactLayout(0), half=r-17;
-    configs.push([count,0,[px-4,0,w+8,195],[x-r,y-r,2*r,2*r],[px,py,w,13],
-      [x-half,y-half,2*half,2*half],[x,174,19,w-32],[x,128,26]]);
+    configs.push([count,0,[px-4,0,w+8,195],[x-r,y-r,2*r,2*r],[x-40,y+24,80,r-23],
+      [x-half,y-half,2*half,2*half],[x,py+11,19,w-32],[x,128,26]]);
   }
   for(const [j,[size,slot,box,hp,pw,face,name,level]] of configs.entries()){
     count=size;
     const id=['Single','Simul 2.1','Simul 2.2','Simul 3','Simul 4'][j];
     layout[id]={frame:box.slice(0,2),life:hp,power:pw,face,name,level};
     if(size>2){
-      const x=compactLayout(0).x;
-      layout[id].player=[x,15];
+      const {x,y,r}=compactLayout(0);
+      layout[id].player=[x,y-r+7];
       layout[id].spacing=[compactLayout(1).x-x];
     }
     const f={id:0,slot,hp:0,side:0,power:0,trail:0};
@@ -80,6 +80,14 @@
       clear();f.side=t;draw();
       save(10+j,t,...box);
       if(size===1)save(15,t,3,621,470,96);
+    }
+    // A second native drawing for 20:9 keeps fractures and reflections
+    // continuous over the longer rails. Both team slots share the same glass.
+    if(size<=2){
+      for(let t=0;t<2;t++){
+        clear();f.side=t;railHud(f,160);
+        save(70+j,t,box[0],box[1],box[2]+160,box[3]);
+      }
     }
     f.side=0;
     // The game draws its own portrait. Bake the film over black for additive blending.
@@ -100,6 +108,16 @@
       clear(); f.hp=f.trail=2.5*k;
       drawHealth();
       save(20+j,k,...hp);
+      if(j<2){
+        clear();bars(f,hp[0],hp[1],hp[2]+160,hp[3]);
+        save(80+j,k,hp[0],hp[1],hp[2]+160,hp[3]);
+      }
+    }
+    if(size>2){
+      const {x,y,r}=compactLayout(0);
+      for(let k=1;k<=40;k++){
+        clear();ringCharge(x,y,r,k/40);save(60+j,k,...pw);
+      }
     }
     f.power=300;
     clear();draw();save(30+j,0,...pw);

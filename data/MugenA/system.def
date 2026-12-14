@@ -18,6 +18,7 @@ font1 = glass.def
 version = 1
 ui.sff = interface.sff
 comic.bg = 1
+menu.wide = 1
 ui.font = 1
 select.advanced = 1
 select.pages = 1

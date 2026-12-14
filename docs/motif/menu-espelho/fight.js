@@ -295,18 +295,18 @@ function portrait(f,x,y,w,h,round=false){
   if(f.hp)highlight(path,x+w*.36,y+h*.01,8);
   if(!f.hp)label(f,'KO',x+w/2,y+h*.6,w*.31,gold,w*.72,-.11);
 }
-function railHud(f){
+function railHud(f,extra=0){
   const solo=(f.members??count)===1, y=solo?52:42+f.slot*101;
-  const x=solo?127:98, w=(solo?574:565-f.slot*39)-x, h=solo?36:23;
+  const x=solo?127:98, w=574+extra-x, h=solo?25:19;
   const color=colors[f.side];
   // É a mesma lâmina, com um rebaixo para a energia nas duplas.
-  poly([[14,y-7],[x-10,y-23],[x+w*.46,y-20],[x+w*.53,y-10],
+  poly([[14,y-7],[x-10,y-23],[x+210,y-20],[x+240,y-10],
     [x+w+16,y-10],[x+w-13,y+h+8],[x+60,y+h+9],[x-38,y+h+29]],ink,ink,5);
   poly([[x,y-9],[x+w+13,y-9],[x+w-9,y+h+6],[x+w-28,y+h+6],
     [x+w-14,y-5],[x,y-3]],color);
-  poly([[x+w*.47,y-11],[x+w*.52,y-18],[x+w+17,y-12]],color);
+  poly([[x+210,y-11],[x+235,y-18],[x+w+17,y-12]],color);
   for(let n=0;n<4;n++){
-    const px=x+w*.53+n*14;
+    const px=x+240+n*14;
     poly([[px,y-11],[px+6,y-19],[px+15,y-19],[px+9,y-11]],n===0?ice:color);
   }
   health(f,x,y,w,h);
@@ -332,7 +332,23 @@ function compactLayout(slot,members=count){
   const triple=members===3;
   const x=triple?96+185*slot:72+136*slot;
   const w=triple?151:127;
-  return {x,y:81,r:triple?55:53,w,px:x-Math.floor(w/2),py:146};
+  return {x,y:81,r:triple?55:53,w,px:x-Math.floor(w/2),py:141};
+}
+// Power fills the missing sector from the left end of the life ring.
+function powerArc(x,y,r,ratio){
+  const start=tau*.37, end=start-tau*.225*ratio;
+  const path=new Path2D();
+  path.arc(x,y,r,start,end,true);
+  path.arc(x,y,r-15,end,start);
+  path.closePath();
+  return path;
+}
+function ringCharge(x,y,r,ratio){
+  const fill=ctx.createRadialGradient(x,y,r-15,x,y,r);
+  ['#fbffff','#83eeff','#198af1','#14449e','#98eeff'].forEach((c,i)=>fill.addColorStop(i/4,c));
+  const path=powerArc(x,y,r,ratio);
+  paint(path,fill);
+  withClip(path,()=>glassFilm(ctx,x-r,y,r*2,r,true));
 }
 function compactHud(f){
   const {x,y,r,w,px,py}=compactLayout(f.slot,f.members);
@@ -350,20 +366,14 @@ function compactHud(f){
   }
   const path=arc(0);
   f.skin={path,len,h,point};
-  // A aba superior e o encaixe da energia acompanham as facetas do vidro.
-  poly([[x-50,10],[x+51,10],[x+28,26],[x+13,31],[x-26,28]],ink);
-  poly([[x-51,10],[x-26,10],[x-19,17],[x-36,17]],color);
-  poly([[x+51,10],[x+26,10],[x+19,17],[x+36,17]],color);
-  poly([[x-38,20],[x-19,20],[x-14,25],[x-26,25]],color);
-  poly([[x+38,20],[x+19,20],[x+14,25],[x+26,25]],color);
-  label(f,playerId(f),x,15,17,color,35);
-  poly([[px+5,141],[x-31,136],[x-19,113],[x+19,113],[x+31,136],
-    [px+w+3,141],[px+w-6,164],[px+w-17,187],[x,192],[px+12,187],[px-3,162]],ink);
-  poly([[px+3,162],[px+w-5,162],[px+w-15,184],[x,188],[px+14,184]],
-    gradient(0,162,0,188,'#254264','#121d3d','#0d172c'));
-  poly([[px+2,165],[px+8,165],[px+17,183],[px+11,179]],color);
-  poly([[px+w-3,165],[px+w-9,165],[px+w-18,183],[px+w-12,179]],color);
-  poly([[x-28,188],[x+29,188],[x,192]],color);
+  // The nameplate meets the bottom of the ring.
+  poly([[px-2,py],[x-29,py-5],[x-19,py-20],[x+19,py-20],[x+29,py-5],
+    [px+w+2,py],[px+w-12,py+23],[x,py+26],[px+12,py+23]],ink);
+  poly([[px+3,py+1],[px+w-3,py+1],[px+w-15,py+21],[x,py+24],[px+15,py+21]],
+    gradient(0,py,0,py+24,'#315579','#121d3d','#0d172c'));
+  poly([[px+2,py+1],[px+8,py+1],[px+19,py+21],[px+12,py+18]],color);
+  poly([[px+w-2,py+1],[px+w-8,py+1],[px+w-19,py+21],[px+w-12,py+18]],color);
+  poly([[x-28,py+23],[x+29,py+23],[x,py+26]],color);
   circle(x,y,r-h+1,'#07142b',ink,8);
   paint(path,'#20152c',ink,10);
   paint(path,null,color,4.5);
@@ -382,10 +392,12 @@ function compactHud(f){
   }
   const half=r-h-2;
   portrait(f,x-half,y-half,half*2,half*2,true);
-  power(f,px,py,w,13);
+  paint(powerArc(x,y,r,1),'#102344',ink,6);
+  paint(powerArc(x,y,r,1),null,'#9bdfff',2);
+  if(f.power>0)ringCharge(x,y,r,clamp(f.power/300));
+  label(f,playerId(f),x,y-r+7,17,color,35);
   label(f,String(Math.floor(f.power/100)),x,128,26,color,33);
-  label(f,names[f.id],x,174,19,'silver',w-32,-.025);
-  if(f.power===300)label(f,'MAX',px+w-28,py+6,12,gold);
+  label(f,names[f.id],x,py+11,19,'silver',w-32,-.025);
 }
 function clockFace(compact=count>2){
   ctx.save();ctx.translate(640,69);
@@ -477,9 +489,9 @@ function bindFighter(f){
     const portraitEnd=hitArea(f,14,74+i*101,87,26,damage);
     portraitEnd.tabIndex=-1;portraitEnd.setAttribute('aria-label','Dano em '+names[f.id]);
   }else{
-    const {x,y,r,w,px,py}=compactLayout(i,f.members);
+    const {x,y,r}=compactLayout(i,f.members);
     f.damageButton=hitArea(f,x-r-6,y-r-5,2*r+12,2*r+10,damage);
-    f.powerButton=hitArea(f,px,py-5,w,32,charge);
+    f.powerButton=hitArea(f,x-40,y+25,80,34,charge);
   }
   announce(f);
 }

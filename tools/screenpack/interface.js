@@ -45,6 +45,11 @@ async () => {
   clear();
   backdrop(art.mugena, false);
   save(1,0);
+  // Independent anchors for Fit device. Keep the original layer for older builds.
+  clear();backdrop(art.mugena,false,'mirror');save(1,2);
+  clear();backdrop(art.mugena,false,'corners');
+  save(1,3,0,0,380,280);
+  save(1,4,900,440,380,280);
   clear();
   header(false);
   arrow(370,612,-1,gold);arrow(910,612,1,gold);

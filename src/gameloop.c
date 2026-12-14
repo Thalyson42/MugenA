@@ -664,11 +664,21 @@ int Screen_Init(ScreenLoop *screen)
     screen->palgroup_masks[4] = 0;
     if (screen->reload_motif != 0) {
         System_ReloadMotif();
-        return 1;
-    }
-    if (g->unload_system != 0) {
+    } else if (g->unload_system != 0) {
         System_UnloadMotif();
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* Check after reload so an unavailable interface falls back to the
+     * original motif canvas. Widen only the target, never its artwork scale. */
+    if (MotifUI_WideMenu() && g_androidWideWidth > g_targetWidth) {
+        int width = g_targetWidth, height = g_targetHeight;
+        double scale = g->motif_scale;
+        if (!Game_SetResolution(g_androidWideWidth, height))
+            Game_SetResolution(width, height);
+        g->motif_scale = scale;
+        Gfx_SetClipRect(0, 0, g_targetWidth, g_targetHeight);
+    }
+#endif
     return 1;
 }
 

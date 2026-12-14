@@ -200,7 +200,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
 #ifdef __ANDROID__
     st->video_item = -1;
 #endif
-    screen->bg = g->title_bg;
+    screen->bg = MotifUI_Inset() ? MotifUI_Background(g->title_bg) : g->title_bg;
     screen->scale = (float)g->motif_scale;
     screen->bgm = &g->title_bgm;
     g->fade.type = FADE_PALETTE;
@@ -460,12 +460,12 @@ static int Title_DrawRoll(int item)
     if (step == 0) {
         const SysElem *preview = &extras->preview[position / TITLE_ROLL_STEPS];
         if (!Motif_HasArt(preview)) return 0;
-        SysElem_DrawMotif(preview, 0, 0);
+        SysElem_DrawMotif(preview, MotifUI_Inset(), 0);
     } else {
         SysElem frame = extras->roll;
         frame.number += position / TITLE_ROLL_STEPS * (TITLE_ROLL_STEPS - 1) + step - 1;
         if (!Motif_HasArt(&frame)) return 0;
-        SysElem_DrawMotif(&frame, 0, 0);
+        SysElem_DrawMotif(&frame, MotifUI_Inset(), 0);
     }
     return 1;
 }
@@ -483,6 +483,7 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
         return 1;
     }
 
+    MotifUI_TitleCorners();
     TitleExtras *extras = &g_titleExtras;
     if (extras->item != st->item) {
         if (extras->item >= 0) {
@@ -495,12 +496,12 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     if (extras->departure >= 0) {
         int t = ticks - extras->departure;
         if (t >= extras->spin_ticks) {
-            SysElem_DrawMotif(&extras->transition, 0.0f, 0.0f);
+            SysElem_DrawMotif(&extras->transition, MotifUI_Inset(), 0.0f);
             return 1;
         }
         int item = (st->item + t / 2) % TITLE_ITEM_COUNT;
         if (Motif_HasArt(&extras->preview[item])) {
-            SysElem_DrawMotif(&extras->preview[item], 0.0f, 0.0f);
+            SysElem_DrawMotif(&extras->preview[item], MotifUI_Inset(), 0.0f);
             return 1;
         }
     }
@@ -517,7 +518,7 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
                                      extras->slide, extras->distance * (float)g->motif_scale);
 #endif
     if (!displayed && !Title_DrawRoll(st->item) && Motif_HasArt(&extras->preview[st->item])) {
-        SysElem_DrawMotif(&extras->preview[st->item], slide, 0.0f);
+        SysElem_DrawMotif(&extras->preview[st->item], slide + MotifUI_Inset(), 0.0f);
     }
 
     /* the menu, clipped to its window; items slide out sideways while the info box shows */

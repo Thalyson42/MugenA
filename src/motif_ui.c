@@ -27,7 +27,7 @@ typedef struct {
 static struct {
     SpriteSet *art, *stage;
     Bg *comic_bg, *active_comic_bg;
-    int comic;
+    int comic, wide_menu;
     char file[512];
     int selection, options, masks, actors, palette, stages, action, font, grid, cells, shine;
     int last_stage, stage_group, stage_number;
@@ -190,6 +190,7 @@ void MotifUI_Load(Ini *ini)
         return;
     Path_Join(file, g_game->motif_dir, ui.file);
     Ini_GetInt(ini, "comic.bg", &ui.comic);
+    Ini_GetInt(ini, "menu.wide", &ui.wide_menu);
     Ini_GetInt(ini, "select.advanced", &ui.selection);
     Ini_GetInt(ini, "select.pages", &ui.paging);
     Ini_GetInt(ini, "portrait.mask", &ui.masks);
@@ -346,11 +347,56 @@ void MotifUI_Preview(Ini *def, Stream *zip, const char *dir, int cell, int *pair
     }
 }
 
+/* The comic tiles follow the render target. Other artwork stays on the
+ * original 1280-wide canvas, except for the independently anchored corners. */
+int MotifUI_WideMenu(void)
+{
+#ifdef MUGEN_PLATFORM_ANDROID
+    return ui.wide_menu && ui.comic_bg && g_motifOptions.enabled &&
+           (g_game->screen_kind == 1 || g_game->screen_kind == 3) &&
+           g_game->motif_coord[0] == 1280 && g_game->motif_coord[1] == 720 &&
+           g_androidWideWidth > 0;
+#else
+    return 0;
+#endif
+}
+
+float MotifUI_Inset(void)
+{
+    if (!MotifUI_WideMenu() || g_game->motif_scale <= 0) return 0;
+    return fmaxf(0, (g_targetWidth / (float)g_game->motif_scale - 1280) * .5f);
+}
+
+void MotifUI_TitleCorners(void)
+{
+    float inset=MotifUI_Inset();
+    if (!inset) return;
+    SpriteSet *sprites=g_game->motif_sprites;
+    int index=find(sprites,1,4);
+    if (index<0) return;
+    float s=(float)g_game->motif_scale;
+    int left=g_clipX1, right=g_clipX2;
+    int mid=g_targetWidth/2;
+    Gfx_SetClipRect(left,g_clipY1,mid,g_clipY2);
+    Sprite_DrawAt(sprites,index,0,0,s,s);
+    Gfx_SetClipRect(mid,g_clipY1,right,g_clipY2);
+    Sprite_DrawAt(sprites,index,2*inset*s,0,s,s);
+    Gfx_SetClipRect(left,g_clipY1,right,g_clipY2);
+}
+
 static void draw_art(int group, int key, float x, float y, float scale, int alpha)
 {
     int index = find(ui.art, group, key);
     if (index < 0) return;
     float s = (float)g_game->motif_scale;
+    float inset=MotifUI_Inset();
+    if (inset && group==1 && key==0 && find(ui.art,1,2)>=0 &&
+        find(ui.art,1,3)>=0 && find(ui.art,1,4)>=0) {
+        Sprite_DrawAt(ui.art,find(ui.art,1,3),0,0,s,s);
+        Sprite_DrawAt(ui.art,find(ui.art,1,4),g_targetWidth-380*s,440*s,s,s);
+        index=find(ui.art,1,2);
+    }
+    x+=group==35 && key==0 ? inset*2 : inset;
     if (alpha < 256)
         Sprite_DrawAlpha(ui.art, index, x * s, y * s, scale * s, scale * s, alpha, 256);
     else
@@ -366,7 +412,7 @@ void MotifUI_Text(const char *text, float x, float y, float width, float height,
     float s = (float)g_game->motif_scale;
     float sy = height / font->size_h;
     float sx = fminf(sy, width / fmaxf(1, Font_TextWidth(text, font)));
-    Font_DrawTextScaled(text, font, x * s, (y + height * .5f) * s, sx * s, sy * s, FONT_ALIGN_CENTER, bank, 256,
+    Font_DrawTextScaled(text, font, (x + MotifUI_Inset()) * s, (y + height * .5f) * s, sx * s, sy * s, FONT_ALIGN_CENTER, bank, 256,
                         256, 256);
 }
 

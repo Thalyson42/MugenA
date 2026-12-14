@@ -10,6 +10,7 @@
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
 static GameVars game;
+int g_androidWideWidth, g_targetWidth;
 GameVars *g_game = &game;
 SelectCell *g_selectCells;
 SelectInfo *g_selectInfo;
@@ -60,6 +61,21 @@ static void ui_extensions(void)
     MotifUI_Load(regular);
     CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
     CHECK(MotifUI_Background(NULL) == &comic_bg);
+    game.motif_coord[0] = 1280;
+    game.motif_coord[1] = 720;
+    for (int h = 540; h <= 900; h += 180) {
+        game.motif_scale = h / 720.0;
+        g_targetWidth = g_androidWideWidth = h * 20 / 9;
+        game.screen_kind = 1;
+        CHECK(MotifUI_Inset() == 160);
+        game.screen_kind = 3;
+        CHECK(MotifUI_Inset() == 160);
+        game.screen_kind = 2;
+        CHECK(!MotifUI_WideMenu() && MotifUI_Inset() == 0);
+        game.screen_kind = 1;
+        g_androidWideWidth = 0;
+        CHECK(!MotifUI_WideMenu() && MotifUI_Inset() == 0);
+    }
     CHECK(MotifUI_PaletteEnabled());
     missing_group = 14;
     CHECK(!MotifUI_PaletteEnabled() && MotifUI_SelectionEnabled());
