@@ -10,6 +10,7 @@ void MotifUI_Reload(Ini *ini);
 Bg *MotifUI_Background(Bg *fallback);
 int MotifUI_WideMenu(void);
 float MotifUI_Inset(void);
+void MotifUI_Versus(void);
 void MotifUI_TitleCorners(void);
 void MotifUI_StartBackground(Bg *bg);
 void MotifUI_Free(void);

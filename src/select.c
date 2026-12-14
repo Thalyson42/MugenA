@@ -1913,7 +1913,7 @@ team_menus:
             continue;
         }
         tl = &info->teammenu[menu->player];
-        x = tl->pos_x;
+        x = tl->pos_x + (int)roundf(MotifUI_Inset());
         y = tl->pos_y;
         Select_DrawMotifElem(&tl->bg, (float)x, (float)y);
         if (t == menu->player) {
@@ -1951,12 +1951,12 @@ team_menus:
         }
     }
 
-    Select_DrawMotifElem(&info->sysexplod0, 0.0f, 0.0f);
+    Select_DrawMotifElem(&info->sysexplod0, MotifUI_Inset(), 0.0f);
     Select_DrawTimer(st);
 
     g = g_game;
     if (g->skip_draw == 0 && g->game_mode >= GAME_MODE_ARCADE && g->game_mode <= GAME_MODE_WATCH) {
-        FontSpec_DrawText(&info->title_font, mode_titles[g->game_mode], info->title_offset[0], info->title_offset[1]);
+        FontSpec_DrawText(&info->title_font, mode_titles[g->game_mode], info->title_offset[0] + (int)roundf(MotifUI_Inset()), info->title_offset[1]);
     }
     return 1;
 }

@@ -287,7 +287,7 @@ function shockwave(mesh, elapsed) {
   wave.addColorStop(.93,'#213e61');
   wave.addColorStop(1,'#275b8200');
   lens.fillStyle=wave;
-  lens.fillRect(-840,-480,1680,960);
+  lens.fillRect(-1200,-600,2400,1200);
   if (fade<1) {
     const flash=lens.createRadialGradient(0,0,0,0,0,415+fade*420);
     flash.addColorStop(0,'#fff');
@@ -296,7 +296,7 @@ function shockwave(mesh, elapsed) {
     flash.addColorStop(1,'#159eff00');
     lens.globalAlpha=(1-fade)**1.6;
     lens.fillStyle=flash;
-    lens.fillRect(-840,-480,1680,960);
+    lens.fillRect(-1200,-600,2400,1200);
     lens.globalAlpha=1;
   }
   for (let i=0;i<80;i++) {

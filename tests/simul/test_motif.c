@@ -71,6 +71,10 @@ static void ui_extensions(void)
         game.screen_kind = 3;
         CHECK(MotifUI_Inset() == 160);
         game.screen_kind = 2;
+        CHECK(MotifUI_Inset() == 160);
+        game.screen_kind = 9;
+        CHECK(MotifUI_Inset() == 160);
+        game.screen_kind = 4;
         CHECK(!MotifUI_WideMenu() && MotifUI_Inset() == 0);
         game.screen_kind = 1;
         g_androidWideWidth = 0;

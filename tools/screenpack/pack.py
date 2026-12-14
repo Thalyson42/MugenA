@@ -26,7 +26,7 @@ class Sprites:
         self.palettes = bytearray()
         self.data = bytearray()
 
-    def add(self, group, number, img, *, compress=False):
+    def add(self, group, number, img, *, compress=False, axis_x=0):
         key = (group, number)
         if key in self.keys:
             raise ValueError(key)
@@ -52,7 +52,7 @@ class Sprites:
             compress = len(encoded) < len(pixels)
             if compress:
                 pixels = encoded
-        self.nodes += struct.pack('<HHHHhhHBBIIHH', group, number, w, h, 0, 0, 0,
+        self.nodes += struct.pack('<HHHHhhHBBIIHH', group, number, w, h, axis_x, 0, 0,
                                   2 if compress else 0, 8, len(self.data), len(pixels), i, 0)
         self.data += pixels
         self.data += bytes(-len(self.data) % 4)
@@ -121,19 +121,20 @@ def export(browser, url):
             number = i * (roll_steps - 1) + step - 1
             image = Image.open(io.BytesIO(page.screenshot(omit_background=True, clip=clip)))
             sprites.add(120, number, image, compress=True)
-    # A single shared departure after the live wheel spin. Use a half-size
-    # target for these short motion frames to keep RAM bounded on phones.
-    page.set_viewport_size(dict(width=640, height=360))
+    # Keep the wheel at its original scale. The extra 320 pixels per side
+    # carry the departing wheel and debris beyond the 16:9 safe area.
+    page.set_viewport_size(dict(width=1920, height=720))
+    page.add_style_tag(content="main,svg.menu{overflow:visible} #burst{width:1920px;left:-320px}")
     page.evaluate("""() => {
       window.mesh=fracture();position=0;
-      burst.width=640;burst.height=360;burst.hidden=false;
-      lens.setTransform(.5,0,0,.5,320,180);
+      burst.width=1920;burst.height=720;burst.hidden=false;
+      lens.setTransform(1,0,0,1,960,360);
       window.assembly=document.querySelector('.assembly');
       window.wheels=assembly.querySelectorAll('.wheel');
     }""")
     for i in range(33):
         page.evaluate("""t=>{
-          lens.clearRect(-641,-361,1282,722);
+          lens.clearRect(-960,-360,1920,720);
           if(t<impact) approachMirror(t,window.wheels,window.assembly,window.mesh);
           else {
             if(!window.texture){
@@ -142,7 +143,11 @@ def export(browser, url):
             scatter(window.mesh,t-impact,window.texture);
           }
         }""", 180+i*50)
-        sprites.add(110, i, Image.open(io.BytesIO(page.screenshot(omit_background=True))))
+        frame = Image.open(io.BytesIO(page.screenshot(omit_background=True))).convert('RGBA')
+        # Trim transparent columns while retaining a common animation origin.
+        left, _, right, _ = frame.getbbox()
+        sprites.add(110, i, frame.crop((left, 0, right, 720)), compress=True, axis_x=320-left)
+    page.set_viewport_size(dict(width=1280, height=720))
     page.add_script_tag(path=str(ART/'confronto.js'))
     for name, expose in [('versus', 'window.drawClash=clash;'),
                          ('victory', 'window.drawVictory=()=>{rays();scene.label=()=>{};headline(gold)};')]:

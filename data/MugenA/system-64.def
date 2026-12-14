@@ -19,6 +19,7 @@ version = 1
 ui.sff = interface.sff
 comic.bg = 1
 menu.wide = 1
+versus.wide = 1
 ui.font = 1
 select.advanced = 1
 select.pages = 1
@@ -57,7 +58,7 @@ menu.preview.priority = 1
 menu.roll.spr = 120,0
 menu.roll.offset = 270,0
 menu.transition.anim = 110
-menu.transition.scale = 2,2
+menu.transition.scale = 1,1
 menu.transition.spin = 11
 menu.transition.time = 98
 menu.preview.arcade.spr = 100,0
@@ -348,12 +349,15 @@ spriteno = 3,0
 start = -640,0
 
 [VersusBGdef]
-bgclearcolor = 9,17,34
+bgclearcolor = 16,33,67
 
-[VersusBG 0]
+[VersusBG comics]
 type = normal
-spriteno = 4,0
-start = -640,0
+spriteno = 1,0
+start = -640,-540
+tile = 1,0
+trans = addalpha
+alpha = 90,166
 
 [VersusBG 1]
 type = normal
@@ -365,6 +369,7 @@ trans = addalpha
 alpha = 46,233
 
 [VersusBG 2]
+layerno = 1
 type = anim
 actionno = 500
 start = -341,651
