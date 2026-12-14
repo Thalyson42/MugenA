@@ -1,0 +1,287 @@
+/* Host tests of the netplay layer: handshake, compatibility messages, loss / duplication / reordering,
+ * disconnects, desync detection and a real UDP loopback match. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "netplay.h"
+#include "toysim.h"
+
+#define FRAMES 2000
+#define TICK_MS 16
+static uint32_t ref_hash[FRAMES + 8];
+static int failures;
+#define CHECK(c, ...) do { if (!(c)) { failures++; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static uint32_t now_ms;
+static uint32_t rnd_state = 99;
+static uint32_t Rnd(void) { rnd_state = rnd_state * 1664525u + 1013904223u; return rnd_state >> 8; }
+
+/* ---------------------------------------------------------------- lossy in-memory channel */
+typedef struct { uint32_t at; int len; uint8_t d[NP_MAX_PACKET]; int used; } Pkt;
+typedef struct { Pkt q[512]; } Line;
+typedef struct { Line line[2]; int me; int loss_pct, dup_pct, base_ms, jitter_ms, blackhole; uint32_t sent, dropped; } Chan;
+typedef struct { Chan *c; int me; } End;
+
+static void Put(Line *l, uint32_t at, const void *d, int len)
+{
+    int i;
+    for (i = 0; i < 512; i++) if (!l->q[i].used) { l->q[i].used = 1; l->q[i].at = at; l->q[i].len = len; memcpy(l->q[i].d, d, (size_t)len); return; }
+}
+static int ChSend(void *u, const void *d, int len)
+{
+    End *e = (End *)u; Chan *c = e->c;
+    c->sent++;
+    if (c->blackhole || (int)(Rnd() % 100) < c->loss_pct) { c->dropped++; return 0; }
+    Put(&c->line[1 - e->me], now_ms + (uint32_t)c->base_ms + (c->jitter_ms ? Rnd() % (uint32_t)(c->jitter_ms + 1) : 0), d, len);
+    if ((int)(Rnd() % 100) < c->dup_pct) Put(&c->line[1 - e->me], now_ms + (uint32_t)c->base_ms + (c->jitter_ms ? Rnd() % (uint32_t)(c->jitter_ms + 1) : 0), d, len);
+    return 0;
+}
+static int ChRecv(void *u, void *buf, int max)
+{
+    End *e = (End *)u; Line *l = &e->c->line[e->me];
+    int i, best = -1;
+    for (i = 0; i < 512; i++) if (l->q[i].used && l->q[i].at <= now_ms && (best < 0 || l->q[i].at < l->q[best].at)) best = i;
+    if (best < 0) return 0;
+    if (l->q[best].len > max) { l->q[best].used = 0; return 0; }
+    memcpy(buf, l->q[best].d, (size_t)l->q[best].len);
+    l->q[best].used = 0;
+    return l->q[best].len;
+}
+
+/* ---------------------------------------------------------------- a peer = session + toy fight */
+typedef struct {
+    NpSession np; RbSession rb; Toy toy; RbCallbacks cb; End end; NpTransport tr;
+    int rb_ready, player; int32_t checked; int32_t first_div;
+    NpMatchConfig local; int probe_ok;
+} Peer;
+
+static NpMatchConfig BaseCfg(void)
+{
+    NpMatchConfig c;
+    memset(&c, 0, sizeof(c));
+    c.engine_version = 7; c.rules_hash = 0xAAAA; c.seed = 12345; c.hash_shared = 0x1111; c.hash_stage = 0x2222;
+    c.hash_char[0] = 0x3333; c.hash_char[1] = 0x4444; c.logical_width = 320; c.delay = 1; c.max_prediction = 8; c.rounds = 3;
+    strcpy(c.char_name[0], "kfm"); strcpy(c.char_name[1], "kfm720"); strcpy(c.stage, "stages/kfm.def");
+    return c;
+}
+
+static int Probe(void *u, const NpMatchConfig *host, NpMatchConfig *local)
+{
+    Peer *p = (Peer *)u;
+    (void)host;
+    *local = p->local;
+    return p->probe_ok;
+}
+
+static void Setup(Peer *h, Peer *g, Chan *ch, const NpMatchConfig *host_cfg, const NpMatchConfig *guest_local)
+{
+    Peer *ps[2] = { h, g };
+    int i;
+    memset(ch, 0, sizeof(*ch));
+    for (i = 0; i < 2; i++) {
+        memset(ps[i], 0, sizeof(Peer));
+        ps[i]->end.c = ch; ps[i]->end.me = i; ps[i]->player = i;
+        ps[i]->tr.user = &ps[i]->end; ps[i]->tr.send = ChSend; ps[i]->tr.recv = ChRecv;
+        ps[i]->first_div = -1; ps[i]->checked = -1;
+        Np_Init(&ps[i]->np, &ps[i]->tr, i == 0);
+    }
+    g->local = *guest_local;
+    g->probe_ok = 1;
+    Np_HostStart(&h->np, host_cfg, 0xC0FFEE);
+    Np_GuestStart(&g->np, guest_local, Probe, g, now_ms);
+}
+
+static void Release(Peer *p) { if (p->rb_ready) Rb_Free(&p->rb); }
+
+/* One tick of a peer, as the engine adapter would do it. */
+static void PeerTick(Peer *p)
+{
+    if (p->np.state == NP_PLAYING && !p->rb_ready) {
+        Toy_Init(&p->toy);
+        p->toy.st.rng_lo = p->np.cfg.seed;
+        p->cb = Toy_Callbacks(&p->toy);
+        if (Rb_Init(&p->rb, &p->cb, p->player, p->np.cfg.max_prediction, p->np.cfg.delay) != RB_OK) exit(2);
+        Np_Attach(&p->np, &p->rb);
+        p->rb_ready = 1;
+    }
+    if (p->rb_ready && p->np.state == NP_PLAYING && Rb_NeedsLocal(&p->rb)) {
+        Rb_AddLocal(&p->rb, Toy_Script(p->player, p->rb.next_local));
+    }
+    Np_Update(&p->np, now_ms);
+    if (p->rb_ready && p->np.state == NP_PLAYING) {
+        int32_t f;
+        Rb_Advance(&p->rb);
+        for (f = p->checked + 1; f <= Rb_ConfirmedFrame(&p->rb); f++) {
+            uint32_t h;
+            if (f < FRAMES && Rb_FrameHash(&p->rb, f, &h) && h != ref_hash[f] && p->first_div < 0) p->first_div = f;
+            p->checked = f;
+        }
+    }
+}
+
+static void Reference(int delay, uint32_t seed)
+{
+    Toy t; int32_t f;
+    Toy_Init(&t);
+    t.st.rng_lo = seed;
+    for (f = 0; f < FRAMES + 8; f++) {
+        RbInput in[2] = { f < delay ? 0 : Toy_Script(0, f), f < delay ? 0 : Toy_Script(1, f) };
+        Toy_Step(&t, in, 0);
+        ref_hash[f] = Toy_Hash(&t.st);
+    }
+}
+
+static void Run(Peer *h, Peer *g, int ticks)
+{
+    int i;
+    for (i = 0; i < ticks; i++) { now_ms += TICK_MS; PeerTick(h); PeerTick(g); }
+}
+
+static void TestMatch(const char *name, int loss, int dup, int base, int jitter)
+{
+    Peer h, g; Chan ch; NpMatchConfig c = BaseCfg(); char buf[200];
+    printf("%s (loss %d%%, dup %d%%, latency %d+%dms)\n", name, loss, dup, base, jitter);
+    Reference(c.delay, c.seed);
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    ch.loss_pct = loss; ch.dup_pct = dup; ch.base_ms = base; ch.jitter_ms = jitter;
+    Run(&h, &g, 1800);
+    printf("  states: host '%s' guest '%s'; confirmed %d/%d; rtt %d/%d ms; rollbacks %u/%u; dup inputs %u/%u; sent %u dropped %u\n",
+           Np_StateText(&h.np), Np_StateText(&g.np), h.rb.confirmed, g.rb.confirmed, h.np.stats.rtt_ms, g.np.stats.rtt_ms,
+           h.rb.stats.rollbacks, g.rb.stats.rollbacks, h.np.stats.duplicated_inputs, g.np.stats.duplicated_inputs, ch.sent, ch.dropped);
+    (void)buf;
+    CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "not both playing");
+    CHECK(h.first_div == -1 && g.first_div == -1, "first divergent frame host %d guest %d", h.first_div, g.first_div);
+    CHECK(h.rb.confirmed >= 1700 && g.rb.confirmed >= 1700, "match did not progress");
+    CHECK(h.np.cfg.seed == g.np.cfg.seed, "seeds differ");
+    Release(&h); Release(&g);
+}
+
+static void TestMismatch(const char *name, void (*mut)(NpMatchConfig *), uint32_t expect, int probe_ok, int host_engine_differs)
+{
+    Peer h, g; Chan ch; NpMatchConfig c = BaseCfg(), l = BaseCfg(); char buf[200];
+    mut(&l);
+    if (host_engine_differs) l.engine_version = 8;
+    now_ms = 5000;
+    Setup(&h, &g, &ch, &c, &l);
+    g.probe_ok = probe_ok;
+    ch.loss_pct = 20; ch.base_ms = 10;
+    Run(&h, &g, 200);
+    Np_ReasonText(g.np.mismatch, buf, sizeof(buf));
+    printf("%s -> host '%s', guest '%s' (%s)\n", name, Np_StateText(&h.np), Np_StateText(&g.np), buf);
+    CHECK(g.np.state == NP_MISMATCH, "guest state %d", g.np.state);
+    CHECK((g.np.mismatch & expect) == expect, "mask %x expected %x", g.np.mismatch, expect);
+    if (!host_engine_differs) CHECK(h.np.state == NP_MISMATCH && h.np.mismatch == g.np.mismatch, "host did not learn the reason");
+    Release(&h); Release(&g);
+}
+static void MutNone(NpMatchConfig *c) { (void)c; }
+static void MutChar1(NpMatchConfig *c) { c->hash_char[1] ^= 1; }
+static void MutStage(NpMatchConfig *c) { c->hash_stage ^= 1; }
+static void MutRules(NpMatchConfig *c) { c->rules_hash ^= 1; }
+static void MutWidth(NpMatchConfig *c) { c->logical_width = 427; }
+static void MutShared(NpMatchConfig *c) { c->hash_shared ^= 1; }
+
+static void TestDisconnect(void)
+{
+    Peer h, g; Chan ch; NpMatchConfig c = BaseCfg(); int i;
+    printf("disconnects\n");
+    Reference(c.delay, c.seed);
+    now_ms = 1000; Setup(&h, &g, &ch, &c, &c); ch.base_ms = 10;
+    Run(&h, &g, 100);
+    ch.blackhole = 1;
+    for (i = 0; i < 300 && h.np.state == NP_PLAYING; i++) Run(&h, &g, 1);
+    printf("  silence: host -> '%s' after %d ms\n", Np_StateText(&h.np), i * TICK_MS);
+    CHECK(h.np.state == NP_DISCONNECTED && h.np.disc_reason == NP_DISC_TIMEOUT, "no timeout");
+    Release(&h); Release(&g);
+
+    now_ms = 1000; Setup(&h, &g, &ch, &c, &c); ch.base_ms = 10;
+    Run(&h, &g, 100);
+    Np_Close(&g.np);
+    Run(&h, &g, 10);
+    printf("  guest quits: host -> '%s'\n", Np_StateText(&h.np));
+    CHECK(h.np.state == NP_DISCONNECTED && h.np.disc_reason == NP_DISC_PEER_LEFT, "peer left not noticed");
+    Release(&h); Release(&g);
+}
+
+static void TestHighLatency(void)
+{
+    Peer h, g; Chan ch; NpMatchConfig c = BaseCfg(); int i, saw_stall = 0;
+    printf("latency above the rollback history (700 ms): wait, do not diverge\n");
+    Reference(c.delay, c.seed);
+    now_ms = 1000; Setup(&h, &g, &ch, &c, &c); ch.base_ms = 700;
+    for (i = 0; i < 700; i++) { Run(&h, &g, 1); if (h.np.stalled) saw_stall = 1; }
+    printf("  stall shown: %d, frames confirmed %d, stalls %u\n", saw_stall, h.rb.confirmed, h.rb.stats.stalls);
+    CHECK(saw_stall, "stall was not reported");
+    CHECK(h.first_div == -1 && g.first_div == -1, "divergence under stall");
+    Release(&h); Release(&g);
+}
+
+static void TestDesync(void)
+{
+    Peer h, g; Chan ch; NpMatchConfig c = BaseCfg(); int i;
+    printf("desync detection\n");
+    Reference(c.delay, c.seed);
+    now_ms = 1000; Setup(&h, &g, &ch, &c, &c); ch.base_ms = 0;
+    for (i = 0; i < 400; i++) {
+        Run(&h, &g, 1);
+        if (g.rb_ready && g.rb.frame == 100) g.toy.st.f[0].life += 1;   /* the guest's simulation silently changes */
+    }
+    printf("  host '%s' (diverged after %d, by %d), guest '%s'\n", Np_StateText(&h.np), h.np.desync_after, h.np.desync_frame, Np_StateText(&g.np));
+    CHECK(h.np.state == NP_DESYNC, "host did not notice");
+    CHECK(h.np.desync_frame > 100 && h.np.desync_frame - h.np.desync_after <= NP_CHECKPOINT_EVERY && h.np.desync_after < 100,
+          "bad window (%d, %d]", h.np.desync_after, h.np.desync_frame);
+    Release(&h); Release(&g);
+}
+
+static void TestUdp(void)
+{
+    NpUdp *uh = NULL, *ug = NULL; NpTransport th, tg; NpSession nh, ng; NpMatchConfig c = BaseCfg();
+    Peer ph, pg; int i;
+    printf("real UDP loopback\n");
+    Reference(c.delay, c.seed);
+    if (NpUdp_Host(&uh, 0, &th) != 0) { CHECK(0, "bind"); return; }
+    CHECK(NpUdp_Join(&ug, "999.1.1.1", 1, &tg) == -2, "invalid ip not rejected");
+    if (NpUdp_Join(&ug, "127.0.0.1", NpUdp_LocalPort(uh), &tg) != 0) { CHECK(0, "join"); return; }
+    memset(&ph, 0, sizeof(ph)); memset(&pg, 0, sizeof(pg));
+    ph.player = 0; pg.player = 1; ph.first_div = pg.first_div = -1; ph.checked = pg.checked = -1;
+    Np_Init(&nh, &th, 1); Np_Init(&ng, &tg, 0);
+    ph.np = nh; pg.np = ng; pg.local = c; pg.probe_ok = 1;
+    now_ms = 1000;
+    Np_HostStart(&ph.np, &c, 777);
+    Np_GuestStart(&pg.np, &c, Probe, &pg, now_ms);
+    for (i = 0; i < 1800; i++) { now_ms += TICK_MS; PeerTick(&ph); PeerTick(&pg); usleep(200); }
+    printf("  host '%s', guest '%s', confirmed %d, rtt %d ms, divergence %d/%d\n", Np_StateText(&ph.np), Np_StateText(&pg.np), ph.rb.confirmed, ph.np.stats.rtt_ms, ph.first_div, pg.first_div);
+    CHECK(ph.np.state == NP_PLAYING && pg.np.state == NP_PLAYING, "udp match did not start");
+    CHECK(ph.first_div == -1 && pg.first_div == -1, "udp divergence");
+    CHECK(ph.rb.confirmed >= 1700, "udp match did not progress");
+    Release(&ph); Release(&pg);
+    NpUdp_Close(uh); NpUdp_Close(ug);
+}
+
+int main(void)
+{
+    NpMatchConfig c = BaseCfg(), d; uint8_t b[NP_MAX_PACKET]; int n;
+
+    n = Np_PackConfig(&c, b);
+    CHECK(Np_UnpackConfig(&d, b, n) == n && memcmp(&c, &d, sizeof(c)) == 0, "config serialisation round trip");
+    CHECK(Np_UnpackConfig(&d, b, n - 1) < 0, "truncated config accepted");
+
+    TestMatch("clean LAN", 0, 0, 2, 0);
+    TestMatch("lossy LAN", 15, 0, 8, 6);
+    TestMatch("duplicated and reordered", 5, 30, 10, 40);
+    TestMatch("bad Wi-Fi", 30, 20, 30, 50);
+    TestMismatch("engine version", MutNone, NP_MM_ENGINE, 1, 1);
+    TestMismatch("character 2 differs", MutChar1, NP_MM_CHAR1, 1, 0);
+    TestMismatch("stage differs", MutStage, NP_MM_STAGE, 1, 0);
+    TestMismatch("rules differ", MutRules, NP_MM_RULES, 1, 0);
+    TestMismatch("shared files differ", MutShared, NP_MM_SHARED, 1, 0);
+    TestMismatch("logical width differs (Fit device)", MutWidth, NP_MM_WIDTH, 1, 0);
+    TestMismatch("content missing on the guest", MutNone, NP_MM_MISSING, 0, 0);
+    TestDisconnect();
+    TestHighLatency();
+    TestDesync();
+    TestUdp();
+    printf(failures ? "FAILED (%d)\n" : "OK\n", failures);
+    return failures != 0;
+}

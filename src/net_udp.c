@@ -1,0 +1,109 @@
+/* UDP transport for LAN matches ("Create LAN Match" / "Join by IP"). POSIX sockets (Linux, Android). */
+#include "netplay.h"
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+struct NpUdp {
+    int fd;
+    struct sockaddr_in peer;
+    int have_peer;
+    int host;
+};
+
+static int Udp_Send(void *user, const void *data, int len)
+{
+    NpUdp *u = (NpUdp *)user;
+    ssize_t n;
+
+    if (!u->have_peer) return -1;
+    n = sendto(u->fd, data, (size_t)len, 0, (const struct sockaddr *)&u->peer, sizeof(u->peer));
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNREFUSED)) return 0;  /* UDP may drop */
+    return n < 0 ? -1 : 0;
+}
+
+static int Udp_Recv(void *user, void *buf, int max)
+{
+    NpUdp *u = (NpUdp *)user;
+    struct sockaddr_in from;
+    socklen_t fl = sizeof(from);
+    ssize_t n;
+
+    for (;;) {
+        n = recvfrom(u->fd, buf, (size_t)max, 0, (struct sockaddr *)&from, &fl);
+        if (n < 0) return (errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNREFUSED) ? 0 : -1;
+        if (!u->have_peer) {
+            /* the host adopts the first sender that speaks our protocol and ignores everybody else */
+            const uint8_t *b = (const uint8_t *)buf;
+            if (u->host && n >= 2 && b[0] == 0x4D && b[1] == 0x41) {
+                u->peer = from;
+                u->have_peer = 1;
+            } else {
+                continue;
+            }
+        } else if (from.sin_addr.s_addr != u->peer.sin_addr.s_addr || from.sin_port != u->peer.sin_port) {
+            continue;
+        }
+        return (int)n;
+    }
+}
+
+static int Open(NpUdp **out, uint16_t port, int host, NpTransport *tr)
+{
+    NpUdp *u = (NpUdp *)calloc(1, sizeof(*u));
+    struct sockaddr_in a;
+
+    if (!u) return -1;
+    u->host = host;
+    u->fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (u->fd < 0) { free(u); return -1; }
+    fcntl(u->fd, F_SETFL, fcntl(u->fd, F_GETFL, 0) | O_NONBLOCK);
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    a.sin_port = htons(host ? port : 0);
+    if (bind(u->fd, (struct sockaddr *)&a, sizeof(a)) < 0) { close(u->fd); free(u); return -1; }
+    tr->user = u;
+    tr->send = Udp_Send;
+    tr->recv = Udp_Recv;
+    tr->connection_type = NULL;
+    *out = u;
+    return 0;
+}
+
+int NpUdp_Host(NpUdp **out, uint16_t port, NpTransport *tr)
+{
+    return Open(out, port, 1, tr);
+}
+
+int NpUdp_Join(NpUdp **out, const char *ip, uint16_t port, NpTransport *tr)
+{
+    struct sockaddr_in peer;
+
+    memset(&peer, 0, sizeof(peer));
+    peer.sin_family = AF_INET;
+    peer.sin_port = htons(port);
+    if (inet_pton(AF_INET, ip, &peer.sin_addr) != 1) return -2;    /* not a valid IPv4 address */
+    if (Open(out, 0, 0, tr) != 0) return -1;
+    (*out)->peer = peer;
+    (*out)->have_peer = 1;
+    return 0;
+}
+
+uint16_t NpUdp_LocalPort(const NpUdp *u)
+{
+    struct sockaddr_in a;
+    socklen_t l = sizeof(a);
+    if (getsockname(u->fd, (struct sockaddr *)&a, &l) < 0) return 0;
+    return ntohs(a.sin_port);
+}
+
+void NpUdp_Close(NpUdp *u)
+{
+    if (u) { close(u->fd); free(u); }
+}
