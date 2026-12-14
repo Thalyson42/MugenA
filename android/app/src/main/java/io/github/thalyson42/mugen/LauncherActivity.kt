@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.Gravity
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -21,6 +22,7 @@ class LauncherActivity : Activity() {
         const val REQ_TREE = 1
         const val REQ_ALL_FILES = 3
         const val PICKED_FOLDER = "pickedFolder"
+        const val AUTO_LAUNCH = "autoLaunch"
     }
 
     private lateinit var dir: File
@@ -32,6 +34,7 @@ class LauncherActivity : Activity() {
     private var preparingFolder = false
     private var folderError: String? = null
     private var checkedScreenpack: File? = null
+    private var holdLaunchScreen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,8 +69,11 @@ class LauncherActivity : Activity() {
         }
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(col) })
 
-        // a cold start with a complete folder goes straight into the game
-        if (savedInstanceState == null && refresh(openWhenReady = true)) startGame()
+        // Keep Android's launch screen while a known game folder is checked.
+        if (savedInstanceState == null || savedInstanceState.getBoolean(AUTO_LAUNCH)) {
+            if (refresh(openWhenReady = true)) startGame()
+            else if (preparingFolder) deferFirstDraw()
+        }
     }
 
     override fun onResume() {
@@ -78,6 +84,24 @@ class LauncherActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         pickedFolder?.let { outState.putString(PICKED_FOLDER, it.absolutePath) }
+        outState.putBoolean(AUTO_LAUNCH, holdLaunchScreen)
+    }
+
+    private fun deferFirstDraw() {
+        holdLaunchScreen = true
+        val decor = window.decorView
+        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (holdLaunchScreen) return false
+                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
+    }
+
+    private fun showLauncher() {
+        holdLaunchScreen = false
+        window.decorView.invalidate()
     }
 
     /** Updates the screen; true when the game can start. */
@@ -145,12 +169,13 @@ class LauncherActivity : Activity() {
                 "Não consegui $action ${e.message.orEmpty()}"
             }
             runOnUiThread {
-                if (!isDestroyed) {
+                if (!isFinishing && !isDestroyed) {
                     preparingFolder = false
                     pickedFolder = null
                     checkedScreenpack = prepared ?: if (newlyPicked) checkedScreenpack else folder
                     folderError = error
                     if (refresh() && openWhenReady && error == null) startGame()
+                    else showLauncher()
                 }
             }
         }.start()
@@ -158,6 +183,7 @@ class LauncherActivity : Activity() {
 
     private fun startGame() {
         if (!refresh()) {
+            showLauncher()
             if (!preparingFolder && play.isEnabled) prepareFolder(dir, newlyPicked = false, openWhenReady = true)
             return
         }
@@ -165,6 +191,7 @@ class LauncherActivity : Activity() {
             Native.initPlatform(dir.absolutePath)      // chdir to the game folder: data/mugen.cfg, chars/..., mugen.log (D-044)
         } catch (t: Throwable) {
             status.text = "libmugen.so não carregou: $t"
+            showLauncher()
             return
         }
         Native.setStartMode(0)      // MUGEN_START_ENGINE
