@@ -12,6 +12,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "pausemenu.h"
 
 /* ------------------------------------------------------------------ player references */
 
@@ -426,8 +427,12 @@ int Match_Update(ScreenLoop *screen, void *state)
     GameVars *g;
     int key = screen->key;
     unsigned int pad = screen->input2;
+    int pm;
 
-    if (Training_HandleKey(screen->key_code)) {
+    pm = PauseMenu_Update(screen);          /* P18: the pause menu of the fight / the debug window of the training */
+    if (pm == 2) {
+        g_game->defocus_paused = 0;
+    } else if (pm == 0 && Training_HandleKey(screen->key_code)) {
         g_game->defocus_paused = 0;
     }
     g = g_game;
@@ -506,7 +511,7 @@ int Match_Setup(ScreenLoop *screen)
  * screen) by default; 13 (continue) after an arcade loss, 16 / 18 (the
  * default / the character's ending) after the last arcade match, 15 after
  * a survival match, 11 to replay the match (GameVars.match_reload), 6 when
- * escaped, 3 in demo mode, 20 (exit) for a quick VS match.
+ * escaped (or "Character Select" of the pause menu; "Main Menu" of it: 3), 3 in demo mode, 20 (exit) for a quick VS match.
  */
 int Match_Run(void)
 {
@@ -563,7 +568,12 @@ int Match_Run(void)
     }
     if (done != 0) {
         next = 6;
+        if (g_pmExitTarget == 2) {        /* P18: "Main Menu" of the pause menu: the title screen, no intro again */
+            next = 3;
+            g->intro_played = 1;
+        }
     }
+    g_pmExitTarget = 0;
     if (g->demo_mode != 0) {
         next = 3;
     }

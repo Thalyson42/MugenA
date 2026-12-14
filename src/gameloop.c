@@ -16,6 +16,7 @@
 
 #include "mugen.h"
 #include "motif_ui.h"
+#include "pausemenu.h"
 
 #define SCREEN_LOCK(m)      pthread_mutex_lock((pthread_mutex_t *)(m))
 #define SCREEN_UNLOCK(m)    pthread_mutex_unlock((pthread_mutex_t *)(m))
@@ -117,7 +118,7 @@ int Game_DebugKeysAllowed(void)
 {
     GameVars *g = g_game;
 
-    return g->debug_player != 0 || g->allow_debug_keys != 0 || g_androidDebugForce != 0;
+    return g->debug_player != 0 || g->allow_debug_keys != 0 || g_androidDebugForce != 0 || g_pmDebugGrant != 0;
 }
 
 /*
@@ -133,7 +134,9 @@ int Game_ReadInput(ScreenLoop *screen)
 
     /* This callback also runs on title/select/options. Only kind 4 is a match. */
     g_androidFightFlags = (screen->kind == 4) | (g->defocus_paused != 0 ? 2 : 0) | (Game_DebugKeysAllowed() ? 4 : 0) |
-                          (g->console_open != 0 ? 8 : 0) | (g->training_menu && g->defocus_paused ? 16 : 0);
+                          (g->console_open != 0 ? 8 : 0) |
+                          ((g->training_menu || PauseMenu_Eligible()) && g->defocus_paused ? 16 : 0);
+    PauseMenu_Tick();
 
     if (g->console_open != 0) {
         return 1;
@@ -144,7 +147,8 @@ int Game_ReadInput(ScreenLoop *screen)
         key = 0;
     }
     if (g->defocus_paused != 0 && key != 0 && !(key & 0x200) && key != SDLK_F12) {
-        if (key == SDLK_PAUSE || (g->any_key_unpauses != 0 && g->training_menu == 0) || key == SDLK_SCROLLOCK) {
+        if (key == SDLK_PAUSE || (g->any_key_unpauses != 0 && g->training_menu == 0 && !PauseMenu_Eligible()) ||
+            key == SDLK_SCROLLOCK) {
             g->defocus_paused = 0;
             if (key == SDLK_SCROLLOCK) {
                 g->frame_step = 1;
@@ -153,7 +157,7 @@ int Game_ReadInput(ScreenLoop *screen)
             }
         }
     }
-    if (key == 27) {
+    if (key == 27 && !PauseMenu_CapturesEsc()) {      /* P18: the pause menu uses Escape as Back / Resume */
         g->defocus_paused = 0;
         g_pauseToggled = 0;
     }
@@ -162,19 +166,14 @@ int Game_ReadInput(ScreenLoop *screen)
 }
 
 /*
- * 0x0040CA20: Ctrl + key: V vertical retrace, S speedup, F frame skipping
- * (with GameVars.debug_player or [Debug] AllowDebugKeys), D the debug display
- * of each player in turn ([Debug] AllowDebugMode). Returns 1.
+ * The Ctrl + key actions of Game_DebugKeys (also run by the debug window of the training pause menu, P18):
+ * v vertical retrace, s speedup, f frame skipping (these need Game_DebugKeysAllowed), d the debug display.
  */
-int Game_DebugKeys(ScreenLoop *screen)
+void Game_DebugCtrl(int key)
 {
     GameVars *g = g_game;
     int keys = Game_DebugKeysAllowed();
-    int key = screen->key;
 
-    if (!g_keyState[SDLK_RCTRL] && !g_keyState[SDLK_LCTRL]) {
-        return 1;
-    }
     if (keys) {
         if (key == 'v') {
             int v = g->vretrace_on == 0;
@@ -210,10 +209,7 @@ int Game_DebugKeys(ScreenLoop *screen)
             g->sound_enabled = 1;
         }
     }
-    if (!g_keyState[SDLK_RCTRL] && !g_keyState[SDLK_LCTRL]) {
-        return 1;
-    }
-    if (key == 'd' && (g->allow_debug_mode != 0 || g_androidDebugForce != 0)) {
+    if (key == 'd' && (g->allow_debug_mode != 0 || g_androidDebugForce != 0 || g_pmDebugGrant != 0)) {
         if (g->match_loaded != 0) {
             Player *p;
             do {
@@ -225,11 +221,24 @@ int Game_DebugKeys(ScreenLoop *screen)
                 g->debug = 0;
                 g->debug_player = 0;
             }
-            return 1;
+            return;
         }
         g->debug_player = 0;
         g->debug = g->debug == 0;
     }
+}
+
+/*
+ * 0x0040CA20: Ctrl + key: V vertical retrace, S speedup, F frame skipping
+ * (with GameVars.debug_player or [Debug] AllowDebugKeys), D the debug display
+ * of each player in turn ([Debug] AllowDebugMode). Returns 1.
+ */
+int Game_DebugKeys(ScreenLoop *screen)
+{
+    if (!g_keyState[SDLK_RCTRL] && !g_keyState[SDLK_LCTRL]) {
+        return 1;
+    }
+    Game_DebugCtrl(screen->key);
     return 1;
 }
 
@@ -811,7 +820,7 @@ int Screen_ReadInput(ScreenLoop *screen)
     if (key != 0 || screen->key_code != 0) {
         screen->idle_ticks = 0;
     }
-    if (key == 27) {
+    if (key == 27 && !(screen->kind == 4 && PauseMenu_CapturesEsc())) {
         screen->done = 1;
     }
     if (key == SDLK_F12) {
@@ -1083,12 +1092,16 @@ void Game_PrePresent(SpriteSet *set, int sprite)
     Gl_ResetPalFx();
     g = g_game;
     if (g->defocus_paused != 0 && g->screenshot_requested == 0) {
-        if (g->training_menu == 0) {
+        if (g->training_menu == 0 && PauseMenu_Eligible()) {
+            PauseMenu_Draw();
+        } else if (g->training_menu == 0) {
             int cx = g_targetWidth / 2;
             ((GfxRectFn)g_gfxDrawRect)(cx - 27, 8, cx + 27, 27, Video_MapRGB(0x50, 0x50, 0x80));
             ((GfxRectFn)g_gfxDrawRect)(cx - 26, 9, cx + 26, 26, Video_MapRGB(0xC0, 0xC0, 0xF0));
             g_gfxBlendRect(cx - 25, 10, cx + 25, 25, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
             Font_DrawText("PAUSED", g_game->font_medium, cx, 20, 0, 0, 0x100, 0x100, 0x100);
+        } else if (PauseMenu_DebugOpen()) {
+            PauseMenu_Draw();
         } else {
             Training_Draw();
         }

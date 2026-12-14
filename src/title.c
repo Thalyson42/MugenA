@@ -19,6 +19,7 @@
 #include "motif_extras.h"
 #include "motif_ui.h"
 #include "pad_menu.h"
+#include "pausemenu.h"
 #ifdef __ANDROID__
 #include "title_video.h"
 #endif
@@ -2561,6 +2562,11 @@ int Training_HandleKey(int code)
         values[1] = dummy->ai_level - 1;
     }
 
+    if (code == Input_TranslateKey(keys[KEY_LEFT]) || code == Input_TranslateKey(keys[KEY_RIGHT])) {
+        if (g->training_cursor >= training_item_count[page]) {
+            code = -1;              /* P18: the "Debug" row has no value */
+        }
+    }
     if (code == Input_TranslateKey(keys[KEY_LEFT])) {
         if (--g->training_value < 0) {
             g->training_value = training_value_count[page][g->training_cursor] - 1;
@@ -2573,23 +2579,29 @@ int Training_HandleKey(int code)
         changed = 1;
     } else if (code == Input_TranslateKey(keys[KEY_JUMP])) {
         if (--g->training_cursor < 0) {
-            g->training_cursor = training_item_count[page] - 1;
+            g->training_cursor = training_item_count[page];     /* P18: one more row, "Debug" */
         }
-        g->training_value = values[g->training_cursor];
+        g->training_value = g->training_cursor < training_item_count[page] ? values[g->training_cursor] : 0;
     } else if (code == Input_TranslateKey(keys[KEY_CROUCH])) {
-        if (++g->training_cursor >= training_item_count[page]) {
+        if (++g->training_cursor > training_item_count[page]) {
             g->training_cursor = 0;
         }
-        g->training_value = values[g->training_cursor];
+        g->training_value = g->training_cursor < training_item_count[page] ? values[g->training_cursor] : 0;
 #ifdef MUGEN_PLATFORM_ANDROID
     } else if (code == Input_TranslateKey(keys[KEY_A]) || code == Input_TranslateKey(keys[KEY_B]) ||
                code == SDLK_ESCAPE) {
 #else
     } else if (Keys_IsButtonCode(keys, code) || code == SDLK_ESCAPE) {
 #endif
-        result = 1;
+        if (g->training_cursor >= training_item_count[page] && code != SDLK_ESCAPE) {
+            PauseMenu_OpenDebug();      /* P18: the "Debug" row opens the debug window */
+        } else {
+            result = 1;
+        }
     }
-    values[g->training_cursor] = g->training_value;
+    if (g->training_cursor < training_item_count[page]) {
+        values[g->training_cursor] = g->training_value;
+    }
 
     /* write them back (the page is the one shown when the key came) */
     if (page == TRAINING_MANUAL) {
@@ -2674,9 +2686,14 @@ void Training_Draw(void)
     int *values = Training_Values(g_game, page);
     int n, i, y;
 
-    g_gfxBlendRect(left, 30, right, 150, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
-    frame(left - 1, 29, right + 1, 151, Video_MapRGB(0x50, 0x50, 0x80));
-    frame(left, 30, right, 150, Video_MapRGB(0xC0, 0xC0, 0xF0));
+    int bottom = 60 + 20 * training_item_count[page] + 20;      /* P18: room for the "Debug" row */
+
+    if (bottom < 150) {
+        bottom = 150;
+    }
+    g_gfxBlendRect(left, 30, right, bottom, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
+    frame(left - 1, 29, right + 1, bottom + 1, Video_MapRGB(0x50, 0x50, 0x80));
+    frame(left, 30, right, bottom, Video_MapRGB(0xC0, 0xC0, 0xF0));
     Font_DrawText("Training Menu", g_game->font_medium, cx, 41, FONT_ALIGN_CENTER, 0, 0, 0, 0);
     Font_DrawText("Training Menu", g_game->font_medium, cx - 1, 40, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
     n = training_item_count[page];
@@ -2700,5 +2717,15 @@ void Training_Draw(void)
             Font_DrawText(page_values[page][i][v], g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100,
                           0);
         }
+    }
+    /* P18: the last row opens the debug window (pausemenu.c) */
+    Font_DrawText("Debug", g_game->font_medium, lx + 1, y + 1, FONT_ALIGN_LEFT, 0, 0, 0, 0);
+    Font_DrawText(">", g_game->font_medium, cx + 21, y + 1, FONT_ALIGN_LEFT, 0, 0, 0, 0);
+    if (g_game->training_cursor == n) {
+        Font_DrawText("Debug", g_game->font_medium, lx, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x100);
+        Font_DrawText(">", g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0xC8);
+    } else {
+        Font_DrawText("Debug", g_game->font_medium, lx, y, FONT_ALIGN_LEFT, 0, 0x80, 0x80, 0x80);
+        Font_DrawText(">", g_game->font_medium, cx + 20, y, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0);
     }
 }

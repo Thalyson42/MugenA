@@ -1,0 +1,39 @@
+/*
+ * MUGEN-UNLEASHED (P18, D-097): the pause menu drawn and handled by the engine itself.
+ *
+ *  - fights outside training: Resume / Character Select / Main Menu (the last two ask first);
+ *  - training: the training menu (src/title.c) has a "Debug" row that opens the debug window.
+ *
+ * Nothing of it is an Android view: it is drawn over the paused fight by Game_PrePresent like the training menu.
+ */
+#ifndef MUGEN_PAUSEMENU_H
+#define MUGEN_PAUSEMENU_H
+
+struct ScreenLoop;
+
+/* Where the fight goes when the menu ends it: 0 nothing, 1 character select, 2 main menu (read by Match_Run). */
+extern int g_pmExitTarget;
+/* 1 while the debug window of the training is open: the debug commands are allowed (Game_DebugKeysAllowed). */
+extern int g_pmDebugGrant;
+
+/* The fight is outside training / demo / quick VS and so has this menu. */
+int PauseMenu_Eligible(void);
+/* The pause menu owns Escape now (Resume or Back), so it must neither unpause nor end the fight. */
+int PauseMenu_CapturesEsc(void);
+/* Once per tick of a fight: forgets the menu state when the game is not paused. */
+void PauseMenu_Tick(void);
+/*
+ * Key of the paused fight. 0: not for this module (the training menu or nothing); 1: handled; 2: handled and the
+ * fight continues.
+ */
+int PauseMenu_Update(struct ScreenLoop *screen);
+/* Draws the menu or window that applies (called while the fight is paused and the training menu is not). */
+void PauseMenu_Draw(void);
+/* The training menu: the "Debug" row was chosen. */
+void PauseMenu_OpenDebug(void);
+/* The Ctrl + key debug actions (v vertical retrace, s speed up, f frame skip, d debug display), as Game_DebugKeys. */
+void Game_DebugCtrl(int key);
+/* The debug window is open (training). */
+int PauseMenu_DebugOpen(void);
+
+#endif
