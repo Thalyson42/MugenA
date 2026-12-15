@@ -24,6 +24,9 @@ static const Range g_ranges[] = {
 };
 #define RANGE_COUNT (sizeof(g_ranges) / sizeof(g_ranges[0]))
 
+static ScreenLoop *s_screen;
+void OnlineState_SetScreen(ScreenLoop *screen) { s_screen = screen; }
+
 /* ---------------------------------------------------------------- writer / reader */
 
 typedef struct { uint8_t *p; size_t cap, used; int err; } W;
@@ -135,7 +138,7 @@ size_t OnlineState_Reserve(void)
     size_t n = 64, i;
 
     for (i = 0; i < RANGE_COUNT; i++) n += g_ranges[i].to - g_ranges[i].from;
-    n += 8 * sizeof(int);
+    n += 16 * sizeof(int);
     for (i = 0; i <= (size_t)g->player_slots && i < MUGEN_PLAYERS_ARRAY; i++) {
         Player *p = g->players[i];
         if (p == NULL) { n += 8; continue; }
@@ -161,6 +164,10 @@ int OnlineState_Save(void *buf, size_t cap)
     Wu32(&w, MAGIC);
     Wu32(&w, (uint32_t)slots);
     for (i = 0; i < RANGE_COUNT; i++) Wput(&w, (const uint8_t *)g + g_ranges[i].from, g_ranges[i].to - g_ranges[i].from);
+    if (s_screen != NULL) {
+        int sc[5] = { s_screen->done, s_screen->fade_out, s_screen->fade_ticks, s_screen->ticks, s_screen->idle_ticks };
+        Wput(&w, sc, sizeof(sc));
+    }
     Wu32(&w, (uint32_t)g_nokoLatch);
     Wu32(&w, (uint32_t)g_helperCreatedFlag);
     for (i = 0; i <= (size_t)slots && i < MUGEN_PLAYERS_ARRAY; i++) {
@@ -203,6 +210,11 @@ int OnlineState_Load(const void *buf, size_t len)
         const void *d = Rget(&r, n);
         if (d == NULL) return r.err;
         memcpy((uint8_t *)g + g_ranges[i].from, d, n);
+    }
+    if (s_screen != NULL) {
+        const int *sc = (const int *)Rget(&r, 5 * sizeof(int));
+        if (sc == NULL) return r.err;
+        s_screen->done = sc[0]; s_screen->fade_out = sc[1]; s_screen->fade_ticks = sc[2]; s_screen->ticks = sc[3]; s_screen->idle_ticks = sc[4];
     }
     g_nokoLatch = (int)Ru32(&r);
     g_helperCreatedFlag = (int)Ru32(&r);

@@ -9,6 +9,9 @@
  * stay in double and are rounded to float where the original stores a float.
  */
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 #define Rd_Sin(x) sin(x)
 
@@ -750,6 +753,41 @@ int Team_LifeRecovery(int team)
 /* ------------------------------------------------------------------ the tick of a fight */
 
 /*
+ * One key event for a player (key index KEY_*, | INPUT_CODE_RELEASE for a release): the left / right flip, the
+ * command ring and the held state. Shared by the keyboard / touch path of Round_Tick and the online input.
+ */
+void Round_FeedKey(Player *p, unsigned int k)
+{
+    InputBuf *in;
+    int key;
+
+    in = &p->input;
+    if (in->flipped != 0) {
+        if ((k & 0xF) == KEY_LEFT) {
+            k = (k & ~0xD) | KEY_RIGHT;
+        } else if ((k & 0xF) == KEY_RIGHT) {
+            k = (k & ~0xB) | KEY_LEFT;
+        }
+    }
+    key = k & 0xF;
+    if (key == 0 || in->locked != 0) {
+        return;
+    }
+    in->ring[in->write] = (unsigned int)k;
+    in->write++;
+    if (in->write >= PLAYER_INPUT_RING_SIZE) {
+        in->write = 0;
+    }
+    if (in->write == in->read) {
+        in->read++;
+        if (in->read >= PLAYER_INPUT_RING_SIZE) {
+            in->read = 0;
+        }
+    }
+    in->keys[key] = ~((unsigned int)k >> 4) & 1;
+}
+
+/*
  * 0x00413170: one tick of a fight (Game_Tick): the end of the screen when
  * the match has a result or after the frames of -frames (quits), the
  * debug full power, which players run this tick (not paused by a Pause /
@@ -835,6 +873,12 @@ int Round_Tick(ScreenLoop *screen)
         Input_SetFlipped(&p->input, flip);
     }
     /* the input codes of the frame go to the human players */
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (Online_Active()) {
+        Online_FeedPlayers();       /* online: the commands of this frame come from the rollback session */
+        g->key_codes.read = g->key_codes.write = 0;
+    }
+#endif
     for (;;) {
         IntArray *q = &g->key_codes;
         int code;
@@ -854,8 +898,7 @@ int Round_Tick(ScreenLoop *screen)
         }
         for (i = g->players_first; i <= g->players_last; i++) {
             Player *p = g->players[i];
-            InputBuf *in;
-            int key, k;
+            unsigned int k;
             if (p == NULL || !p->active || p->ai != 0) {
                 continue;
             }
@@ -863,30 +906,7 @@ int Round_Tick(ScreenLoop *screen)
             if (k == 0) {
                 continue;
             }
-            in = &p->input;
-            if (in->flipped != 0) {
-                if ((k & 0xF) == KEY_LEFT) {
-                    k = (k & ~0xD) | KEY_RIGHT;
-                } else if ((k & 0xF) == KEY_RIGHT) {
-                    k = (k & ~0xB) | KEY_LEFT;
-                }
-            }
-            key = k & 0xF;
-            if (key == 0 || in->locked != 0) {
-                continue;
-            }
-            in->ring[in->write] = (unsigned int)k;
-            in->write++;
-            if (in->write >= PLAYER_INPUT_RING_SIZE) {
-                in->write = 0;
-            }
-            if (in->write == in->read) {
-                in->read++;
-                if (in->read >= PLAYER_INPUT_RING_SIZE) {
-                    in->read = 0;
-                }
-            }
-            in->keys[key] = ~((unsigned int)k >> 4) & 1;
+            Round_FeedKey(p, k);
         }
     }
     if (g->defocus_paused != 0 || g->slow_counter > 0) {

@@ -24,6 +24,10 @@ enum {
     ONLINE_STATE_MISMATCH = -3     /* the match layout changed since the snapshot (player slots) */
 };
 
+struct ScreenLoop;
+/* The screen whose done / fade / tick counters the fight changes (they go into the snapshot too). */
+void OnlineState_SetScreen(struct ScreenLoop *screen);
+
 /* Upper bound for one snapshot of the current match, with room to grow. Call once the match is loaded. */
 size_t OnlineState_Reserve(void);
 /* Writes the snapshot into buf (cap bytes). Returns ONLINE_STATE_OK or a negative code. */

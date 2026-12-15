@@ -181,3 +181,31 @@ unsigned int Keys_FindCode(unsigned int code, const int *keys)
     }
     return 0;
 }
+
+/* Held state of the configured keys of a player row (GameVars.input_keys[side]) as a mask, bit i = key KEY_*(i). */
+unsigned int Input_HeldMask(const int *keys)
+{
+    unsigned int i, mask = 0;
+
+    for (i = 1; i < KEY_COUNT; i++) {
+        unsigned int code = Input_KeyCode((unsigned int)keys[i]);
+        if (code != INPUT_NONE && g_inputState[code] != 0) {
+            mask |= 1u << i;
+        }
+    }
+    return mask;
+}
+
+/* Held state of an input buffer in the same form (the buffer stores left / right flipped when it is flipped). */
+unsigned int Input_BufHeldMask(const InputBuf *buf)
+{
+    unsigned int i, mask = 0;
+
+    for (i = 1; i < KEY_COUNT; i++) {
+        unsigned int k = buf->flipped ? Input_FlipCode(i) : i;
+        if (buf->keys[k] != 0) {
+            mask |= 1u << i;
+        }
+    }
+    return mask;
+}

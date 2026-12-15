@@ -526,6 +526,9 @@ extern ExprValue g_exprStackValue[128]; /* 0x00505500 */
 /* 0x00412ec0 */ int MUGEN_CDECL Match_Setup(ScreenLoop *screen);
 /* 0x00412fa0 */ int MUGEN_CDECL Match_Run(void);
 /* 0x00413170 */ int MUGEN_CDECL Round_Tick(ScreenLoop *screen);
+void Round_FeedKey(Player *p, unsigned int k);                  /* P-online: one key event for a player */
+unsigned int Input_HeldMask(const int *keys);                   /* P-online */
+unsigned int Input_BufHeldMask(const InputBuf *buf);            /* P-online */
 /* 0x00413e60 */ int MUGEN_CDECL Demo_TickFight(ScreenLoop *screen);
 /* 0x00413f00 */ int MUGEN_CDECL Round_RunState(void);
 /* 0x00415430 */ void MUGEN_CDECL Round_AddAnnouncements(void);

@@ -15,6 +15,9 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 #include "motif_ui.h"
 #include "pausemenu.h"
 
@@ -933,6 +936,14 @@ static void Gl_ClearQueue(SpriteQueue *q)
  * end). Speed tests and stress tests (kind 4) skip the drawing; a pending
  * round reset (GameVars.round_reset_pending) is done first. Returns 1.
  */
+#ifdef MUGEN_PLATFORM_ANDROID
+#define ONLINE_ACTIVE() Online_Active()
+#define ONLINE_CAN_LEAVE() Online_CanLeave()
+#else
+#define ONLINE_ACTIVE() 0
+#define ONLINE_CAN_LEAVE() 1
+#endif
+
 int Screen_Run(ScreenLoop *screen)
 {
     GameVars *g;
@@ -952,6 +963,12 @@ int Screen_Run(ScreenLoop *screen)
         Log_Printf("Could not load BGM %s\n", (const char *)screen->bgm);
     }
     g = g_game;
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (screen->kind == 4 && Online_Active() && !Online_MatchLoaded(screen)) {
+        screen->done = 1;
+        goto end;
+    }
+#endif
     for (;;) {
         if (g->speedtest != 0) {
             g->frame_skip = 2000;
@@ -963,7 +980,7 @@ int Screen_Run(ScreenLoop *screen)
             g->frame_skip = g->stresstest;
             g->speedup = 1;
         }
-        if (g->round_reset_pending != 0) {
+        if (g->round_reset_pending != 0 && !ONLINE_ACTIVE()) {
             SCREEN_LOCK(&g->precache_mutex);
             if (g->precache_running) {
                 g->precache_stop = 1;
@@ -977,14 +994,19 @@ int Screen_Run(ScreenLoop *screen)
         PERF_TICK();
         Gl_ClearQueue(g->sprite_layer1);
         Screen_ReadInput(screen);
-        if (screen->inner == 0) {
+        if (screen->inner == 0 && !ONLINE_ACTIVE()) {
             Game_ReadInput(screen);
         }
-        if (screen->update != NULL && g_game->console_open == 0) {
+        if (screen->update != NULL && g_game->console_open == 0 && !ONLINE_ACTIVE()) {
             screen->update(screen, screen->state);
         }
         Screen_Tick(screen);
         if (screen->inner == 0) {
+#ifdef MUGEN_PLATFORM_ANDROID
+            if (Online_Active()) {
+                Online_Frame(screen);       /* input + network + simulation with rollback */
+            } else
+#endif
             Game_Tick(screen);
         }
         if (screen->tick != NULL && !screen->tick(screen, screen->state)) {
@@ -1033,7 +1055,7 @@ int Screen_Run(ScreenLoop *screen)
             Screen_EndFrame();
             g = g_game;
             g->no_sounds = 0;
-            if (g->defocus_paused == 0) {
+            if (g->defocus_paused == 0 && !ONLINE_ACTIVE()) {      /* online: counted by the simulation step */
                 g->frames++;
                 screen->ticks++;
                 screen->idle_ticks++;
@@ -1043,7 +1065,7 @@ int Screen_Run(ScreenLoop *screen)
                 g->defocus_paused = 1;
             }
         }
-        if (screen->fade_out != 0 && screen->fade_ticks <= 0) {
+        if (screen->fade_out != 0 && screen->fade_ticks <= 0 && ONLINE_CAN_LEAVE()) {
             break;
         }
     }
@@ -1058,6 +1080,11 @@ int Screen_Run(ScreenLoop *screen)
         }
     }
 end:
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (screen->kind == 4) {
+        Online_MatchEnded();
+    }
+#endif
     screen->end_ticks = (int)Timer_GetTicks();
     screen->end_frame = (int)g_game->frames;
     if (screen->end != NULL && !screen->end(screen, screen->state)) {
