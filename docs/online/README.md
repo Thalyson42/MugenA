@@ -9,7 +9,7 @@ Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online
 | Nucleo de rollback (`src/rollback.[ch]`) | Implementado e testado em host |
 | Sessao online: handshake, compatibilidade, comandos por quadro, checkpoints, ping, desconexao (`src/netplay.[ch]`) | Implementado e testado em host |
 | Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real); **ainda nao ligado ao menu nem ao motor** |
-| Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos e projeteis | Implementado e testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`). **Ainda nao cobre explods, afterimages, grupos de paleta e Lua**, e ainda nao esta ligado ao loop da luta |
+| Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos e projeteis | Implementado e testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`). **Ainda nao cobre afterimages, grupos de paleta, paletas proprias de explods e Lua**, e ainda nao esta ligado ao loop da luta |
 | Largura logica fixa para "Fit device" | **Nao implementado** |
 | Menu "Online" (tema de vidro, A/B) | **Nao implementado** |
 | EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
@@ -66,7 +66,7 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 ### Lacunas conhecidas do adaptador
 
-1. **Explods** (`g->explods`): cada item pode ter `SpriteSet` e `AnimState` proprios alocados; restaurar so os bytes deixaria ponteiros soltos. Precisa de salvar/recriar com a API de criacao de explods. Personagens que usam Explod (quase todos) nao ficam corretos ate isso existir.
+1. **Explods**: resolvido. Os itens sao pre-alocados por slot (cada um com `AnimState` e `SpriteSet` proprios, nunca realocados na luta), entao a copia dos valores no lugar basta. Fica de fora a paleta propria de explods com `ownpal` (so visual).
 2. **Afterimages**, **grupos de paleta** (`palgroups`) e PalFX aplicados: so visuais, mas ficam errados por alguns quadros apos um rollback.
 3. Conferir se `Players_*`, `Pause`, `Camera_Update` e `Round_*` guardam estado em variaveis `static` (so `g_nokoLatch` e `g_helperCreatedFlag` foram incluidos).
 4. Estado de Lua (`lua_ref`) dos personagens.

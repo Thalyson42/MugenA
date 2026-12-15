@@ -67,6 +67,15 @@ static Player *mk(int idx, int side)
     return p;
 }
 
+static SysDrawList *MkExplods(int n)
+{
+    SysDrawList *l = (SysDrawList *)calloc(1, sizeof(*l));
+    int i;
+    l->capacity = n; l->items = (SysDrawItem *)calloc((size_t)n, sizeof(SysDrawItem));
+    for (i = 0; i < n; i++) { l->items[i].anim = (AnimState *)calloc(1, sizeof(AnimState)); l->items[i].sprites = (SpriteSet *)calloc(1, sizeof(SpriteSet)); l->items[i].palfx = NULL; l->items[i].remap = &l->items[i].remap_own; }
+    return l;
+}
+
 enum { IN_L = 1, IN_R = 2, IN_SHOOT = 4, IN_HIT = 8 };
 
 static void Fix(Projectile *pr) { pr->palfx = NULL; pr->remap = &pr->remap_own; }   /* as Projectile controller: own remap, no palfx */
@@ -76,6 +85,10 @@ static void Step(void *u, const RbInput in[2], int replay)
     GameVars *g = g_game;
     int i, k;
     (void)u; (void)replay;
+    for (k = 0; k < g->explods->capacity; k++) {
+        SysDrawItem *e = &g->explods->items[k];
+        if (e->used) { e->pos.x += e->vel.x; e->started++; e->anim->ticks++; if (--e->time <= 0) { e->used = 0; g->explods->count--; } }
+    }
     g->frames++;
     g->match_rng = g->match_rng * g->match_rng_mul % g->match_rng_mod;
     g->camera_x += 0.25f;
@@ -96,6 +109,10 @@ static void Step(void *u, const RbInput in[2], int replay)
             pr->time = 0; pr->removetime = 40;
         }
         if (in[i - 1] & IN_HIT) {
+            for (k = 0; k < g->explods->capacity; k++) if (!g->explods->items[k].used) {
+                SysDrawItem *e = &g->explods->items[k];
+                memset(&e->pos, 0, sizeof(e->pos)); e->used = 1; e->owner_id = i; e->id = (int)g->frames; e->pos.x = p->pos.x; e->vel.x = p->facing * 1.5; e->time = 12 + (int)(g->match_rng & 7); e->started = 0; e->anim->ticks = 0; g->explods->count++; break;
+            }
             TargetEntry *t = (TargetEntry *)KaAdd(p->targets);
             if (t == NULL) continue;
             t->player = g->players[3 - i]; t->juggle = (int)(g->match_rng & 15); t->hit_id = (int)g->frames;
@@ -124,6 +141,7 @@ static void Setup(void)
     g_game->match_rng = 12345; g_game->match_rng_mul = 16807; g_game->match_rng_mod = 0x7FFFFFFF;
     g_game->player_projectile_max = 8;
     g_game->round_time = 5999;
+    g_game->explods = MkExplods(6);
     mk(1, 1); mk(2, 2);
     {   /* an inactive helper slot, as the engine has */
         Player *h = mk(3, 1);
@@ -180,6 +198,7 @@ static void test_roundtrip(void)
     CHECK(OnlineState_Save(buf, g_cap) == ONLINE_STATE_OK);
     pl = ((ProjectileList *)g_game->players[1]->projectiles)->list;
     CHECK(pl->count > 0);
+    CHECK(g_game->explods->count > 0);
     {   /* mutate a lot: more projectiles (the arrays grow and move), different rng, different vars */
         int cap_before = pl->capacity;
         KaGrow(pl, pl->capacity + 3);                  /* the block moves, as KeyedArray_Grow would */

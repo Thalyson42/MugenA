@@ -10,7 +10,8 @@
  * (targets, projectiles) are copied and re-created. The hash covers values only (no pointers), so it
  * is identical on both devices when the simulations agree.
  *
- * NOT covered yet (see docs/online/README.md): explods, afterimages, palette groups, Lua state.
+ * Explod items are preallocated per slot (own AnimState and SpriteSet), so their values are copied in place.
+ * NOT covered yet (see docs/online/README.md): afterimages, palette groups, explod palettes, Lua state.
  */
 
 #include <stddef.h>

@@ -146,6 +146,7 @@ size_t OnlineState_Reserve(void)
             n += sizeof(KeyedArray) + (size_t)(cap + 1) * (sizeof(KeyedArraySlot) + sizeof(Projectile));
         }
     }
+    if (g->explods != NULL) n += 16 + (size_t)g->explods->capacity * (sizeof(SysDrawItem) + sizeof(AnimState));
     return n + n / 4;
 }
 
@@ -171,6 +172,15 @@ int OnlineState_Save(void *buf, size_t cap)
         if (p->anim) Wput(&w, p->anim, sizeof(AnimState));
         KaSave(&w, p->targets);
         KaSave(&w, ProjList(p));
+    }
+    if (g->explods == NULL) {
+        Wu32(&w, 0);
+    } else {
+        SysDrawList *l = g->explods;
+        Wu32(&w, (uint32_t)l->capacity + 1);
+        Wu32(&w, (uint32_t)l->count);
+        Wput(&w, l->items, (size_t)l->capacity * sizeof(SysDrawItem));
+        for (i = 0; i < (size_t)l->capacity; i++) Wput(&w, l->items[i].anim, sizeof(AnimState));
     }
     Wu32(&w, MAGIC);
     return w.err;
@@ -215,6 +225,28 @@ int OnlineState_Load(const void *buf, size_t len)
             KaLoad(&r, p->targets, &ob, &nb);
             KaLoad(&r, ProjList(p), &ob, &nb);
             if (!r.err) FixProjectiles(ProjList(p), ob, nb);
+        }
+    }
+    if (!r.err) {
+        uint32_t cap = Ru32(&r);
+        SysDrawList *l = g->explods;
+        if (!r.err && cap == 0) {
+            if (l != NULL) r.err = ONLINE_STATE_MISMATCH;
+        } else if (!r.err) {
+            if (l == NULL || (uint32_t)l->capacity + 1 != cap) {
+                r.err = ONLINE_STATE_MISMATCH;
+            } else {
+                /* items keep their own AnimState / SpriteSet (allocated once per slot): the raw copy puts the same
+                 * pointers back, then the animation states are filled in */
+                const void *d;
+                l->count = (int)Ru32(&r);
+                d = Rget(&r, (size_t)l->capacity * sizeof(SysDrawItem));
+                if (d) memcpy(l->items, d, (size_t)l->capacity * sizeof(SysDrawItem));
+                for (i = 0; i < (size_t)l->capacity && !r.err; i++) {
+                    d = Rget(&r, sizeof(AnimState));
+                    if (d) memcpy(l->items[i].anim, d, sizeof(AnimState));
+                }
+            }
         }
     }
     if (!r.err && Ru32(&r) != MAGIC) r.err = ONLINE_STATE_CORRUPT;
@@ -291,6 +323,17 @@ uint32_t OnlineState_Hash(void)
                     HV(&s, te->player ? te->player->id : -1); HV(&s, te->juggle); HV(&s, te->hit_id); HV(&s, te->bind_time);
                 }
             }
+        }
+    }
+    if (g->explods != NULL) {
+        SysDrawList *l = g->explods;
+        for (i = 0; i < l->capacity; i++) {
+            const SysDrawItem *e = &l->items[i];
+            if (!e->used) continue;
+            HV(&s, i); HV(&s, e->kind); HV(&s, e->owner_id); HV(&s, e->id); HV(&s, e->pos.x); HV(&s, e->pos.y);
+            HV(&s, e->vel.x); HV(&s, e->vel.y); HV(&s, e->accel.x); HV(&s, e->accel.y); HV(&s, e->started);
+            HV(&s, e->time); HV(&s, e->bindtime); HV(&s, e->pause_movetime[0]); HV(&s, e->pause_movetime[1]);
+            if (e->anim) { HV(&s, e->anim->action); HV(&s, e->anim->elem_index); HV(&s, e->anim->time); HV(&s, e->anim->ticks); }
         }
     }
     DBGH(&s, "end");
