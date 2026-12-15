@@ -28,7 +28,7 @@ typedef struct OnlineMatchInfo {
 
 /* "Create LAN Match": listens on `port` and offers `cfg`. "Join by IP". Return 0 or a negative code. */
 int Online_LanHost(uint16_t port, const NpMatchConfig *cfg);
-int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local);
+int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local, NpProbeFn probe, void *probe_user);
 /* Pump the handshake from the menu. Returns the NpState. */
 int Online_Poll(void);
 int Online_Ready(OnlineMatchInfo *out);     /* 1 once both sides agreed: start the match with these values */
@@ -36,7 +36,11 @@ void Online_Cancel(void);                   /* leaves the session, closes the so
 
 /* The menu calls this just before starting the match once Online_Ready() is 1: Screen_Run then runs it online. */
 void Online_Arm(void);
-int Online_Active(void);                    /* a session is in the fight phase */
+int Online_Active(void);
+
+/* Simple online screen (online_menu.c): returns the next gameflow state (3 title, 6 start the match). */
+int OnlineMenu_Run(void);
+extern int g_onlineQuickVs;                 /* the quick-VS match in progress is an online one: Match_Run goes back to the title */                    /* a session is in the fight phase */
 int Online_MatchLoaded(struct ScreenLoop *screen);   /* 0: could not start, leave the match */
 void Online_Frame(struct ScreenLoop *screen);        /* one real frame: input, network, simulation (with rollback) */
 int Online_CanLeave(void);                  /* 0 while predicted frames could still be corrected */

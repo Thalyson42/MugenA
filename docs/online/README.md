@@ -8,12 +8,29 @@ Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online
 |---|---|
 | Nucleo de rollback (`src/rollback.[ch]`) | Implementado e testado em host |
 | Sessao online: handshake, compatibilidade, comandos por quadro, checkpoints, ping, desconexao (`src/netplay.[ch]`) | Implementado e testado em host |
-| Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real); **ainda nao ligado ao menu nem ao motor** |
-| Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos e projeteis | Implementado e testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`). **Ainda nao cobre afterimages, grupos de paleta, paletas proprias de explods e Lua**, e ainda nao esta ligado ao loop da luta |
-| Largura logica fixa para "Fit device" | **Nao implementado** |
-| Menu "Online" (tema de vidro, A/B) | **Nao implementado** |
+| Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real) |
+| Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). **Nao cobre afterimages, grupos de paleta, paletas proprias de explods e Lua** |
+| Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado; **nunca rodou em aparelho** |
+| Largura logica fixa para "Fit device" | **Nao implementado** (a largura 320 so e comparada no handshake) |
+| Tela "Online" simples (`src/online_menu.c`), sem tema | Implementada (design fica para depois). Aberta pelo item do menu principal que o `system.def` chama de `menu.itemname.watch` (Watch). Criar partida LAN / Entrar por IP / Voltar, A confirma, B volta, mostra estado, ping e tipo de conexao |
 | EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
-| Build Android | **Nao validado**: o ambiente desta sessao nao tem o NDK. Os arquivos novos ainda nao estao em `MUGEN_SOURCES` (o build offline nao mudou). |
+| Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilacao validada so pelo CI do GitHub (NDK), **nada foi executado em aparelho**. Sem APK nesta etapa. |
+
+### Como usar a tela Online (LAN)
+
+1. No `system.def`, renomeie o item Watch: `menu.itemname.watch = "ONLINE"` (o item Watch deixa de existir; o jogo offline nao muda).
+2. Opcional, arquivo `online.cfg` na pasta do jogo (iguais nos dois aparelhos, exceto `ip`):
+   ```
+   ip = 192.168.0.10      ; so o convidado: IP Wi-Fi do anfitriao
+   port = 7777
+   p1 = kfm               ; so o anfitriao decide personagens/cenario/rounds
+   p2 = kfm
+   stage = kfm
+   rounds = 2
+   ```
+   Sem o arquivo, usa os dois primeiros personagens do select e o `StartStage`.
+3. Anfitriao: Online -> "Criar partida LAN". Convidado: Online -> "Entrar por IP". O anfitriao e o P1, o convidado o P2. Ao terminar a luta volta ao titulo.
+4. Os dois aparelhos precisam ter os mesmos arquivos (senao a tela mostra o motivo da incompatibilidade).
 
 Unica alteracao fora de `src/` novo e `tests/`: permissoes `INTERNET` e `ACCESS_NETWORK_STATE` no `AndroidManifest.xml`.
 
@@ -77,10 +94,10 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 ## O que falta para jogar online em dois celulares
 
-1. Adaptador do estado real + injecao de comandos por quadro (secao acima) e o teste de luta real.
+1. Rodar em dois aparelhos e corrigir o que aparecer (o caminho inteiro so foi compilado, nunca executado).
 2. Largura logica fixa online.
-3. Menu "Online" (host/convidado por IP primeiro) chamando `NpUdp_Host`/`NpUdp_Join`, `Np_*` e `Rb_*`; adicionar `rollback.c`, `netplay.c`, `net_udp.c` ao build Android e compilar com o NDK.
-4. Calculo dos hashes de conteudo (arquivos do personagem sem a paleta, cenario, arquivos compartilhados) e do `rules_hash`, entregues em `NpMatchConfig`/`NpProbeFn`.
+3. Lacunas do adaptador de estado (afterimages, paletas, Lua) e auditoria de estado `static`.
+4. Tema da tela Online (user disse que cuida do design).
 5. EOS (abaixo).
 
 ### EOS: o que eu preciso que voce configure/forneca

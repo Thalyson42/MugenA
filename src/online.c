@@ -40,14 +40,14 @@ int Online_LanHost(uint16_t port, const NpMatchConfig *cfg)
     return 0;
 }
 
-int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local)
+int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local, NpProbeFn probe, void *probe_user)
 {
     int r;
     Online_Cancel();
     r = NpUdp_Join(&s_on.udp, ip, port, &s_on.tr);
     if (r != 0) return r;
     Np_Init(&s_on.np, &s_on.tr, 0);
-    Np_GuestStart(&s_on.np, local, NULL, NULL, Now());
+    Np_GuestStart(&s_on.np, local, probe, probe_user, Now());
     s_on.np_ready = 1;
     s_on.local_side = 1;
     return 0;

@@ -13,6 +13,9 @@
 
 #include "mugen.h"
 #include "pausemenu.h"
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "online.h"
+#endif
 
 /* ------------------------------------------------------------------ player references */
 
@@ -80,6 +83,11 @@ void Gameflow_Run(void)
         case 5:
             *state = Options_Run();
             break;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        case 21:
+            *state = OnlineMenu_Run();      /* 3 title, 6 online match */
+            break;
+#endif
         case 6:
             *state = Gameflow_SetupMatch();
             break;
@@ -578,6 +586,14 @@ int Match_Run(void)
     }
     if (g->quick_vs != 0) {
         next = 20;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        if (g_onlineQuickVs != 0) {         /* online match: back to the title, not out of the game */
+            g_onlineQuickVs = 0;
+            g->quick_vs = 0;
+            Online_Cancel();
+            next = 3;
+        }
+#endif
     }
     return next;
 }

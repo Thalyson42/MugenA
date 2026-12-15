@@ -1,0 +1,371 @@
+/*
+ * Simple online screen (no motif styling; the design comes later).
+ *
+ * Reached from the title screen through the item that system.def names "menu.itemname.watch" (see docs/online):
+ *   Criar partida LAN   - waits for the other phone
+ *   Entrar por IP       - joins the address written in online.cfg (no keyboard needed)
+ *   Voltar              - back to the title (B does the same)
+ * A confirms, B cancels / goes back. Once both sides agreed on the content the match starts through the
+ * quick-VS path (no character select) and Screen_Run runs it with rollback (online.c).
+ *
+ * online.cfg (game folder, optional, "key = value" lines):
+ *   ip = 192.168.0.10     address the guest joins
+ *   port = 7777
+ *   p1 = kfm              host only: character of player 1 (folder under chars/)
+ *   p2 = kfm              host only: character of player 2
+ *   stage = kfm           host only: stages/<stage>.def
+ *   rounds = 2
+ */
+#include "mugen.h"
+#include "online.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+int g_onlineQuickVs;
+
+#define ONLINE_PORT_DEFAULT 7777
+#define ONLINE_LOGICAL_WIDTH 320
+#define ONLINE_DELAY 2
+#define ONLINE_MAX_PRED 8
+
+typedef struct OnlineSetup {
+    char ip[48];
+    int port;
+    char p1[NP_NAME_LEN], p2[NP_NAME_LEN], stage[NP_NAME_LEN * 2];
+    int rounds;
+} OnlineSetup;
+
+typedef struct OnlineMenuState {
+    int sel;            /* 0 host, 1 join, 2 back */
+    int in_session;     /* 0: list, 1: waiting / connecting / result */
+    int ready;          /* both sides agreed: start the match */
+    int status;         /* last NpState */
+    OnlineSetup setup;
+    OnlineMatchInfo info;
+} OnlineMenuState;
+
+/* ---------------------------------------------------------------- hashing (FNV-1a 32) */
+
+static uint32_t Fnv(uint32_t h, const void *data, size_t n)
+{
+    const unsigned char *p = (const unsigned char *)data;
+    while (n--) { h ^= *p++; h *= 16777619u; }
+    return h;
+}
+
+/* Hash of a file's bytes folded into h; 0 in *ok when the file does not exist. */
+static uint32_t FnvFile(uint32_t h, const char *path, int *ok)
+{
+    unsigned char buf[4096];
+    size_t n;
+    FILE *f = fopen(path, "rb");
+    if (!f) { *ok = 0; return h; }
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) h = Fnv(h, buf, n);
+    fclose(f);
+    return h;
+}
+
+/* Hash of the files of a character that drive the simulation (def, cmd, cns, st*, anim); palettes and sounds are out. */
+static uint32_t CharHash(const char *name)
+{
+    char def[160], line[256], dir[160], path[256];
+    uint32_t h = 2166136261u;
+    int ok = 1;
+    FILE *f;
+
+    snprintf(dir, sizeof(dir), "chars/%s/", name);
+    snprintf(def, sizeof(def), "%s%s.def", dir, name);
+    h = FnvFile(h, def, &ok);
+    if (!ok) return 0;
+    f = fopen(def, "rb");
+    if (!f) return 0;
+    while (fgets(line, sizeof(line), f)) {
+        char key[32], val[160];
+        char *eq = strchr(line, '=');
+        size_t k = 0, v = 0;
+        const char *p;
+        if (!eq || line[0] == ';') continue;
+        for (p = line; p < eq && k < sizeof(key) - 1; p++) if (!isspace((unsigned char)*p)) key[k++] = (char)tolower((unsigned char)*p);
+        key[k] = 0;
+        if (strcmp(key, "cmd") && strcmp(key, "cns") && strcmp(key, "anim") && strncmp(key, "st", 2)) continue;
+        if (!strcmp(key, "stcommon")) continue;        /* data/common1.cns: part of the shared hash */
+        for (p = eq + 1; *p && *p != ';' && v < sizeof(val) - 1; p++) if (!isspace((unsigned char)*p) && *p != '"') val[v++] = *p;
+        val[v] = 0;
+        if (!val[0]) continue;
+        snprintf(path, sizeof(path), "%s%s", dir, val);
+        h = Fnv(h, key, strlen(key));
+        h = FnvFile(h, path, &ok);
+    }
+    fclose(f);
+    return ok ? (h ? h : 1) : 0;
+}
+
+static uint32_t StageHash(const char *stage)
+{
+    char path[160];
+    int ok = 1;
+    uint32_t h;
+    snprintf(path, sizeof(path), "stages/%s%s", stage, strstr(stage, ".def") ? "" : ".def");
+    h = FnvFile(2166136261u, path, &ok);
+    return ok ? (h ? h : 1) : 0;
+}
+
+static uint32_t SharedHash(void)
+{
+    static const char *const files[] = { "data/common1.cns" };
+    uint32_t h = 2166136261u;
+    int ok = 1;
+    size_t i;
+    for (i = 0; i < sizeof(files) / sizeof(files[0]); i++) h = FnvFile(h, files[i], &ok);
+    return ok ? h : 0;
+}
+
+static uint32_t RulesHash(int rounds)
+{
+    int v[3];
+    v[0] = rounds; v[1] = g_game->option_game_speed; v[2] = ONLINE_LOGICAL_WIDTH;
+    return Fnv(2166136261u, v, sizeof(v));
+}
+
+static uint32_t EngineVersion(void)
+{
+    return ((uint32_t)MUGEN_VERSION_MAJOR << 16) | ((uint32_t)MUGEN_VERSION_MINOR << 8) | (uint32_t)MUGEN_VERSION_PATCH;
+}
+
+/* ---------------------------------------------------------------- online.cfg */
+
+static void LastDir(const char *dir, char *out, size_t n)
+{
+    size_t len = strlen(dir), e = len, b;
+    while (e > 0 && (dir[e - 1] == '/' || dir[e - 1] == '\\')) e--;
+    b = e;
+    while (b > 0 && dir[b - 1] != '/' && dir[b - 1] != '\\') b--;
+    snprintf(out, n, "%.*s", (int)(e - b), dir + b);
+}
+
+static void LoadSetup(OnlineSetup *s)
+{
+    GameVars *g = g_game;
+    char line[200];
+    FILE *f;
+
+    memset(s, 0, sizeof(*s));
+    s->port = ONLINE_PORT_DEFAULT;
+    s->rounds = 2;
+    if (g->char_count > 0) LastDir(g->char_info[0].dir, s->p1, sizeof(s->p1));
+    if (g->char_count > 1) LastDir(g->char_info[1].dir, s->p2, sizeof(s->p2));
+    else strcpy(s->p2, s->p1);
+    if (strncmp(g->start_stage, "stages/", 7) == 0) snprintf(s->stage, sizeof(s->stage), "%s", g->start_stage + 7);
+    f = fopen("online.cfg", "rb");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        char *eq = strchr(line, '='), *k = line, *v, *e;
+        if (!eq || line[0] == ';' || line[0] == '#') continue;
+        *eq = 0; v = eq + 1;
+        while (isspace((unsigned char)*k)) k++;
+        e = k + strlen(k); while (e > k && isspace((unsigned char)e[-1])) *--e = 0;
+        while (isspace((unsigned char)*v)) v++;
+        e = v + strlen(v); while (e > v && isspace((unsigned char)e[-1])) *--e = 0;
+        if (!_stricmp(k, "ip")) snprintf(s->ip, sizeof(s->ip), "%s", v);
+        else if (!_stricmp(k, "port")) { int p = atoi(v); if (p > 0 && p < 65536) s->port = p; }
+        else if (!_stricmp(k, "p1")) snprintf(s->p1, sizeof(s->p1), "%s", v);
+        else if (!_stricmp(k, "p2")) snprintf(s->p2, sizeof(s->p2), "%s", v);
+        else if (!_stricmp(k, "stage")) snprintf(s->stage, sizeof(s->stage), "%s", v);
+        else if (!_stricmp(k, "rounds")) { int r = atoi(v); if (r > 0 && r < 10) s->rounds = r; }
+    }
+    fclose(f);
+}
+
+/* ---------------------------------------------------------------- session setup */
+
+static void FillCommon(NpMatchConfig *c, int rounds)
+{
+    memset(c, 0, sizeof(*c));
+    c->proto_version = NP_PROTO_VERSION;
+    c->engine_version = EngineVersion();
+    c->rules_hash = RulesHash(rounds);
+    c->hash_shared = SharedHash();
+    c->logical_width = ONLINE_LOGICAL_WIDTH;
+    c->delay = ONLINE_DELAY;
+    c->max_prediction = ONLINE_MAX_PRED;
+    c->rounds = (uint8_t)rounds;
+    c->pal[0] = 1; c->pal[1] = 2;
+}
+
+/* The guest computes the hashes of what the host named, with its own files. */
+static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *local)
+{
+    (void)user;
+    *local = *host;
+    local->engine_version = EngineVersion();
+    local->rules_hash = RulesHash(host->rounds);
+    local->hash_shared = SharedHash();
+    local->logical_width = ONLINE_LOGICAL_WIDTH;
+    local->hash_char[0] = CharHash(host->char_name[0]);
+    local->hash_char[1] = CharHash(host->char_name[1]);
+    local->hash_stage = StageHash(host->stage);
+    return local->hash_char[0] && local->hash_char[1] && local->hash_stage && local->hash_shared;
+}
+
+static int StartHost(OnlineSetup *s)
+{
+    NpMatchConfig c;
+    FillCommon(&c, s->rounds);
+    snprintf(c.char_name[0], NP_NAME_LEN, "%s", s->p1);
+    snprintf(c.char_name[1], NP_NAME_LEN, "%s", s->p2);
+    snprintf(c.stage, sizeof(c.stage), "%s", s->stage);
+    c.hash_char[0] = CharHash(s->p1);
+    c.hash_char[1] = CharHash(s->p2);
+    c.hash_stage = StageHash(s->stage);
+    if (!c.hash_char[0] || !c.hash_char[1] || !c.hash_stage || !c.hash_shared) return -10;   /* content missing here */
+    c.seed = ((uint32_t)Timer_GetTicks() * 2654435761u) ^ (uint32_t)rand() ^ 0x5bd1e995u;
+    return Online_LanHost((uint16_t)s->port, &c);
+}
+
+static int StartJoin(OnlineSetup *s)
+{
+    NpMatchConfig c;
+    if (!s->ip[0]) return -11;
+    FillCommon(&c, s->rounds);
+    return Online_LanJoin(s->ip, (uint16_t)s->port, &c, GuestProbe, NULL);
+}
+
+/* Fills the quick-VS arguments from what both sides agreed on and arms the online session. */
+static void ArmMatch(const OnlineMatchInfo *m)
+{
+    static int base_chars = -1;
+    CmdLineArgs *cl = g_cmdline;
+    GameVars *g = g_game;
+    int i;
+
+    if (base_chars < 0) base_chars = g->char_count;
+    g->char_count = base_chars;                 /* QuickVs_SetupTeams appends the two fighters each time */
+    memset(cl->player, 0, sizeof(cl->player));
+    snprintf(cl->player[0], sizeof(cl->player[0]), "%s", m->char_name[0]);
+    snprintf(cl->player[1], sizeof(cl->player[1]), "%s", m->char_name[1]);
+    snprintf(cl->stage, sizeof(cl->stage), "%s", m->stage);
+    cl->rounds = m->rounds ? m->rounds : 2;
+    g = g_game;
+    for (i = 0; i < 4; i++) g->override_color[i] = -1;
+    g->override_color[0] = m->pal[0] > 0 ? m->pal[0] - 1 : 0;
+    g->override_color[1] = m->pal[1] > 0 ? m->pal[1] - 1 : 1;
+    g->select_stage[0] = '\0';
+    g->quick_vs = 1;
+    g_onlineQuickVs = 1;
+    Online_Arm();
+}
+
+/* ---------------------------------------------------------------- screen */
+
+static void Line(int y, int sel, const char *fmt, const char *a)
+{
+    int c = sel ? 0x100 : 0xA0;
+    Font_Printf(g_game->font_medium, 20, y, FONT_ALIGN_LEFT, 0, c, c, c, fmt, a);
+}
+
+static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st) { (void)screen; (void)st; return 1; }
+static int Menu_End(ScreenLoop *screen, OnlineMenuState *st) { (void)screen; (void)st; return 1; }
+static int Menu_Tick(ScreenLoop *screen, OnlineMenuState *st) { (void)screen; (void)st; return 1; }
+
+static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
+{
+    unsigned in = screen->input;
+
+    if (st->in_session) {
+        st->status = Online_Poll();
+        if (Online_Ready(&st->info)) {
+            st->ready = 1;
+            screen->done = 1;
+            return 1;
+        }
+        if (in & SCREEN_IN_BACK) {
+            Online_Cancel();
+            st->in_session = 0;
+        }
+        return 1;
+    }
+    if (in & SCREEN_IN_UP) st->sel = (st->sel + 2) % 3;
+    if (in & SCREEN_IN_DOWN) st->sel = (st->sel + 1) % 3;
+    if (in & SCREEN_IN_BACK) { screen->done = 1; return 1; }
+    if (in & SCREEN_IN_CONFIRM) {
+        int r = 0;
+        LoadSetup(&st->setup);              /* re-read, so the file can be edited without restarting */
+        if (st->sel == 0) r = StartHost(&st->setup);
+        else if (st->sel == 1) r = StartJoin(&st->setup);
+        else { screen->done = 1; return 1; }
+        st->in_session = r == 0;
+        st->status = r == 0 ? NP_CONNECTING : NP_IDLE;
+        if (r != 0) {
+            Online_Cancel();
+            st->status = -r;                /* shown as an error code in the list */
+        }
+    }
+    return 1;
+}
+
+static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
+{
+    int w = g_targetWidth, h = g_targetHeight;
+    int rtt, conn;
+    unsigned rb, rp;
+    int ds;
+    const char *ct[] = { "?", "direta", "relay" };
+
+    (void)screen;
+    if (g_game->skip_draw) return 1;
+    g_gfxFillRect(0, 0, w - 1, h - 1, Video_MapRGB(0, 0, 0x30));
+    Font_DrawText("ONLINE (LAN)", g_game->font_medium, w / 2, 20, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+    if (!st->in_session) {
+        Line(50, st->sel == 0, "%s", "Criar partida LAN");
+        Line(70, st->sel == 1, "%s", "Entrar por IP (online.cfg)");
+        Line(90, st->sel == 2, "%s", "Voltar");
+        if (st->status < 0) {
+            char m[64];
+            snprintf(m, sizeof(m), st->status == -1 ? "erro ao abrir a porta" : st->status == -2 ? "IP invalido em online.cfg" :
+                     st->status == -10 ? "personagem/cenario ausente neste aparelho" :
+                     st->status == -11 ? "falta 'ip =' em online.cfg" : "erro %d", -st->status);
+            Font_DrawText(m, g_game->font_small, 20, 120, FONT_ALIGN_LEFT, 0, 0xFF, 0x60, 0x60);
+        }
+        Font_DrawText("A confirma  B volta", g_game->font_small, w / 2, h - 10, FONT_ALIGN_CENTER, 0, 0xC0, 0xC0, 0xC0);
+        return 1;
+    }
+    Font_DrawText(Online_StatusText(), g_game->font_medium, 20, 60, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x60);
+    Online_GetStats(&rtt, &rb, &rp, &conn, &ds);
+    if (rtt >= 0) Font_Printf(g_game->font_small, 20, 90, FONT_ALIGN_LEFT, 0, 0xC0, 0xC0, 0xC0, "ping %d ms  conexao %s",
+                              rtt, ct[conn < 0 || conn > 2 ? 0 : conn]);
+    Font_DrawText("B cancela", g_game->font_small, w / 2, h - 10, FONT_ALIGN_CENTER, 0, 0xC0, 0xC0, 0xC0);
+    return 1;
+}
+
+/* Returns the next gameflow state: 3 (title) or 6 (the online match starts). */
+int OnlineMenu_Run(void)
+{
+    ScreenLoop screen;
+    OnlineMenuState *st = (OnlineMenuState *)calloc(1, sizeof(*st));
+    int next = 3;
+
+    if (!st) return 3;
+    memset(&screen, 0, sizeof(screen));
+    screen.scale = 1.0f;
+    screen.fadein_time = 10;
+    screen.fadeout_time = 10;
+    screen.kind = 1;
+    screen.start_frame = g_game->frames;
+    screen.state = st;
+    screen.init = (ScreenFn)Menu_Init;
+    screen.end = (ScreenFn)Menu_End;
+    screen.update = (ScreenFn)Menu_Update;
+    screen.tick = (ScreenFn)Menu_Tick;
+    screen.draw = (ScreenFn)Menu_Draw;
+    Screen_Run(&screen);
+    if (st->ready) {
+        ArmMatch(&st->info);
+        next = 6;
+    } else {
+        Online_Cancel();
+    }
+    free(st);
+    return next;
+}

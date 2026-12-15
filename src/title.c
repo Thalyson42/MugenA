@@ -632,6 +632,11 @@ int Title_Run(void)
     if (mode == TITLE_ITEM_EXIT) {
         return GAMEFLOW_EXIT;
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (mode == TITLE_ITEM_WATCH) {
+        return 21;              /* online 1v1 (docs/online): the item system.def names "ONLINE" opens the online screen */
+    }
+#endif
     return mode != TITLE_ITEM_OPTIONS ? GAMEFLOW_SELECT : GAMEFLOW_OPTIONS;
 }
 
