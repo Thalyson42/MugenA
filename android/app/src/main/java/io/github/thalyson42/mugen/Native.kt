@@ -1,0 +1,134 @@
+package io.github.thalyson42.mugen
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Looper
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** JNI entry points of libmugen.so (P1: library versions; P3a: platform layer). */
+object Native {
+    init {
+        System.loadLibrary("mugen")
+    }
+
+    /** The activity in the foreground, if any; set by MainActivity. The error dialog needs one. */
+    @Volatile
+    @JvmField
+    var activity: Activity? = null
+
+    /** Versions of the statically linked libraries, one per line. */
+    @JvmStatic
+    external fun libraryVersions(): String
+
+    /**
+     * D-005: makes [dataDir] the data directory of the engine (it becomes the current directory, so "data/mugen.cfg"
+     * and mugen.log are relative to it), sends the engine's stdout/stderr to logcat and installs the error dialog.
+     */
+    @JvmStatic
+    external fun initPlatform(dataDir: String): Boolean
+
+    /**
+     * Runs the P3a self-test of the platform layer; returns its report. [altDir] is a case-sensitive folder (the app's
+     * cache) for the path-resolution checks, because the emulated external storage ignores case itself.
+     * Takes about 3 s: call it off the UI thread.
+     */
+    @JvmStatic
+    external fun platformSelfTest(altDir: String): String
+
+    /** P3b M2: what the next SDL_main runs: 0 = the engine, 1 = the SDL 1.2 mode test of M1b. Set it before starting [MugenActivity]. */
+    @JvmStatic
+    external fun setStartMode(mode: Int)
+
+    /** P17 (D-095): the engine's state for the pause menu: bit 0 a fight is running, 1 paused, 2 debug keys allowed, 3 console open, 4 training menu active. */
+    @JvmStatic
+    external fun fightFlags(): Int
+
+    /** P17 (D-095): the app's "allow debug keys" switch: the debug shortcuts work as with [Debug] AllowDebugKeys = 1. */
+    @JvmStatic
+    external fun setDebugForce(on: Boolean)
+
+    /** P13b (D-072): gamepads connected now; the engine thread asks for it (Options > Input Config). */
+    @JvmStatic
+    fun padCount(): Int {
+        var n = 0
+        for (id in android.view.InputDevice.getDeviceIds()) {
+            val d = android.view.InputDevice.getDevice(id) ?: continue
+            if (!d.isVirtual && GamepadInput.isPad(d.sources)) n++
+        }
+        return n
+    }
+
+    /**
+     * P13b (D-072, D-073): the engine's Options open the app's Controls screen over the game: [mode] 1 = only the touch controls
+     * ("Touch Config"), 2 = only the gamepad ("Joystick Config"), see [ControlsActivity].
+     */
+    @JvmStatic
+    fun openControls(mode: Int) {
+        val act = activity ?: return
+        act.runOnUiThread {
+            try {
+                act.startActivity(android.content.Intent(act, ControlsActivity::class.java).putExtra(ControlsActivity.EXTRA_MODE, mode))
+            } catch (e: Exception) {
+                android.util.Log.w("mugen-input", "cannot open the controls screen: $e")
+            }
+        }
+    }
+
+    /** Called on the SDL thread. A negative slot reads, the slot after R3 resets the map. */
+    @JvmStatic
+    fun padMenu(slot: Int, choice: Int): Array<String> {
+        if (slot == PadBindings.codes.size) PadBindings.reset()
+        else if (slot >= 0) PadBindings.bind(slot,choice)
+        return (PadBindings.codes.map { Commands.description(PadBindings.action(it)) } +
+            PadBindings.choices.map(Commands::description)).toTypedArray()
+    }
+
+    /** D-079: the app's version name, for the engine's About screen. */
+    @JvmStatic
+    fun versionName(): String {
+        val a = activity ?: return "?"
+        return try { a.packageManager.getPackageInfo(a.packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
+    }
+
+    /** P15 (D-078): the engine's "Choose Game Folder": the folder picker over the game; a good folder restarts the app. */
+    @JvmStatic
+    fun chooseGameFolder() {
+        val act = activity ?: return
+        act.runOnUiThread {
+            try {
+                act.startActivity(android.content.Intent(act, FolderPickActivity::class.java))
+            } catch (e: Exception) {
+                android.util.Log.w("mugen-input", "cannot open the folder picker: $e")
+            }
+        }
+    }
+
+    /** Raises the engine's error screen with a sample text. Call it off the UI thread: it waits for the dialog. */
+    @JvmStatic
+    external fun testError()
+
+    /**
+     * Called from native code (Error_ShowDialog -> Mugen_ShowError) on the engine's thread: shows [text] in a dialog
+     * and returns once the user dismisses it, like the modal dialog of the Windows build.
+     */
+    @JvmStatic
+    fun showError(title: String, text: String) {
+        val act = activity ?: return
+        if (Looper.myLooper() == Looper.getMainLooper()) return   // would deadlock; the text is in logcat already
+        val dismissed = CountDownLatch(1)
+        act.runOnUiThread {
+            try {
+                AlertDialog.Builder(act)
+                    .setTitle(title)
+                    .setMessage(text)
+                    .setCancelable(false)
+                    .setPositiveButton("OK") { _, _ -> dismissed.countDown() }
+                    .show()
+            } catch (e: Exception) {
+                dismissed.countDown()          // activity finishing: do not block the engine forever
+            }
+        }
+        dismissed.await(10, TimeUnit.MINUTES)
+    }
+}

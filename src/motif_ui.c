@@ -1,0 +1,760 @@
+/* Optional motif extensions. All resources and geometry belong to the active motif. */
+#include <limits.h>
+#include "mugen.h"
+#include "motif_ui.h"
+#include "motif_extras.h"
+#include "select_extras.h"
+
+enum {
+    MAX_POINTS = 16, LARGE_GRID = 36, STAGE_PANE = 100,
+    DUAL_GRID = 101, PANE_COUNT = DUAL_GRID + 2 * SELECT_DUAL_SIZE
+};
+typedef struct {
+    int x, y, w, h, vertices;
+    int points[MAX_POINTS][2];
+    int name[4], actor[3];
+    float zoom, angle, shear;
+} Pane;
+
+typedef struct {
+    int group, number, dx, dy, end;
+} Pose;
+typedef struct {
+    int count, duration;
+    Pose frames[UI_PREVIEW_FRAMES];
+} Motion;
+
+static struct {
+    SpriteSet *art, *stage;
+    Bg *comic_bg, *active_comic_bg;
+    int comic, wide_menu, wide_versus;
+    char file[512];
+    int selection, options, masks, actors, palette, stages, action, font, grid, cells, shine;
+    int last_stage, stage_group, stage_number;
+    int paging;
+    Pane panes[PANE_COUNT];
+    Motion *motion;
+} ui;
+MotifOptions g_motifOptions;
+
+static int find(SpriteSet *set, int group, int number)
+{
+    return set && set->sprites ? KeyedArray_Find(set->sprites, group, number) : -1;
+}
+
+static Sprite *sprite(SpriteSet *set, int index)
+{
+    return (Sprite *)(set->sprites->data + index * set->sprites->elem_size);
+}
+
+void MotifUI_ClearStage(void)
+{
+    if (ui.stage) SpriteSet_Free(ui.stage);
+    ui.stage = NULL;
+    ui.last_stage = -1;
+}
+
+void MotifUI_Unload(void)
+{
+    MotifUI_ClearStage();
+    Bg_Free(ui.comic_bg);
+    ui.comic_bg = ui.active_comic_bg = NULL;
+    if (ui.art) SpriteSet_Free(ui.art);
+    ui.art = NULL;
+    g_motifOptions.enabled = g_motifOptions.controller = g_motifOptions.pad_open = 0;
+}
+
+void MotifUI_Free(void)
+{
+    MotifUI_Unload();
+    free(ui.motion);
+    memset(&ui, 0, sizeof(ui));
+    memset(&g_motifOptions, 0, sizeof(g_motifOptions));
+    ui.last_stage = -1;
+}
+
+static int read_pane(Ini *ini, int id)
+{
+    Pane *p = &ui.panes[id];
+    char group[32];
+    sprintf(group, "Pane %d", id);
+    if (Ini_SelectGroup(ini, group) < 0 || Ini_Scanf(ini, "box", "%i,%i,%i,%i", &p->x, &p->y, &p->w, &p->h) != 4 ||
+        p->w < 1 || p->h < 1 || p->w > 8192 || p->h > 8192 || p->x < -8192 || p->x > 8192 || p->y < -8192 ||
+        p->y > 8192)
+        return 0;
+    if (id < 20) {
+        if (Ini_Scanf(ini, "name", "%i,%i,%i,%i", &p->name[0], &p->name[1], &p->name[2], &p->name[3]) != 4)
+            return 0;
+        Ini_Scanf(ini, "character", "%i,%i,%i", &p->actor[0], &p->actor[1], &p->actor[2]);
+    }
+    p->zoom = 1;
+    Ini_Scanf(ini, "transform", "%f,%f,%f", &p->zoom, &p->angle, &p->shear);
+    if (!(p->zoom > 0 && p->zoom <= 8 && fabsf(p->angle) <= 360 && fabsf(p->shear) <= 4)) return 0;
+    if (!ui.masks) return 1;
+    const char *s = Ini_GetValue(ini, "mask");
+    while (s && *s && p->vertices < MAX_POINTS) {
+        for (int j = 0; j < 2; j++) {
+            char *end;
+            long value = strtol(s, &end, 10);
+            if (end == s || value < 0 || value > (j ? p->h : p->w)) return 0;
+            p->points[p->vertices][j] = (int)value;
+            while (*end == ' ' || *end == '\t')
+                end++;
+            if (*end != ',' && (j == 0 || *end)) return 0;
+            s = *end ? end + 1 : end;
+        }
+        p->vertices++;
+    }
+    return p->vertices >= 3 && !*s;
+}
+
+static int read_layout(const char *file)
+{
+    Ini *ini = Ini_Open(file);
+    if (!ini) return 0;
+    int ok = read_pane(ini, STAGE_PANE);
+    for (int i = 0; ok && i < 20; i++)
+        ok = read_pane(ini, i);
+    for (int i = 0; ok && i < ui.cells; i++)
+        ok = read_pane(ini, ui.grid + i);
+    for (int i = LARGE_GRID; ok && ui.paging && i < PANE_COUNT; i++)
+        if (!ui.panes[i].w && !read_pane(ini, i)) ui.paging = 0;
+    Ini_Free(ini);
+    return ok;
+}
+
+Bg *MotifUI_Background(Bg *fallback)
+{
+    return ui.comic_bg ? ui.comic_bg : fallback;
+}
+
+void MotifUI_StartBackground(Bg *bg)
+{
+    int comic = ui.comic_bg && (bg == ui.comic_bg || bg == g_game->title_bg);
+    int ticks = comic && ui.active_comic_bg ? ui.active_comic_bg->ticks : 0;
+    Bg_Reset(bg);
+    if (comic) {
+        bg->ticks = ticks;
+        ui.active_comic_bg = bg;
+    }
+}
+
+void MotifUI_Reload(Ini *ini)
+{
+    if (ui.art || (!ui.selection && !ui.options)) return;
+    ui.art = Sff_Load(ui.file);
+    if (find(ui.art, 1, 0) < 0) {
+        Log_Printf("UI extension unavailable, using motif defaults\n");
+        MotifUI_Unload();
+        return;
+    }
+    g_motifOptions.enabled = ui.options && find(ui.art, 30, 6) >= 0 &&
+                             find(ui.art, 35, 0) >= 0 && find(ui.art, 35, 1) >= 0;
+    for (int i = 0; i <= 20; i++) {
+        if (find(ui.art, 34, i) < 0) g_motifOptions.enabled = 0;
+    }
+    for (int i = 0; i < 6; i++) {
+        if (find(ui.art, 30, i) < 0 || find(ui.art, 31, i) < 0 || find(ui.art, 32, i) < 0 ||
+            (i < 4 && find(ui.art, 33, i) < 0))
+            g_motifOptions.enabled = 0;
+    }
+    g_motifOptions.controller = g_motifOptions.enabled && find(ui.art, 36, 0) >= 0 &&
+                                find(ui.art, 36, 1) >= 0 && find(ui.art, 36, 2) >= 0;
+    if (find(ui.art, 1, 1) < 0) ui.selection = 0;
+    for (int i = 0; ui.selection && i <= STAGE_PANE; i++) {
+        if (!ui.panes[i].w) continue;
+        for (int group = 10; group <= 13; group++)
+            if (find(ui.art, group, i) < 0) ui.selection = 0;
+    }
+    if (ui.paging && (find(ui.art, 16, 0) < 0 || find(ui.art, 16, 1) < 0)) ui.paging = 0;
+    for (int i = DUAL_GRID; ui.paging && i < PANE_COUNT; i++)
+        for (int group = 10; group <= 13; group++)
+            if (find(ui.art, group, i) < 0) ui.paging = 0;
+    if (ui.comic && ini && (ui.selection || g_motifOptions.enabled))
+        ui.comic_bg = Bg_Load("ComicBG", ini, g_game->motif_dir, g_game->motif_sprites, g_game->motif_anims);
+}
+
+void MotifUI_Load(Ini *ini)
+{
+    char file[240], path[512];
+    int version = 0;
+    MotifUI_Free();
+    if (Ini_SelectGroup(ini, "MugenA Extensions") < 0) return;
+    Ini_GetInt(ini, "version", &version);
+    if (version != 1) return;
+    Ini_GetIntDef(ini, "transition.enabled", &version, 1);
+    if (!version) g_titleExtras.transition_ticks = 0;
+    Ini_GetIntDef(ini, "ui.font", &ui.font, 1);
+    if (ui.font < 0 || ui.font >= 10 || !g_game->motif_fonts[ui.font] || strlen(g_game->motif_dir) > 260 ||
+        !Ini_GetString(ini, "ui.sff", file, sizeof(file)))
+        return;
+    Path_Join(file, g_game->motif_dir, ui.file);
+    Ini_GetInt(ini, "comic.bg", &ui.comic);
+    Ini_GetInt(ini, "menu.wide", &ui.wide_menu);
+    Ini_GetInt(ini, "versus.wide", &ui.wide_versus);
+    Ini_GetInt(ini, "select.advanced", &ui.selection);
+    Ini_GetInt(ini, "select.pages", &ui.paging);
+    Ini_GetInt(ini, "portrait.mask", &ui.masks);
+    Ini_GetInt(ini, "character.preview", &ui.actors);
+    Ini_GetInt(ini, "character.palette", &ui.palette);
+    Ini_GetInt(ini, "character.action", &ui.action);
+    Ini_GetInt(ini, "stage.preview", &ui.stages);
+    Ini_GetIntDef(ini, "reflection.period", &ui.shine, 180);
+    int rows = g_game->select_info.rows, cols = g_game->select_info.columns;
+    if (rows > 0 && cols > 0 && rows <= SELECT_SOLO_SIZE / cols) ui.cells = rows * cols;
+    Ini_GetIntDef(ini, "grid.start", &ui.grid, 20);
+    if (ui.selection && ui.cells > 0 && ui.cells <= SELECT_SOLO_SIZE && ui.grid >= 20 &&
+        ui.grid <= STAGE_PANE - ui.cells && Ini_GetString(ini, "select.layout", file, sizeof(file))) {
+        Path_Join(file, g_game->motif_dir, path);
+        ui.selection = read_layout(path);
+        if (ui.selection) {
+            ui.motion = calloc(ui.cells, sizeof(*ui.motion));
+            if (!ui.motion) ui.selection = 0;
+        }
+    } else
+        ui.selection = 0;
+#ifdef MUGEN_PLATFORM_ANDROID
+    MotifOptions *menu = &g_motifOptions;
+    Ini_GetInt(ini, "options.advanced", &ui.options);
+    if (Ini_Scanf(ini, "options.rows", "%i,%i,%i,%i", &menu->center_x, &menu->center_y, &menu->spacing,
+                  &menu->width) != 4 ||
+        menu->width < 1 || menu->width > 4096 || menu->spacing < 1 || menu->spacing > 2048)
+        ui.options = 0;
+    for (int i = 0; i < 6; i++) {
+        char key[32];
+        sprintf(key, "options.card.%d", i + 1);
+        if (Ini_Scanf(ini, key, "%i,%i", &menu->cards[i][0], &menu->cards[i][1]) != 2) ui.options = 0;
+    }
+#endif
+    MotifUI_Reload(ini);
+}
+
+/* The engine keeps a single flat roster for selection, VS and match loading.
+ * Only the visible panes are shared between pages. Allocate before loading
+ * any sprites, so both the cells and their pose frames use the same indices. */
+int MotifUI_ResizeRoster(Ini *select)
+{
+    if (!ui.paging || !MotifUI_SelectionEnabled()) return 1;
+    int entries = 0;
+    while (Ini_NextLine(select)) entries++;
+    Ini_Rewind(select);
+    if (entries <= ui.cells) return 1;
+    if (entries > INT_MAX - (SELECT_PAGE_COLUMNS - 1)) return 0;
+    int capacity = entries < SELECT_SOLO_SIZE ? SELECT_SOLO_SIZE : entries;
+    int rows = (capacity + SELECT_PAGE_COLUMNS - 1) / SELECT_PAGE_COLUMNS;
+    capacity = rows * SELECT_PAGE_COLUMNS;
+    SelectCell *cells = calloc(capacity, sizeof(*cells));
+    Motion *motion = calloc(capacity, sizeof(*motion));
+    if (!cells || !motion) {
+        free(cells);
+        free(motion);
+        return 0;
+    }
+    free(g_selectCells);
+    free(ui.motion);
+    g_selectInfo->cells = g_selectCells = cells;
+    g_selectInfo->columns = g_selectColumns = SELECT_PAGE_COLUMNS;
+    g_selectInfo->rows = g_selectRows = rows;
+    ui.motion = motion;
+    ui.cells = capacity;
+    ui.grid = LARGE_GRID;
+    return 1;
+}
+
+/* Broken entries must not generate empty pages. Keep randomselect in its
+ * original order, giving real fighters priority in a full fixed grid. */
+int MotifUI_FinishRoster(void)
+{
+    if (!ui.paging || ui.cells <= SELECT_SOLO_SIZE) return 0;
+    int paged = g_game->char_count > SELECT_SOLO_SIZE;
+    int random_slots = SELECT_SOLO_SIZE - g_game->char_count;
+    int count = 0;
+    for (int i = 0; i < ui.cells; i++) {
+        SelectCell *cell = &g_selectCells[i];
+        if (cell->char_index == SELECT_CELL_EMPTY) continue;
+        if (cell->char_index == SELECT_CELL_RANDOM && !paged) {
+            if (!random_slots) {
+                cell->char_index = SELECT_CELL_EMPTY;
+                continue;
+            }
+            random_slots--;
+        }
+        if (count != i) {
+            if (cell->char_index >= 0) g_game->char_info[cell->char_index].cell = count;
+            g_selectCells[count] = *cell;
+            ui.motion[count] = ui.motion[i];
+            *cell = (SelectCell){.char_index = SELECT_CELL_EMPTY};
+        }
+        count++;
+    }
+    if (paged) return count;
+    g_selectInfo->rows = g_selectRows = SELECT_SOLO_SIZE / SELECT_PAGE_COLUMNS;
+    ui.cells = SELECT_SOLO_SIZE;
+    return 0;
+}
+
+/* Read only the requested AIR action, with a bounded list of SFF pairs.
+ * The normal selection loader retains ownership of all character sprites. */
+void MotifUI_Preview(Ini *def, Stream *zip, const char *dir, int cell, int *pairs)
+{
+    if (!ui.selection || !ui.art || !ui.actors || cell < 0 || cell >= ui.cells) return;
+    Motion *motion = &ui.motion[cell];
+    memset(motion, 0, sizeof(*motion));
+    char file[240], path[512], action[48];
+    Ini *air = NULL;
+    if (Ini_GetString(def, "anim", file, sizeof(file))) {
+        Str_Unquote(file);
+        if (zip) {
+            if (Stream_ZipLoad(zip, file)) {
+                air = Ini_Parse(zip, INI_MODE_READ);
+                Stream_ZipUnload(zip);
+            }
+        } else if (strlen(dir) < 260) {
+            Path_Join(file, dir, path);
+            air = Ini_Open(path);
+        }
+    }
+    sprintf(action, "Begin Action %d", ui.action);
+    if (air && Ini_SelectGroup(air, action) >= 0) {
+        for (const char *line = Ini_FirstLine(air); line && motion->count < UI_PREVIEW_FRAMES;
+             line = Ini_NextLine(air)) {
+            Pose *pose = &motion->frames[motion->count];
+            int ticks;
+            if (sscanf(line, "%d ,%d ,%d ,%d ,%d", &pose->group, &pose->number, &pose->dx, &pose->dy, &ticks) !=
+                    5 ||
+                pose->group < 0 || pose->number < 0 || ticks == 0)
+                continue;
+            motion->duration += ticks > 0 && ticks <= 600 ? ticks : 60;
+            pose->end = motion->duration;
+            motion->count++;
+            if (ticks < 0) break;
+        }
+    }
+    if (air) Ini_Free(air);
+    if (!motion->count) {
+        motion->frames[0] = (Pose){0, 0, 0, 0, 1};
+        motion->duration = motion->count = 1;
+    }
+    for (int i = 0; i < motion->count; i++) {
+        Pose *pose = &motion->frames[i];
+        int *p = pairs;
+        while (*p != -1 && (p[0] != pose->group || p[1] != pose->number))
+            p += 2;
+        if (*p == -1) {
+            p[0] = pose->group;
+            p[1] = pose->number;
+            p[2] = -1;
+        }
+    }
+}
+
+/* The comic tiles follow the render target. Other artwork stays on the
+ * original 1280-wide canvas, except for the independently anchored corners. */
+int MotifUI_WideMenu(void)
+{
+#ifdef MUGEN_PLATFORM_ANDROID
+    return ui.wide_menu && ui.comic_bg && g_motifOptions.enabled &&
+           (g_game->screen_kind == 1 || g_game->screen_kind == 3 ||
+            g_game->screen_kind == SCREEN_KIND_ONLINE ||
+            (g_game->screen_kind == 9 && ui.wide_versus) ||
+            (g_game->screen_kind == 2 && MotifUI_SelectionEnabled())) &&
+           g_game->motif_coord[0] == 1280 && g_game->motif_coord[1] == 720 &&
+           g_androidWideWidth > 0;
+#else
+    return 0;
+#endif
+}
+
+float MotifUI_Inset(void)
+{
+    if (!MotifUI_WideMenu() || g_game->motif_scale <= 0) return 0;
+    return fmaxf(0, (g_targetWidth / (float)g_game->motif_scale - 1280) * .5f);
+}
+
+void MotifUI_TitleCorners(void)
+{
+    float inset=MotifUI_Inset();
+    if (!inset) return;
+    SpriteSet *sprites=g_game->motif_sprites;
+    int index=find(sprites,1,4);
+    if (index<0) return;
+    float s=(float)g_game->motif_scale;
+    int left=g_clipX1, right=g_clipX2;
+    int mid=g_targetWidth/2;
+    Gfx_SetClipRect(left,g_clipY1,mid,g_clipY2);
+    Sprite_DrawAt(sprites,index,0,0,s,s);
+    Gfx_SetClipRect(mid,g_clipY1,right,g_clipY2);
+    Sprite_DrawAt(sprites,index,2*inset*s,0,s,s);
+    Gfx_SetClipRect(left,g_clipY1,right,g_clipY2);
+}
+
+static void draw_corners(void)
+{
+    if (!ui.wide_menu) return;
+    int left = find(ui.art, 1, 3), right = find(ui.art, 1, 4);
+    if (left < 0 || right < 0) return;
+    float s = (float)g_game->motif_scale;
+    Sprite_DrawAt(ui.art, left, 0, 0, s, s);
+    Sprite_DrawAt(ui.art, right, g_targetWidth - 380*s, 440*s, s, s);
+}
+
+/* Anchor the decorations behind the VS panels. At 16:9 their edges
+ * overlap the portrait and nameplate. The loading meter uses layer 1. */
+void MotifUI_Versus(void)
+{
+    if (!ui.wide_versus) return;
+    SpriteSet *sprites = g_game->motif_sprites;
+    float inset = MotifUI_Inset();
+    int index = find(sprites, 4, inset > 0 ? 1 : 0);
+    if (index < 0) return;
+    if (inset > 0) draw_corners();
+    float scale = (float)g_game->motif_scale;
+    Sprite_DrawAt(sprites, index, inset * scale, 0, scale, scale);
+}
+
+static void draw_art(int group, int key, float x, float y, float scale, int alpha)
+{
+    int index = find(ui.art, group, key);
+    if (index < 0) return;
+    float s = (float)g_game->motif_scale;
+    float inset=MotifUI_Inset();
+    if (inset && group==1 && key==0 && find(ui.art,1,2)>=0 &&
+        find(ui.art,1,3)>=0 && find(ui.art,1,4)>=0) {
+        draw_corners();
+        index=find(ui.art,1,2);
+    }
+    x+=group==35 && key==0 ? inset*2 : inset;
+    if (alpha < 256)
+        Sprite_DrawAlpha(ui.art, index, x * s, y * s, scale * s, scale * s, alpha, 256);
+    else
+        Sprite_DrawAt(ui.art, index, x * s, y * s, scale * s, scale * s);
+}
+
+void MotifUI_Art(int group, int number, float x, float y) { draw_art(group, number, x, y, 1, 256); }
+
+/* Anchor to the visible frame, including the extra width of Fit device. */
+void MotifUI_MenuHints(void)
+{
+    int index = find(ui.art, 35, 2);
+    if (index < 0) return;
+    float scale = (float)g_game->motif_scale;
+    Sprite_DrawAt(ui.art, index, g_targetWidth - 274 * scale,
+                  g_targetHeight - 74 * scale, scale, scale);
+}
+
+void MotifUI_Text(const char *text, float x, float y, float width, float height, int bank)
+{
+    Font *font = g_game->motif_fonts[ui.font];
+    if (!font || !text || !text[0] || font->size_h <= 0 || width <= 0 || height <= 0) return;
+    float s = (float)g_game->motif_scale;
+    float sy = height / font->size_h;
+    float sx = fminf(sy, width / fmaxf(1, Font_TextWidth(text, font)));
+    Font_DrawTextScaled(text, font, (x + MotifUI_Inset()) * s, (y + height * .5f) * s, sx * s, sy * s, FONT_ALIGN_CENTER, bank, 256,
+                        256, 256);
+}
+
+void MotifUI_Row(int id, float x, float y, float scale) { draw_art(33, id, x, y, scale, 256); }
+
+void MotifUI_Meter(int level) { MotifUI_Art(34, level < 0 ? 0 : level > 20 ? 20 : level, 445, 514); }
+
+/* Intersect a horizontal band with the polygon. A notch can split the
+ * visible area, so pair sorted intersections instead of using a hull. */
+static int intersections(const Pane *p, float y, float *cuts)
+{
+    if (!p->vertices) {
+        cuts[0] = 0;
+        cuts[1] = p->w;
+        return 2;
+    }
+    int count = 0;
+    for (int i = 0, j = p->vertices - 1; i < p->vertices; j = i++) {
+        const int *a = p->points[i], *b = p->points[j];
+        if ((a[1] > y) == (b[1] > y)) continue;
+        float x = a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+        int k = count++;
+        while (k && cuts[k - 1] > x) {
+            cuts[k] = cuts[k - 1];
+            k--;
+        }
+        cuts[k] = x;
+    }
+    return count;
+}
+
+static void masked_image(const Pane *p, SpriteSet *set, int index, int flip)
+{
+    Sprite *sp = sprite(set, index);
+    if (sp->w <= 0 || sp->h <= 0) return;
+    float s = (float)g_game->motif_scale;
+    float size = fmaxf((float)p->w / sp->w, (float)p->h / sp->h) * p->zoom;
+    DrawParams dp;
+    DrawParams_Init(&dp);
+    dp.scale_x = (flip ? -size : size) * s;
+    dp.scale_y = size * s;
+    float origin = p->x + MotifUI_Inset();
+    dp.x = (origin + p->w * .5f) * s + (sp->x - sp->w * .5f) * dp.scale_x;
+    dp.y = (p->y + p->h * .5f) * s + (sp->y - sp->h * .5f) * dp.scale_y;
+    dp.angle = p->angle;
+    dp.shear_x = p->shear;
+    int left = g_clipX1, top = g_clipY1, right = g_clipX2, bottom = g_clipY2;
+    int bands = p->vertices ? (int)fminf(64, ceilf(p->h / 3.f)) : 1;
+    for (int b = 0; b < bands; b++) {
+        int y1 = (int)roundf((p->y + (float)b * p->h / bands) * s);
+        int y2 = (int)roundf((p->y + (float)(b + 1) * p->h / bands) * s);
+        if (y1 < top) y1 = top;
+        if (y2 > bottom) y2 = bottom;
+        if (y2 <= y1) continue;
+        float cuts[MAX_POINTS];
+        int n = intersections(p, (b + .5f) * p->h / bands, cuts);
+        for (int j = 1; j < n; j += 2) {
+            int x1 = (int)ceilf((origin + cuts[j - 1] + 1) * s);
+            int x2 = (int)floorf((origin + cuts[j] - 1) * s);
+            if (x1 < left) x1 = left;
+            if (x2 > right) x2 = right;
+            if (x2 <= x1) continue;
+            Gfx_SetClipRect(x1, y1, x2, y2);
+            Sprite_Draw(set, index, &dp);
+        }
+    }
+    Gfx_SetClipRect(left, top, right, bottom);
+}
+
+static void draw_pane(int id, SpriteSet *set, int index, int flip, int focus, int ticks)
+{
+    Pane *pane = &ui.panes[id];
+    int x = pane->x - 14, y = pane->y - 14;
+    MotifUI_Art(10, id, x, y);
+    if (index >= 0) masked_image(pane, set, index, flip);
+    draw_art(11, id, x, y, 1, 162);
+    if (ui.shine > 0) {
+        float s = (float)g_game->motif_scale;
+        float phase = (float)(ticks % ui.shine) / ui.shine;
+        float inset = MotifUI_Inset();
+        int a = (int)((inset + phase * g_game->motif_coord[0] * 1.4f - 90) * s);
+        int b = a + (int)(42 * s);
+        int left = g_clipX1, right = g_clipX2;
+        if (a < left) a = left;
+        if (b > right) b = right;
+        if (a < b && b > (inset + pane->x) * s && a < (inset + pane->x + pane->w) * s) {
+            Gfx_SetClipRect(a, g_clipY1, b, g_clipY2);
+            draw_art(11, id, x, y, 1, 138);
+            Gfx_SetClipRect(left, g_clipY1, right, g_clipY2);
+        }
+    }
+    if (focus >= 0) MotifUI_Art(12 + focus, id, x, y);
+}
+
+static void actor(const Pane *p, int cell, int team, int ticks, int palette)
+{
+    Motion *motion = &ui.motion[cell];
+    SpriteSet *set = g_selectCells[cell].sprites;
+    if (!motion->duration || p->actor[2] <= 0 || !set) return;
+    int time = ticks % motion->duration;
+    float scale = 0, extent = 0;
+    Pose *pose = NULL;
+    int index = -1;
+    for (int i = 0; i < motion->count; i++) {
+        Pose *frame = &motion->frames[i];
+        int key = find(set, frame->group, frame->number);
+        if (key < 0) continue;
+        Sprite *sp = sprite(set, key);
+        scale = fmaxf(scale, fmaxf(sp->h, sp->w));
+        /* Reserve the widest frame at the screen edge so the axis stays
+         * fixed throughout the action, including when facing left. */
+        extent = fmaxf(extent, (sp->x ? sp->x : sp->w * .5f) - frame->dx);
+        if (!pose || pose->end <= time) {
+            pose = frame;
+            index = key;
+        }
+    }
+    if (!pose || scale < 1) return;
+    float s = (float)g_game->motif_scale, factor = p->actor[2] / scale;
+    float dir = team ? -1 : 1;
+    Sprite *sp = sprite(set, index);
+    float ax = sp->x ? 0 : -sp->w * .5f;
+    float ay = sp->y ? 0 : -sp->h;
+    float margin = extent * factor + 5;
+    float x = team ? fminf(p->actor[0], g_game->motif_coord[0] - margin) : fmaxf(p->actor[0], margin);
+    /* P1, P2, the grid and the portrait can share this very sprite. */
+    int original = sp->pal_index;
+    if (palette && original >= 0) SpriteSet_LinkPalette(set, sp, 1, palette);
+    Sprite_DrawAt(set, index, (MotifUI_Inset() + x + (ax + pose->dx) * factor * dir) * s,
+                  (p->actor[1] + (ay + pose->dy) * factor) * s, dir * factor * s, factor * s);
+    sp->pal_index = original;
+}
+
+static void draw_team(CharselState *state, int team, int ticks)
+{
+    int count = 1;
+    for (int i = 0; i < 2; i++) {
+        CharselCursor *cursor = &state->cursors[i];
+        if (cursor->team == team && cursor->count > count && cursor->count <= 4) count = cursor->count;
+    }
+    for (int i = 0; i < 4; i++)
+        if (state->boxes[team][i].state && count < i + 1) count = i + 1;
+    int first = team * 10 + count * (count - 1) / 2;
+    for (int i = 0; i < count; i++) {
+        CharselBox *box = &state->boxes[team][i];
+        int id = first + i;
+        Pane *p = &ui.panes[id];
+        int cell = box->sel_cell;
+        SelectCell *fighter = box->state && cell >= 0 && cell < ui.cells ? &g_selectCells[cell] : NULL;
+        SpriteSet *set = fighter ? fighter->sprites : NULL;
+        int face = find(set, 9000, 1);
+        if (face < 0) face = find(set, 9000, 0);
+        draw_pane(id, set, face, team, box->state == CHARSEL_BOX_ACTIVE ? team : -1, ticks);
+        const SelectColor *color = Select_GetColor(team, i);
+        if (fighter && ui.actors) actor(p, cell, team, ticks, color->palette);
+        MotifUI_Text(team ? "P2" : "P1", p->x + p->w * (team ? .88f : .12f), p->name[1], p->w * .23f, p->w * .12f,
+                     team + 1);
+        if (fighter)
+            MotifUI_Text(fighter->name, p->name[0], p->name[1] - p->name[3] * .42f, p->name[2], p->name[3] * 1.22f,
+                         0);
+    }
+    /* Draw last so a neighboring shard never covers the arrows. */
+    for (int i = 0; i < count; i++) {
+        int number = Select_GetColor(team, i)->number;
+        if (!number || state->boxes[team][i].state != CHARSEL_BOX_ACTIVE) continue;
+        Pane *p = &ui.panes[first + i];
+        float k = fminf(1.12f, p->w / 184.f);
+        float x = p->x + p->w * (team ? .42f : .58f), y = p->y + p->h - 24 * k;
+        char label[12];
+        sprintf(label, "%d", number);
+        draw_art(14, team, x - 80 * k, y - 31 * k, k, 256);
+        MotifUI_Text(label, x, y, 55 * k, 32 * k, team + 1);
+    }
+}
+
+/* Prefer an explicit preview in the stage DEF. Otherwise read the first
+ * static background layer. Keep at most the currently shown stage. */
+static void load_stage(int stage)
+{
+    MotifUI_ClearStage();
+    ui.last_stage = stage;
+    const char *file = g_game->select_screen[stage].path;
+    Ini *ini = Ini_Open(file);
+    if (!ini) return;
+    char path[512], dir[512], base[512], sff[240] = {0};
+    int selected[3] = {-1, 0, -1};
+    if (Ini_SelectGroup(ini, "BGdef") >= 0) {
+        Ini_GetString(ini, "spr", sff, sizeof(sff));
+        if (Ini_Scanf(ini, "preview.spr", "%i,%i", selected, selected + 1) != 2) {
+            selected[0] = -1;
+            ini->group = -1;
+            const char *header;
+            while ((header = Ini_NextGroup(ini))) {
+                if (!Str_StartsWithI(header, "[BG ") && !Str_StartsWithI(header, "[BG]")) continue;
+                if (Ini_Scanf(ini, "spriteno", "%i,%i", selected, selected + 1) == 2) break;
+                selected[0] = -1;
+            }
+        }
+    }
+    Ini_Free(ini);
+    Str_Unquote(sff);
+    if (!sff[0] || selected[0] < 0 || selected[1] < 0) return;
+    Path_Split(file, dir, base);
+    if (strlen(dir) + strlen(sff) + 2 > sizeof(path)) return;
+    Path_Join(sff, dir, path);
+    Stream *stream = Stream_OpenFile(sff, "rb");
+    if (!stream) stream = Stream_OpenFile(path, "rb");
+    if (!stream) return;
+    ui.stage = Sff_LoadSelected(stream, selected);
+    Stream_Close(stream);
+    ui.stage_group = selected[0];
+    ui.stage_number = selected[1];
+}
+
+int MotifUI_SelectionEnabled(void)
+{
+    return ui.art && ui.selection && g_selectColumns > 0 && g_selectRows > 0 &&
+           g_selectRows <= ui.cells / g_selectColumns && ui.cells == g_selectRows * g_selectColumns;
+}
+
+int MotifUI_PaletteEnabled(void)
+{
+    return ui.palette && ui.actors && MotifUI_SelectionEnabled() &&
+           find(ui.art, 14, 0) >= 0 && find(ui.art, 14, 1) >= 0;
+}
+
+static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, int view)
+{
+    int dual = pages->size == SELECT_DUAL_SIZE;
+    int size = pages->slots ? pages->size : ui.cells;
+    int start = dual ? DUAL_GRID + view * SELECT_DUAL_SIZE : ui.grid;
+    int first = pages->slots ? pages->cursor[view] / size * size : 0;
+    int active = -1;
+    if (dual)
+        MotifUI_Art(16, view, 420, view ? 487 : 76);
+    else if (pages->slots)
+        draw_art(16, 0, 497, 73, .65f, 256);
+    for (int slot = 0; slot < size; slot++) {
+        int i = first + slot;
+        int id = start + slot;
+        Pane *p = &ui.panes[id];
+        if (pages->slots && i >= pages->slots) {
+            if (g_selectInfo->show_empty_boxes) draw_pane(id, NULL, -1, 0, -1, ticks);
+            continue;
+        }
+        int cell = Select_IconForCell(i, ticks), focus = -1;
+        int marked[2] = {0};
+        for (int t = 0; t < 2; t++) {
+            for (int n = 0; n < 4; n++) {
+                CharselBox *box = &state->boxes[t][n];
+                if (box->state == CHARSEL_BOX_NONE || box->cell != i) continue;
+                int player = dual ? box->side : t;
+                if (dual && player != view) continue;
+                marked[player] = box->state;
+                if (box->state == CHARSEL_BOX_ACTIVE || focus < 0) focus = player;
+                if (g_selectCells[i].char_index >= 0 && box->sel_cell >= 0 && box->sel_cell < ui.cells)
+                    cell = box->sel_cell;
+            }
+        }
+        if (cell < 0 || cell >= ui.cells) cell = i;
+        SelectCell *item = &g_selectCells[cell];
+        if (item->char_index == SELECT_CELL_EMPTY && !g_selectInfo->show_empty_boxes) continue;
+        SpriteSet *set = item->sprites;
+        int icon = find(set, 9000, 0);
+        if (icon < 0) icon = find(set, 9000, 1);
+        int flip = dual ? view : slot % g_selectColumns >= g_selectColumns / 2;
+        if (dual && marked[view] == CHARSEL_BOX_ACTIVE) focus = -1;
+        draw_pane(id, set, icon, flip, focus, ticks);
+        if (item->char_index == SELECT_CELL_RANDOM)
+            MotifUI_Text("?", p->x + p->w * .5f, p->y + p->h * .5f, p->w * .5f, p->h * .7f, 0);
+        for (int t = 0; t < 2; t++) {
+            if (!marked[t]) continue;
+            if (dual && marked[t] == CHARSEL_BOX_ACTIVE) {
+                active = id;
+                continue;
+            }
+            const char *badge = marked[t] == CHARSEL_BOX_DONE ? (t ? "P2+" : "P1+") : (t ? "P2" : "P1");
+            MotifUI_Text(badge, p->x + (t ? .78f : .22f) * p->w, p->y + p->h * .15f, p->w * .54f, p->h * .27f,
+                         t + 1);
+        }
+    }
+    /* Keep the active rim above the neighboring shards in the player grids. */
+    if (active >= 0) {
+        Pane *p = &ui.panes[active];
+        MotifUI_Art(12 + view, active, p->x - 14, p->y - 14);
+        MotifUI_Text(view ? "P2" : "P1", p->x + p->w * .5f, p->y + 4, 42, 21, view + 1);
+    }
+}
+
+void MotifUI_Select(CharselState *state, int ticks, const SelectPages *pages)
+{
+    if (g_game->skip_draw) return;
+    MotifUI_Art(1, 0, 0, 0);
+    MotifUI_Art(1, 1, 0, 0);
+    for (int t = 0; t < 2; t++)
+        draw_team(state, t, ticks);
+    draw_grid(state, ticks, pages, 0);
+    if (pages->size == SELECT_DUAL_SIZE) draw_grid(state, ticks, pages, 1);
+    int stage = state->stage_select_shown ? state->stage : 0;
+    if (stage < 0 || stage >= g_game->stage_count) stage = -1;
+    if (ui.stages && stage >= 0 && stage != ui.last_stage) load_stage(stage);
+    int index = stage >= 0 ? find(ui.stage, ui.stage_group, ui.stage_number) : -1;
+    draw_pane(STAGE_PANE, ui.stage, index, 0, state->stage_select_shown ? 0 : -1, ticks);
+    Pane *p = &ui.panes[STAGE_PANE];
+    MotifUI_Text("STAGE", p->x + p->w * .5f, p->y + 14, 150, 26, 1);
+    const char *label = stage >= 0 ? g_game->select_screen[stage].name : "RANDOM";
+    MotifUI_Text(label, p->x + p->w * .5f, p->y + p->h - 14, p->w * .74f, 34, 0);
+}

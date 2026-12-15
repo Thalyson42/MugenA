@@ -3,7 +3,7 @@
 
 #include "mugen.h"
 
-BgmSubsystem g_bgmSdlmixSubsystem = { Bgm_BuiltinVersion, Sdlmix_Extensions, Sdlmix_Init, Stub_ReturnZero, Sdlmix_Create, Sdlmix_Destroy, Sdlmix_IsPlaying, Sdlmix_Start, Sdlmix_Stop, Sdlmix_Rewind, Sdlmix_Seek, Sdlmix_Open, Sdlmix_Close, Sdlmix_GetVolume, Sdlmix_SetVolume, Sdlmix_GetLoopFlag, Sdlmix_SetLoopFlag, Sdlmix_GetLoopPoints, Sdlmix_SetLoopPoints, Sdlmix_SetEndCallback, Sdlmix_StrError, Sdlmix_Read, NULL, Sdlmix_Poll, Sdlmix_IsPaused, Sdlmix_Pause, Sdlmix_Resume, Sdlmix_SetMute, Sdlmix_GetMute, NULL }; /* 0x004f17a0 */
+BgmSubsystem g_bgmSdlmixSubsystem = { Bgm_BuiltinVersion, Sdlmix_Extensions, Sdlmix_Init, (BgmPluginDeinitFn)Stub_ReturnZero, Sdlmix_Create, Sdlmix_Destroy, Sdlmix_IsPlaying, Sdlmix_Start, Sdlmix_Stop, Sdlmix_Rewind, Sdlmix_Seek, Sdlmix_Open, Sdlmix_Close, Sdlmix_GetVolume, Sdlmix_SetVolume, Sdlmix_GetLoopFlag, Sdlmix_SetLoopFlag, Sdlmix_GetLoopPoints, Sdlmix_SetLoopPoints, Sdlmix_SetEndCallback, Sdlmix_StrError, Sdlmix_Read, NULL, Sdlmix_Poll, Sdlmix_IsPaused, Sdlmix_Pause, Sdlmix_Resume, Sdlmix_SetMute, Sdlmix_GetMute, NULL }; /* 0x004f17a0 */
 BgmSubsystem g_bgmMpg123Subsystem = { Bgm_BuiltinVersion, Mpg123_Extensions, Mpg123_Init, Mpg123_Deinit, Mpg123_Create, Mpg123_Destroy, Mpg123_IsPlaying, Mpg123_Start, Mpg123_Stop, Mpg123_Rewind, Mpg123_Seek, Mpg123_Open, Mpg123_Close, Mpg123_GetVolume, Mpg123_SetVolume, Mpg123_GetLoopFlag, Mpg123_SetLoopFlag, Mpg123_GetLoopPoints, Mpg123_SetLoopPoints, Mpg123_SetEndCallback, Mpg123_StrError, Mpg123_Read, Mpg123_GetFormatOf, NULL, NULL, NULL, NULL, NULL, NULL, NULL }; /* 0x004f1818 */
 const ResamplerVtbl g_resamplerVtbl = { Resampler_Open, Resampler_Create, Resampler_Close, Resampler_InputNeeded, Resampler_State, Resampler_Write, Resampler_Read, Resampler_InFormat, Resampler_OutFormat, Resampler_Reset, Resampler_InBlock, Resampler_OutBlock }; /* 0x004f1890 */
 SpriteEncodeFn g_spriteEncoders[13] = { NULL, NULL, (SpriteEncodeFn)Rle8_Encode, (SpriteEncodeFn)Rle5_Encode, (SpriteEncodeFn)Lz5_Encode, NULL, NULL, NULL, NULL, NULL, (SpriteEncodeFn)Png_Encode8, (SpriteEncodeFn)Png_Encode24, (SpriteEncodeFn)Png_Encode32 }; /* 0x004f19e0 */
@@ -32,35 +32,20 @@ int g_keyboardKeepRepeat = 1; /* 0x00500178 */
 int g_keyboardNoReleases = 1; /* 0x0050017c */
 GfxClearFn g_gfxClear = (GfxClearFn)Gfx_SoftClear; /* 0x00500b8c */
 const char * g_fontDefaultDirs[2] = { "", NULL }; /* 0x00500d94 */
-GfxClearFn g_gfxClearFns[GFX_RENDERER_COUNT] = { (GfxClearFn)Gfx_SoftClear, (GfxClearFn)Gfx_SoftClear, (GfxClearFn)Gfx_GlClear, (GfxClearFn)Stub_Nop }; /* 0x00500d9c */
-GfxFn g_gfxPutPixelFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftPutPixel, (GfxFn)Gfx_SoftPutPixel, (GfxFn)Gfx_GlPutPixel, (GfxFn)Stub_Nop }; /* 0x00500dac */
+/* The per-renderer tables g_gfx*Fns[GFX_RENDERER_COUNT] (0x00500d9c..0x00500ed0) are now the Renderer tables of render/renderer_soft.c, renderer_gl.c and renderer.c (P6). */
 GfxFn g_gfxPutPixel = (GfxFn)Gfx_SoftPutPixel; /* 0x00500dbc */
-GfxFn g_gfxAddPixelFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftAddPixel, (GfxFn)Gfx_SoftAddPixel, (GfxFn)Gfx_GlAddPixel, (GfxFn)Stub_Nop }; /* 0x00500dc0 */
 GfxFn g_gfxAddPixel = (GfxFn)Gfx_SoftAddPixel; /* 0x00500dd0 */
-GfxFn g_gfxInvertPixelFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftInvertPixel, (GfxFn)Gfx_SoftInvertPixel, (GfxFn)Gfx_GlInvertPixel, (GfxFn)Stub_Nop }; /* 0x00500dd4 */
 GfxFn g_gfxInvertPixel = (GfxFn)Gfx_SoftInvertPixel; /* 0x00500de4 */
-GfxFn g_gfxDrawLineFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftDrawLine, (GfxFn)Gfx_SoftDrawLine, (GfxFn)Gfx_GlDrawLine, (GfxFn)Stub_Nop }; /* 0x00500de8 */
 GfxFn g_gfxDrawLine = (GfxFn)Gfx_SoftDrawLine; /* 0x00500df8 */
-GfxFn g_gfxDrawLineAddFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftDrawLineAdd, (GfxFn)Gfx_SoftDrawLineAdd, (GfxFn)Gfx_GlDrawLineAdd, (GfxFn)Stub_Nop }; /* 0x00500dfc */
 GfxFn g_gfxDrawLineAdd = (GfxFn)Gfx_SoftDrawLineAdd; /* 0x00500e0c */
-GfxFn g_gfxDrawRectFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftDrawRect, (GfxFn)Gfx_SoftDrawRect, (GfxFn)Gfx_GlDrawRect, (GfxFn)Stub_Nop }; /* 0x00500e10 */
 GfxFn g_gfxDrawRect = (GfxFn)Gfx_SoftDrawRect; /* 0x00500e20 */
-GfxFn g_gfxDrawRectAddFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftDrawRectAdd, (GfxFn)Gfx_SoftDrawRectAdd, (GfxFn)Gfx_GlDrawRectAdd, (GfxFn)Stub_Nop }; /* 0x00500e24 */
 GfxFn g_gfxDrawRectAdd = (GfxFn)Gfx_SoftDrawRectAdd; /* 0x00500e34 */
-GfxFn g_gfxDrawRectBlendFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftDrawRectBlend, (GfxFn)Gfx_SoftDrawRectBlend, (GfxFn)Gfx_GlDrawRectBlend, (GfxFn)Stub_Nop }; /* 0x00500e38 */
 GfxFn g_gfxDrawRectBlend = (GfxFn)Gfx_SoftDrawRectBlend; /* 0x00500e48 */
-GfxFn g_gfxDrawRectSubFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftDrawRectSub, (GfxFn)Gfx_SoftDrawRectSub, (GfxFn)Gfx_GlDrawRectSub, (GfxFn)Stub_Nop }; /* 0x00500e4c */
 GfxFn g_gfxDrawRectSub = (GfxFn)Gfx_SoftDrawRectSub; /* 0x00500e5c */
-GfxRectFn g_gfxFillRectFns[GFX_RENDERER_COUNT] = { (GfxRectFn)Gfx_SoftFillRect, (GfxRectFn)Gfx_SoftFillRect, (GfxRectFn)Gfx_GlFillRect, (GfxRectFn)Stub_Nop }; /* 0x00500e60 */
 GfxRectFn g_gfxFillRect = (GfxRectFn)Gfx_SoftFillRect; /* 0x00500e70 */
-GfxFillRectFn g_gfxFillRectColorFns[GFX_RENDERER_COUNT] = { (GfxFillRectFn)Gfx_SoftFillRectAdd, (GfxFillRectFn)Gfx_SoftFillRectAdd, (GfxFillRectFn)Gfx_GlFillRectAdd, (GfxFillRectFn)Stub_Nop }; /* 0x00500e74 */
 GfxFillRectFn g_gfxFillRectColor = (GfxFillRectFn)Gfx_SoftFillRectAdd; /* 0x00500e84 */
-GfxBlendRectFn g_gfxBlendRectFns[GFX_RENDERER_COUNT] = { (GfxBlendRectFn)Gfx_SoftBlendRect, (GfxBlendRectFn)Gfx_SoftBlendRect, (GfxBlendRectFn)Gfx_GlBlendRect, (GfxBlendRectFn)Stub_Nop }; /* 0x00500e88 */
 GfxBlendRectFn g_gfxBlendRect = (GfxBlendRectFn)Gfx_SoftBlendRect; /* 0x00500e98 */
-GfxFn g_gfxFillRectSubFns[GFX_RENDERER_COUNT] = { (GfxFn)Gfx_SoftFillRectSub, (GfxFn)Gfx_SoftFillRectSub, (GfxFn)Gfx_GlFillRectSub, (GfxFn)Stub_Nop }; /* 0x00500e9c */
 GfxFn g_gfxFillRectSub = (GfxFn)Gfx_SoftFillRectSub; /* 0x00500eac */
-GfxCaptureFn g_gfxCaptureFns[GFX_RENDERER_COUNT] = { NULL, NULL, (GfxCaptureFn)Gl_Capture, NULL }; /* 0x00500eb0 */
-GfxPresentFn g_gfxPresentFns[GFX_RENDERER_COUNT] = { (GfxPresentFn)Gfx_Present, (GfxPresentFn)Gfx_Present, (GfxPresentFn)Gl_Present, NULL }; /* 0x00500ec0 */
 LONG g_savedWindowStyle = 0x10000000; /* 0x00500ed4 */
 double g_glNear = 1000.0; /* 0x00500ed8 */
 double g_glFar = 10000.0; /* 0x00500ee0 */
@@ -165,6 +150,7 @@ Ini * g_selectIni; /* 0x00504090 */
 Log * g_log; /* 0x00504094 */
 void * g_richEditLib; /* 0x00504098 */
 int g_screenshotNumber; /* 0x0050409c */
+int g_androidWideWidth;
 double g_gameCoord[4]; /* 0x005040a0 */
 int g_sysElemSerial; /* 0x005040c0 */
 int * g_gameflowState; /* 0x005040c4 */
@@ -176,6 +162,11 @@ int g_titleInfoShown; /* 0x005040f8 */
 struct lua_State * g_luaState; /* 0x005040fc */
 int g_playerCacheSerial; /* 0x00504100 */
 int g_outOfMemory; /* 0x0050410c */
+int g_teamCoopSize = 2;      /* MUGEN-UNLEASHED (P16): [Options] Team.CoopSize 2..4, the characters of the co-op team (2 humans + AI) */
+volatile int g_androidDebugForce;   /* MUGEN-UNLEASHED (P17): the app's "allow debug keys" switch (Native.setDebugForce) */
+volatile int g_androidFightFlags;   /* MUGEN-UNLEASHED (P17): what Native.fightFlags() reports: 1 fight loop, 2 paused, 4 debug keys allowed, 8 console open */
+int g_stageStartExplicit;      /* MUGEN-UNLEASHED (P16): bit 0 p3startx, bit 1 p4startx were set by the stage's [PlayerInfo] (not the 25 default) */
+int g_helperCreatedFlag;        /* MUGEN-UNLEASHED (P16): a helper was created this tick (was GameVars.player_tick[64]) */
 int g_libraryError; /* 0x00504110 */
 int g_palConvertCount; /* 0x00504138 */
 PalFx * g_palFxCur; /* 0x0050413c */

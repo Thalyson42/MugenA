@@ -12,6 +12,7 @@
  * CharData.consts, which every player copies.
  */
 #include "mugen.h"
+#include "fight_extras.h"
 
 #define LUA_REGISTRYINDEX   (-10000)
 #define LUA_TTABLE          5
@@ -1253,7 +1254,7 @@ int Char_LoadConstants(CharData *c, Ini *ini)
     Const_ReadInt(ini, "life", 1, 0x7FFFFFFF, c, 1000, "data.life");
     Const_ReadInt(ini, "power", 0, 0x7FFFFFFF, c, 3000, "data.power");
     Const_ReadInt(ini, "attack", 0, 0x7FFFFFFF, c, 100, "data.attack");
-    w = (float)((int)g_game->game_coord[0] * 4.0 / 320.0);
+    w = (float)((int)g_gameCoord[0] * 4.0 / 320.0);
     front = back = w / (g_gameCoord[0] / c->localcoord[0]);
     Ini_Scanf(ini, "attack.z.width", "%lf,%lf", &front, &back);
     CharLua_SetConstFloat(c, g_luaState, "size.attack.z.width.front", front);
@@ -2040,7 +2041,7 @@ Player *Player_Create(CharData *c)
         memset(&p->states, 0, 0x420);
         p->states = NULL;
     }
-    p->targets = KeyedArray_Create(8, 0x1C);
+    p->targets = KeyedArray_Create(8, sizeof(TargetEntry));   /* MUGEN-UNLEASHED (D-030): was 0x1C, the 32-bit size; 0x20 in LP64 */
     if (p->targets == NULL) {
         Error_Printf("Can't create target array.\n");
         return NULL;
@@ -2406,12 +2407,7 @@ void Player_Reset(Player *p)
     if (p->data == NULL) {
         return;
     }
-    if (p->team_side == 1) {
-        leader = g->players[1];
-    }
-    if (p->team_side == 2) {
-        leader = g->players[2];
-    }
+    leader = Player_PowerOwner(p);
     list = *(KeyedArray **)p->projectiles;
     p->suspended = 0;
     p->facing = 1;
@@ -2534,9 +2530,9 @@ void Player_Reset(Player *p)
     p->hitby_attr = 0xFFF;
     g = g_game;
     p->gethit_recovertime = p->consts.liedown_time;
-    p->gethit_yaccel = (float)((int)g->game_coord[0] * (double)0.35f / 320.0);
+    p->gethit_yaccel = (float)((int)g_gameCoord[0] * (double)0.35f / 320.0);
     p->gethit_fall_xvel = -3.402823466e+38F;
-    p->gethit_fall_yvel = (float)((int)g->game_coord[0] * -4.5 / 320.0);
+    p->gethit_fall_yvel = (float)((int)g_gameCoord[0] * -4.5 / 320.0);
     for (i = 0; i <= g->player_slots; i++) {
         p->hit_ids[i] = -1;
     }

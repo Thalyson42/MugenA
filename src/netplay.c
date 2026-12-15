@@ -1,0 +1,430 @@
+/* Online session layer, see netplay.h. */
+#include "netplay.h"
+#include <stdio.h>
+#include <string.h>
+
+#define MAGIC 0x414D
+enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC };
+#define HDR 8
+
+static void P16(uint8_t **p, uint16_t v) { (*p)[0] = (uint8_t)v; (*p)[1] = (uint8_t)(v >> 8); *p += 2; }
+static void P32(uint8_t **p, uint32_t v) { P16(p, (uint16_t)v); P16(p, (uint16_t)(v >> 16)); }
+static void P8(uint8_t **p, uint8_t v) { *(*p)++ = v; }
+static uint16_t G16(const uint8_t **p) { uint16_t v = (uint16_t)((*p)[0] | ((*p)[1] << 8)); *p += 2; return v; }
+static uint32_t G32(const uint8_t **p) { uint32_t lo = G16(p); return lo | ((uint32_t)G16(p) << 16); }
+static uint8_t G8(const uint8_t **p) { return *(*p)++; }
+
+int Np_PackConfig(const NpMatchConfig *c, uint8_t *out)
+{
+    uint8_t *p = out;
+    P32(&p, c->proto_version); P32(&p, c->engine_version); P32(&p, c->rules_hash); P32(&p, c->seed);
+    P32(&p, c->hash_shared); P32(&p, c->hash_stage); P32(&p, c->hash_char[0]); P32(&p, c->hash_char[1]);
+    P16(&p, c->logical_width); P8(&p, c->delay); P8(&p, c->max_prediction);
+    P8(&p, c->pal[0]); P8(&p, c->pal[1]); P8(&p, c->rounds);
+    memcpy(p, c->char_name, sizeof(c->char_name)); p += sizeof(c->char_name);
+    memcpy(p, c->stage, sizeof(c->stage)); p += sizeof(c->stage);
+    return (int)(p - out);
+}
+
+int Np_UnpackConfig(NpMatchConfig *c, const uint8_t *in, int len)
+{
+    const uint8_t *p = in;
+    int need = 8 * 4 + 2 + 2 + 3 + (int)sizeof(c->char_name) + (int)sizeof(c->stage);
+    if (len < need) return -1;
+    memset(c, 0, sizeof(*c));
+    c->proto_version = G32(&p); c->engine_version = G32(&p); c->rules_hash = G32(&p); c->seed = G32(&p);
+    c->hash_shared = G32(&p); c->hash_stage = G32(&p); c->hash_char[0] = G32(&p); c->hash_char[1] = G32(&p);
+    c->logical_width = G16(&p); c->delay = G8(&p); c->max_prediction = G8(&p);
+    c->pal[0] = G8(&p); c->pal[1] = G8(&p); c->rounds = G8(&p);
+    memcpy(c->char_name, p, sizeof(c->char_name)); p += sizeof(c->char_name);
+    memcpy(c->stage, p, sizeof(c->stage));
+    c->char_name[0][NP_NAME_LEN - 1] = c->char_name[1][NP_NAME_LEN - 1] = 0;
+    c->stage[sizeof(c->stage) - 1] = 0;
+    return need;
+}
+
+uint32_t Np_CompareConfig(const NpMatchConfig *h, const NpMatchConfig *l)
+{
+    uint32_t m = 0;
+    if (h->proto_version != l->proto_version) m |= NP_MM_PROTO;
+    if (h->engine_version != l->engine_version) m |= NP_MM_ENGINE;
+    if (h->rules_hash != l->rules_hash) m |= NP_MM_RULES;
+    if (h->hash_shared != l->hash_shared) m |= NP_MM_SHARED;
+    if (h->hash_stage != l->hash_stage) m |= NP_MM_STAGE;
+    if (h->hash_char[0] != l->hash_char[0]) m |= NP_MM_CHAR0;
+    if (h->hash_char[1] != l->hash_char[1]) m |= NP_MM_CHAR1;
+    if (h->logical_width != l->logical_width) m |= NP_MM_WIDTH;
+    return m;
+}
+
+void Np_ReasonText(uint32_t m, char *out, size_t n)
+{
+    static const struct { uint32_t bit; const char *text; } t[] = {
+        { NP_MM_PROTO, "versao do protocolo online diferente" },
+        { NP_MM_ENGINE, "versao do MugenA diferente" },
+        { NP_MM_RULES, "regras da partida diferentes" },
+        { NP_MM_SHARED, "arquivos compartilhados diferentes" },
+        { NP_MM_STAGE, "cenario ausente ou diferente" },
+        { NP_MM_CHAR0, "personagem do jogador 1 ausente ou diferente" },
+        { NP_MM_CHAR1, "personagem do jogador 2 ausente ou diferente" },
+        { NP_MM_WIDTH, "largura logica de luta diferente" },
+        { NP_MM_MISSING, "conteudo ausente neste aparelho" },
+        { NP_MM_PAL, "paleta invalida" },
+    };
+    size_t i, used = 0;
+    if (n == 0) return;
+    out[0] = 0;
+    for (i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        if (m & t[i].bit) {
+            int w = snprintf(out + used, n - used, "%s%s", used ? "; " : "Incompativel: ", t[i].text);
+            if (w < 0 || (size_t)w >= n - used) break;
+            used += (size_t)w;
+        }
+    }
+    if (!used) snprintf(out, n, "Incompativel");
+}
+
+const char *Np_StateText(const NpSession *s)
+{
+    switch (s->state) {
+    case NP_HOST_WAITING: return "Aguardando jogador";
+    case NP_CONNECTING: return "Conectando";
+    case NP_PLAYING: return s->stalled ? "Aguardando o outro jogador" : "Em partida";
+    case NP_MISMATCH: return "Conteudo incompativel";
+    case NP_DESYNC: return "Partidas dessincronizadas";
+    case NP_DISCONNECTED:
+        switch (s->disc_reason) {
+        case NP_DISC_PEER_LEFT: return "O outro jogador saiu";
+        case NP_DISC_STALLED: return "Conexao instavel demais";
+        case NP_DISC_LOCAL: return "Desconectado";
+        default: return "Conexao perdida";
+        }
+    default: return "";
+    }
+}
+
+/* -------------------------------------------------------------- packets */
+
+static int Header(NpSession *s, uint8_t *buf, int type)
+{
+    uint8_t *p = buf;
+    P16(&p, MAGIC); P8(&p, NP_PROTO_VERSION); P8(&p, (uint8_t)type); P32(&p, s->session_id);
+    return (int)(p - buf);
+}
+
+static void Send(NpSession *s, const uint8_t *buf, int len)
+{
+    if (s->tr.send(s->tr.user, buf, len) >= 0) s->stats.sent++;
+}
+
+static void Queue(NpSession *s, int type, const uint8_t *payload, int plen, uint32_t now)
+{
+    uint8_t *p = s->out_buf;
+    p += Header(s, s->out_buf, type);
+    s->out_seq++;
+    P16(&p, s->out_seq);
+    if (plen > 0) { memcpy(p, payload, (size_t)plen); p += plen; }
+    s->out_len = (int)(p - s->out_buf);
+    s->out_type = (uint8_t)type;
+    s->out_pending = 1;
+    s->out_sent_ms = now;
+    Send(s, s->out_buf, s->out_len);
+}
+
+static void SendAck(NpSession *s, uint16_t seq)
+{
+    uint8_t b[16], *p = b;
+    p += Header(s, b, T_ACK);
+    P16(&p, seq);
+    Send(s, b, (int)(p - b));
+}
+
+static void Fail(NpSession *s, NpState st, NpDiscReason why)
+{
+    s->state = st;
+    s->disc_reason = why;
+}
+
+/* -------------------------------------------------------------- API */
+
+void Np_Init(NpSession *s, const NpTransport *tr, int is_host)
+{
+    memset(s, 0, sizeof(*s));
+    s->tr = *tr;
+    s->is_host = is_host;
+    s->stats.rtt_ms = -1;
+    s->desync_frame = -1;
+    s->desync_after = -1;
+    s->peer_cp_frame = -1;
+    s->last_cp_checked = -1;
+    s->my_cp_frame = -1;
+}
+
+void Np_HostStart(NpSession *s, const NpMatchConfig *cfg, uint32_t session_id)
+{
+    s->cfg = *cfg;
+    s->cfg.proto_version = NP_PROTO_VERSION;
+    s->session_id = session_id ? session_id : 1;
+    s->state = NP_HOST_WAITING;
+}
+
+void Np_GuestStart(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, void *probe_user, uint32_t now)
+{
+    uint8_t pl[4], *p = pl;
+    s->local = *local;
+    s->local.proto_version = NP_PROTO_VERSION;
+    s->probe = probe;
+    s->probe_user = probe_user;
+    s->state = NP_CONNECTING;
+    s->clock_init = 1;
+    s->start_ms = s->last_recv_ms = now;
+    P32(&p, local->engine_version);
+    Queue(s, T_HELLO, pl, 4, now);
+}
+
+void Np_Attach(NpSession *s, RbSession *rb)
+{
+    s->rb = rb;
+    s->peer_ack = rb->delay;
+}
+
+static void StartPlaying(NpSession *s)
+{
+    s->state = NP_PLAYING;
+}
+
+static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
+{
+    const uint8_t *p = d;
+    uint16_t magic;
+    uint8_t proto, type;
+    uint32_t sid;
+
+    if (len < HDR) { s->stats.bad_packets++; return; }
+    magic = G16(&p); proto = G8(&p); type = G8(&p); sid = G32(&p);
+    if (magic != MAGIC) { s->stats.bad_packets++; return; }
+    s->stats.received++;
+    if (type == T_REJECT && !s->is_host) {
+        if (len >= HDR + 6) { p += 2; s->mismatch = G32(&p); }
+        s->state = NP_MISMATCH;
+        return;
+    }
+    if (type == T_HELLO) {
+        uint32_t eng;
+        uint16_t sq;
+        if (!s->is_host || len < HDR + 6) { s->stats.bad_packets++; return; }
+        sq = G16(&p);
+        eng = G32(&p);
+        SendAck(s, sq);
+        if (s->state != NP_HOST_WAITING) return;        /* retransmitted HELLO: the CONFIG resend handles it */
+        s->last_recv_ms = now;
+        if (proto != NP_PROTO_VERSION || eng != s->cfg.engine_version) {
+            uint8_t pl[4], *q = pl;
+            uint32_t mm = (proto != NP_PROTO_VERSION ? NP_MM_PROTO : 0) | (eng != s->cfg.engine_version ? NP_MM_ENGINE : 0);
+            P32(&q, mm);
+            Queue(s, T_REJECT, pl, 4, now);
+            return;
+        }
+        {
+            uint8_t cb[NP_MAX_PACKET];
+            int n = Np_PackConfig(&s->cfg, cb);
+            s->state = NP_CONNECTING;
+            Queue(s, T_CONFIG, cb, n, now);
+        }
+        return;
+    }
+    if (type != T_CONFIG && !(type == T_ACK && !s->is_host && s->session_id == 0) && sid != s->session_id) { s->stats.bad_packets++; return; }
+    s->last_recv_ms = now;
+    switch (type) {
+    case T_CONFIG: {
+        uint16_t sq;
+        uint8_t pl[8], *q = pl;
+        if (s->is_host || len < HDR + 2) return;
+        sq = G16(&p);
+        SendAck(s, sq);
+        if (s->state != NP_CONNECTING || s->in_seq_valid) return;       /* duplicate */
+        s->in_seq_valid = 1; s->in_seq_seen = sq;
+        if (Np_UnpackConfig(&s->cfg, p, len - HDR - 2) < 0) { s->stats.bad_packets++; return; }
+        s->session_id = sid;
+        if (s->out_type == T_HELLO) s->out_pending = 0;
+        s->local.seed = s->cfg.seed;
+        if (s->probe && !s->probe(s->probe_user, &s->cfg, &s->local)) {
+            s->mismatch = NP_MM_MISSING;
+        } else {
+            s->local.proto_version = NP_PROTO_VERSION;   /* never taken from the probe */
+            s->mismatch = Np_CompareConfig(&s->cfg, &s->local);
+        }
+        P8(&q, s->mismatch == 0); P32(&q, s->mismatch);
+        Queue(s, T_READY, pl, 5, now);
+        if (s->mismatch) s->state = NP_MISMATCH;
+        break;
+    }
+    case T_READY: {
+        uint16_t sq; uint8_t ok;
+        if (!s->is_host || len < HDR + 7) return;
+        sq = G16(&p); ok = G8(&p);
+        SendAck(s, sq);
+        if (s->state != NP_CONNECTING) return;
+        if (s->out_type == T_CONFIG) s->out_pending = 0;
+        if (!ok) { s->mismatch = G32(&p); s->state = NP_MISMATCH; return; }
+        Queue(s, T_START, NULL, 0, now);
+        StartPlaying(s);
+        break;
+    }
+    case T_START: {
+        uint16_t sq;
+        if (s->is_host || len < HDR + 2) return;
+        sq = G16(&p);
+        SendAck(s, sq);
+        if (s->state == NP_CONNECTING && s->mismatch == 0) {
+            if (s->out_type == T_READY) s->out_pending = 0;
+            StartPlaying(s);
+        }
+        break;
+    }
+    case T_ACK: {
+        uint16_t sq;
+        if (len < HDR + 2) return;
+        sq = G16(&p);
+        if (s->out_pending && sq == s->out_seq) s->out_pending = 0;
+        break;
+    }
+    case T_DESYNC:
+        if (len >= HDR + 8 && s->state == NP_PLAYING) {
+            s->desync_frame = (int32_t)G32(&p);
+            s->desync_after = (int32_t)G32(&p);
+            s->state = NP_DESYNC;
+        }
+        break;
+    case T_BYE:
+        if (s->state == NP_PLAYING || s->state == NP_CONNECTING) Fail(s, NP_DISCONNECTED, NP_DISC_PEER_LEFT);
+        break;
+    case T_INPUT: {
+        uint32_t ts, echo; uint16_t hold; int32_t start, ack, cpf, i; uint32_t cph; uint8_t cnt;
+        if (len < HDR + 4 + 4 + 2 + 4 + 4 + 4 + 4 + 1) { s->stats.bad_packets++; return; }
+        if (s->state != NP_PLAYING || s->rb == NULL) return;
+        if (!s->is_host && s->out_type == T_READY) s->out_pending = 0;
+        if (s->is_host && s->out_type == T_START) s->out_pending = 0;
+        ts = G32(&p); echo = G32(&p); hold = G16(&p);
+        start = (int32_t)G32(&p); ack = (int32_t)G32(&p); cpf = (int32_t)G32(&p); cph = G32(&p); cnt = G8(&p);
+        if (cnt > NP_MAX_REDUNDANCY || len < HDR + 26 + 2 * cnt) { s->stats.bad_packets++; return; }
+        s->peer_ts = ts; s->peer_ts_rx_ms = now; s->peer_ts_valid = 1;
+        if (echo != 0) {
+            int sample = (int)(now + 1 - echo) - (int)hold;
+            if (sample >= 0 && sample < 5000) {
+                s->stats.rtt_ms = s->stats.rtt_ms < 0 ? sample : (s->stats.rtt_ms * 7 + sample) / 8;
+            }
+        }
+        for (i = 0; i < cnt; i++) {
+            RbInput in = G16(&p);
+            if (start + i < s->rb->next_remote) s->stats.duplicated_inputs++;
+            Rb_AddRemote(s->rb, start + i, in);
+        }
+        if (ack > s->peer_ack) s->peer_ack = ack;
+        if (cpf > s->peer_cp_frame) { s->peer_cp_frame = cpf; s->peer_cp_hash = cph; }
+        break;
+    }
+    default:
+        s->stats.bad_packets++;
+    }
+}
+
+static void SendInputs(NpSession *s, uint32_t now)
+{
+    uint8_t b[NP_MAX_PACKET], *p = b;
+    int32_t start = s->peer_ack, end = s->rb->next_local, i, cnt;
+    uint32_t hold = s->peer_ts_valid ? now - s->peer_ts_rx_ms : 0;
+
+    if (start < s->rb->delay) start = s->rb->delay;
+    if (end - start > NP_MAX_REDUNDANCY) start = end - NP_MAX_REDUNDANCY;
+    cnt = end > start ? end - start : 0;
+    p += Header(s, b, T_INPUT);
+    P32(&p, now + 1);
+    P32(&p, s->peer_ts_valid ? s->peer_ts : 0);
+    P16(&p, (uint16_t)(hold > 65535 ? 65535 : hold));
+    P32(&p, (uint32_t)start);
+    P32(&p, (uint32_t)s->rb->next_remote);
+    P32(&p, (uint32_t)s->my_cp_frame);
+    P32(&p, s->my_cp_hash);
+    P8(&p, (uint8_t)cnt);
+    for (i = 0; i < cnt; i++) {
+        RbInput in = 0;
+        Rb_GetLocal(s->rb, start + i, &in);
+        P16(&p, in);
+    }
+    Send(s, b, (int)(p - b));
+}
+
+static void Checkpoints(NpSession *s)
+{
+    RbSession *rb = s->rb;
+    int32_t cp = rb->confirmed >= 0 ? rb->confirmed / NP_CHECKPOINT_EVERY * NP_CHECKPOINT_EVERY : -1;
+    uint32_t h;
+
+    if (cp > s->my_cp_frame && Rb_FrameHash(rb, cp, &h)) { s->my_cp_frame = cp; s->my_cp_hash = h; }
+    if (s->peer_cp_frame > s->last_cp_checked && s->peer_cp_frame <= rb->confirmed) {
+        if (Rb_FrameHash(rb, s->peer_cp_frame, &h) && h != s->peer_cp_hash) {
+            s->desync_frame = s->peer_cp_frame;
+            s->desync_after = s->last_cp_checked;
+            s->state = NP_DESYNC;
+            {
+                uint8_t b[24], *q = b;
+                int i, n;
+                q += Header(s, b, T_DESYNC);
+                P32(&q, (uint32_t)s->desync_frame);
+                P32(&q, (uint32_t)s->desync_after);
+                n = (int)(q - b);
+                for (i = 0; i < 3; i++) Send(s, b, n);      /* tell the peer, it cannot know otherwise */
+            }
+        }
+        s->last_cp_checked = s->peer_cp_frame;
+    }
+}
+
+void Np_Update(NpSession *s, uint32_t now)
+{
+    uint8_t buf[NP_MAX_PACKET];
+    int n, guard = 0;
+
+    if (s->state == NP_IDLE || s->state == NP_DISCONNECTED || s->state == NP_MISMATCH || s->state == NP_DESYNC) {
+        /* keep acking so the peer learns about the mismatch / we do not leave its reliable message hanging */
+        if (s->state == NP_MISMATCH) {
+            while (guard++ < 64 && (n = s->tr.recv(s->tr.user, buf, sizeof(buf))) > 0) OnPacket(s, buf, n, now);
+            if (s->out_pending && now - s->out_sent_ms >= NP_RESEND_MS) { s->out_sent_ms = now; Send(s, s->out_buf, s->out_len); }
+        }
+        return;
+    }
+    if (!s->clock_init) { s->clock_init = 1; s->start_ms = s->last_recv_ms = now; }
+    while (guard++ < 64 && (n = s->tr.recv(s->tr.user, buf, sizeof(buf))) > 0) OnPacket(s, buf, n, now);
+    if (s->out_pending && now - s->out_sent_ms >= NP_RESEND_MS) {
+        s->out_sent_ms = now;
+        Send(s, s->out_buf, s->out_len);
+    }
+    if (s->state == NP_HOST_WAITING) return;
+    if (s->tr.connection_type) s->stats.connection = s->tr.connection_type(s->tr.user);
+    if (s->state == NP_CONNECTING && now - s->last_recv_ms > 5000) { Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT); return; }
+    if (s->state != NP_PLAYING || s->rb == NULL) return;
+    if (now - s->last_recv_ms > NP_TIMEOUT_MS) { Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT); return; }
+    Checkpoints(s);
+    if (s->state != NP_PLAYING) return;
+    SendInputs(s, now);
+    s->stats.rollbacks = s->rb->stats.rollbacks;
+    s->stats.frames_replayed = s->rb->stats.frames_replayed;
+    if (s->rb->stats.stalls != s->last_stalls) {
+        s->last_stalls = s->rb->stats.stalls;
+        if (s->stall_since_ms == 0) s->stall_since_ms = now ? now : 1;
+        if (now - s->stall_since_ms > NP_STALL_WARN_MS) s->stalled = 1;
+        if (now - s->stall_since_ms > NP_STALL_ABORT_MS) Fail(s, NP_DISCONNECTED, NP_DISC_STALLED);
+    } else {
+        s->stall_since_ms = 0;
+        s->stalled = 0;
+    }
+}
+
+void Np_Close(NpSession *s)
+{
+    uint8_t b[16];
+    int i, n = Header(s, b, T_BYE);
+    if (s->state != NP_IDLE) for (i = 0; i < 3; i++) Send(s, b, n);
+    Fail(s, NP_DISCONNECTED, NP_DISC_LOCAL);
+}

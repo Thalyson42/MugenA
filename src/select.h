@@ -1,6 +1,8 @@
 #ifndef MUGEN_SELECT_H
 #define MUGEN_SELECT_H
 
+
+#include "platform/platform.h"
 /*
  * Character select screen: select.def (characters, stages, arcade order),
  * the [Select Info] layout of the motif, the select screen state machine and
@@ -470,7 +472,8 @@ MUGEN_ASSERT_SIZE(TeamMenu, 0xB4);
 /* State of the select screen (0x3D14 bytes, calloc'ed by Charsel_Setup). */
 typedef struct CharselState {
     CharselScript scripts[2];       /* 0x0000 per side */
-    int pad_340[2];                 /* 0x0340 never accessed by the game */
+    int exit_choice;                /* 0: closed, 1: No, 2: Yes */
+    int stage_owner;                /* confirming script index + 1 */
     TeamSel teams[2];               /* 0x0348 */
     int team_done[2];               /* 0x3900 */
     int stage;                      /* 0x3908 selected stage, -1 = random */
@@ -497,15 +500,23 @@ MUGEN_ASSERT_SIZE(CharselState, 0x3D14);
 /* ---- generic screen loop (run by Screen_Run at 0x40E7C0) ---- */
 
 struct ScreenLoop;
-typedef int (__cdecl *ScreenFn)(struct ScreenLoop *screen, void *state);
+typedef int (MUGEN_CDECL *ScreenFn)(struct ScreenLoop *screen, void *state);
 
 /* Input bits of ScreenLoop.input (menu directions and buttons). */
 #define SCREEN_IN_UP        0x001
 #define SCREEN_IN_RIGHT     0x002
 #define SCREEN_IN_DOWN      0x004
 #define SCREEN_IN_LEFT      0x008
+#define SCREEN_IN_CONFIRM   0x010
+#define SCREEN_IN_BACK      0x020
+#define SCREEN_IN_C         0x040
+#define SCREEN_IN_Z         0x200
+#ifdef MUGEN_PLATFORM_ANDROID
+#define SCREEN_IN_BUTTONS   SCREEN_IN_CONFIRM
+#else
 #define SCREEN_IN_BUTTONS   0x7F0   /* a, b, c, x, y, z, start */
-#define SCREEN_IN_START     0x200
+#endif
+#define SCREEN_IN_START     0x400   /* 1 << (KEY_START - 1), Z is 0x200 */
 
 typedef struct ScreenLoop {
     int kind;                       /* 0x00 SCREEN_KIND_* (2 for the select screen), copied to GameVars.screen_kind */
@@ -520,10 +531,10 @@ typedef struct ScreenLoop {
     void *bg;                       /* 0x34 background drawn behind and over the screen (system.def *BG) */
     float scale;                    /* 0x38 its scale */
     void *bgm;                      /* 0x3C BGM to play (Screen_Run: "Could not load BGM"), or NULL */
-    int cutscene;                   /* 0x40 a Cutscene * (storyboard screens), as an int */
+    intptr_t cutscene;              /* 0x40 a Cutscene * (storyboard screens), as an integer */
     int fade_out;                   /* 0x44 fade out started */
     int fade_ticks;                 /* 0x48 */
-    int key_table;                  /* 0x4C menu key table of the frame (g_screenKeys, as an int; Input_FindKey) */
+    intptr_t key_table;             /* 0x4C menu key table of the frame (g_screenKeys, as an integer; Input_FindKey) */
     int key_count;                  /* 0x50 its entries (2) */
     int key;                        /* 0x54 key pressed this frame (27 = escape) */
     unsigned int input2;            /* 0x58 */
@@ -547,6 +558,24 @@ typedef struct ScreenLoop {
     ScreenFn draw;                  /* 0xA0 */
     ScreenFn overlay;               /* 0xA4 called after drawing a frame (fade bars included), with state */
 } ScreenLoop;
+
+int Select_HasPages(void);
+
+#ifdef MUGEN_PLATFORM_ANDROID
+#define SCREEN_KIND_ONLINE 11
+/* Select and Online handle B directly. The title ignores it. */
+static inline void Screen_MenuInput(ScreenLoop *screen)
+{
+    if (screen->kind == 4) return;
+    int handles_back = screen->kind == 2 || screen->kind == SCREEN_KIND_ONLINE;
+    if (screen->kind != 1 && !handles_back && (screen->input & SCREEN_IN_BACK)) screen->key = 27;
+    unsigned int allowed = SCREEN_IN_UP | SCREEN_IN_DOWN | SCREEN_IN_LEFT | SCREEN_IN_RIGHT | SCREEN_IN_CONFIRM;
+    if (screen->kind == 2 || screen->kind == 3) allowed |= SCREEN_IN_START;
+    if (handles_back) allowed |= SCREEN_IN_BACK;
+    if (screen->kind == 2 && Select_HasPages()) allowed |= SCREEN_IN_C | SCREEN_IN_Z;
+    screen->input &= allowed;
+}
+#endif
 MUGEN_ASSERT_OFFSET(ScreenLoop, bg, 0x34);
 MUGEN_ASSERT_OFFSET(ScreenLoop, key, 0x54);
 MUGEN_ASSERT_OFFSET(ScreenLoop, done, 0x68);
@@ -555,6 +584,6 @@ MUGEN_ASSERT_OFFSET(ScreenLoop, init, 0x90);
 MUGEN_ASSERT_SIZE(ScreenLoop, 0xA8);
 
 /* Value of g_gfxFillRectColor (renderer dependent). */
-typedef void (__cdecl *GfxFillRectFn)(int x1, int y1, int x2, int y2, unsigned int color);
+typedef void (MUGEN_CDECL *GfxFillRectFn)(int x1, int y1, int x2, int y2, unsigned int color);
 
 #endif /* MUGEN_SELECT_H */

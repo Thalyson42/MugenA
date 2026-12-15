@@ -1,0 +1,56 @@
+#ifndef MUGEN_ONLINE_H
+#define MUGEN_ONLINE_H
+
+/*
+ * Glue between the fight loop (Screen_Run / Round_Tick), the rollback session and the network.
+ * Android build only (MUGEN_PLATFORM_ANDROID). While Online_Active() is 0 nothing here changes the game.
+ *
+ * Flow:
+ *   menu:   Online_LanHost() / Online_LanJoin()  ->  Online_Poll() each frame until Online_Ready()
+ *           (handshake: versions, rules, content, seed)  ->  start the match with Online_MatchSetup()'s values
+ *   match:  Screen_Run calls Online_MatchLoaded() once the match is loaded, then Online_Frame() instead of
+ *           Game_Tick(); Round_Tick takes its commands from Online_FeedPlayers().
+ */
+
+#include <stdint.h>
+#include "netplay.h"
+
+enum { GAMEFLOW_ONLINE = 21 };
+
+struct ScreenLoop;
+
+typedef struct OnlineMatchInfo {
+    char char_name[2][NP_NAME_LEN];
+    uint8_t pal[2];
+    char stage[NP_NAME_LEN * 2];
+    uint32_t seed;
+    uint8_t rounds;
+    uint8_t is_host;
+} OnlineMatchInfo;
+
+/* "Create LAN Match": listens on `port` and offers `cfg`. "Join by IP". Return 0 or a negative code. */
+int Online_LanHost(uint16_t port, const NpMatchConfig *cfg);
+int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local, NpProbeFn probe, void *probe_user);
+/* Pump the handshake from the menu. Returns the NpState. */
+int Online_Poll(void);
+int Online_Ready(OnlineMatchInfo *out);     /* 1 once both sides agreed: start the match with these values */
+void Online_Cancel(void);                   /* leaves the session, closes the socket */
+
+/* The menu calls this just before starting the match once Online_Ready() is 1: Screen_Run then runs it online. */
+void Online_Arm(void);
+int Online_Active(void);
+
+/* Simple online screen (online_menu.c): returns the next gameflow state (4 title, 6 start the match). */
+int OnlineMenu_Run(void);
+extern int g_onlineQuickVs;                 /* the quick-VS match in progress is an online one: Match_Run goes back to the title */                    /* a session is in the fight phase */
+int Online_MatchLoaded(struct ScreenLoop *screen);   /* 0: could not start, leave the match */
+void Online_Frame(struct ScreenLoop *screen);        /* one real frame: input, network, simulation (with rollback) */
+int Online_CanLeave(void);                  /* 0 while predicted frames could still be corrected */
+void Online_FeedPlayers(void);              /* called by Round_Tick */
+void Online_MatchEnded(void);
+
+/* Text for the screen: state, ping (ms or -1), rollbacks, replayed frames, connection (0 ? 1 direct 2 relay). */
+const char *Online_StatusText(void);
+void Online_GetStats(int *rtt_ms, unsigned *rollbacks, unsigned *replayed, int *connection, int *desync_frame);
+
+#endif

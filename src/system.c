@@ -5,23 +5,36 @@
  * tables, the fight.def loader and the window focus handlers.
  */
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <mmsystem.h>
+#include "platform/platform.h"
+#if defined(MUGEN_PLATFORM_WIN32)
 #include <shlobj.h>
+#endif
 #include <SDL.h>
 #include <SDL_mixer.h>
-#include <SDL_syswm.h>
+#if defined(MUGEN_PLATFORM_WIN32)
+#include <SDL_syswm.h>      /* only the Win32 window handle code uses it */
+#endif
 #include <SDL_ttf.h>
 #define HAVE_STRUCT_TIMESPEC 1      /* the CRT's time.h already has it */
 #include <pthread.h>
 
 #include "mugen.h"
+#ifdef MUGEN_GLASS_HUD
+#include "glass_hud.h"
+#endif
+#include "fight_extras.h"
+#include "motif_extras.h"
+#include <limits.h>
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "render/vk_core.h"   /* D-054: VkCore_Probe */
+#endif
 
 #define WINDOW_ICON_ID 101     /* icon resource in mugen.exe */
 
 /* 0x0041A500: gives the SDL window the program icon. */
 void System_SetWindowIcon(void)
 {
+#if defined(MUGEN_PLATFORM_WIN32)
     HMODULE module = GetModuleHandleA(NULL);
     SDL_SysWMinfo info;
     HWND window;
@@ -33,11 +46,17 @@ void System_SetWindowIcon(void)
     if (icon != NULL) {
         SetClassLongA(window, GCL_HICON, (LONG)icon);
     }
+#else
+    /* Android: the launcher icon belongs to the APK (P11); there is no window icon to set. */
+#endif
 }
 
 /* 0x0041E260: g_onActivate callback. */
 void System_OnActivate(int gained)
 {
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Log_Printf("android: app %s (frame timer %ld).\n", gained ? "in the foreground" : "in the background", (long)Timer_GetTicks());
+#endif
     if (gained) {
         System_OnFocusGained(gained);
     } else {
@@ -230,6 +249,30 @@ void System_Init(void)
     if (mode < RENDER_SYSTEM || mode > RENDER_OPENGL) {
         Error_Exit();
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* D-013: no desktop OpenGL on Android (SDL2 offers only GLES), so only the
+     * software renderer is used until the GLES path exists. mugen.cfg of the
+     * original asks for RenderMode = OpenGL by default. */
+    if (mode != RENDER_SYSTEM && mode != RENDER_OPENGL_SCREEN && !(mode == RENDER_OPENGL && g_glesFull)) {
+        Log_Printf("android: RenderMode %i unsupported, using System (D-013)...", mode);
+        g->render_mode = RENDER_SYSTEM;
+        mode = RENDER_SYSTEM;
+    }
+#endif
+#if defined(MUGEN_PLATFORM_ANDROID)
+    if (g_vulkanRequested && (mode == RENDER_OPENGL_SCREEN || (mode == RENDER_OPENGL && g_glesFull))) {
+        /* D-054: probe Vulkan before the window exists (a Vulkan window cannot become a GL one without rebuilding it) */
+        if (g_vulkanDebugFail == 1) {          /* REMOVER-NO-RELEASE (item 10) */
+            Log_Printf("vulkan: probe failure forced by VulkanDebugFail = 1. ");
+        }
+        if (g_vulkanDebugFail != 1 && VkCore_Probe()) {
+            g_vulkanActive = 1;
+        } else {
+            Log_Printf("vulkan: not usable (%s); falling back to GLES. ", g_vulkanDebugFail == 1 ? "forced" : VkCore_Error());
+            g_vulkanActive = 0;
+        }
+    }
+#endif
     g_renderMode = mode;
     Gfx_SelectRenderer(mode);
     Log_Printf("trying %ix%ix%i mode 0x%X...", g->video_width, g->video_height, g->depth, 0);
@@ -237,7 +280,11 @@ void System_Init(void)
     g = g_game;
     if (!Video_SetMode((int)g->game_coord[0], (int)g->game_coord[1], g->video_width, g->video_height, g->depth,
                        g->video_flags)) {
+#if defined(MUGEN_PLATFORM_ANDROID)
+        Log_Printf("failed (%s). ", SDL_GetError());
+#else
         Log_Printf("failed. ");
+#endif
         Error_Exit();
     }
     Log_Printf("success...");
@@ -616,11 +663,13 @@ static void Fight_LoadOldBg(Ini *ini, SysElem *e, char *key, char *spr_key, char
     }
 }
 
-/* p<n>.pos, .bg0..bg2, .bg, .face and .facing of player index i. */
-static void Fight_LoadFace(Ini *ini, FightFace *face, int i, char *key, char *spr_key, char *anim_key)
+FightSimulExt g_fightSimulExt;
+FightExtras g_fightExtras;
+
+/* p<n>.pos, .bg0..bg2, .bg, .face and .facing of player index i, read as player number `player`. */
+static void Fight_LoadFaceN(Ini *ini, FightFace *face, int i, int player, char *key, char *spr_key, char *anim_key)
 {
     FightFacePlayer *p = &face->p[i];
-    int player = i + 1;
     int j;
 
     sprintf(key, "p%i.pos", player);
@@ -637,17 +686,309 @@ static void Fight_LoadFace(Ini *ini, FightFace *face, int i, char *key, char *sp
     Fight_ReadInt(ini, key, &face->facing[i]);
 }
 
-/* p<n>.pos, .bg and .name of player index i. */
-static void Fight_LoadName(Ini *ini, FightName *name, int i, char *key)
+static void Fight_LoadFace(Ini *ini, FightFace *face, int i, char *key, char *spr_key, char *anim_key)
 {
-    int player = i + 1;
+    Fight_LoadFaceN(ini, face, i, i + 1, key, spr_key, anim_key);
+}
 
+/* p<n>.pos, .bg and .name of player index i, read as player number `player`. */
+static void Fight_LoadNameN(Ini *ini, FightName *name, int i, int player, char *key)
+{
     sprintf(key, "p%i.pos", player);
     Ini_Scanf(ini, key, "%i,%i", &name->pos_x[i], &name->pos_y[i]);
     sprintf(key, "p%i.bg", player);
     SysElem_Read(&name->bg[i], key, ini);
     sprintf(key, "p%i.name", player);
     SysElem_Read(&name->name[i], key, ini);
+}
+
+static void Fight_LoadName(Ini *ini, FightName *name, int i, char *key)
+{
+    Fight_LoadNameN(ini, name, i, i + 1, key);
+}
+
+/* A copied element gets its own serial number, as the draw list tells elements apart by it. */
+static void Fight_NewIds(SysElem *e, int n)
+{
+    int k;
+    for (k = 0; k < n; k++) {
+        e[k].id = g_sysElemSerial++;
+    }
+}
+
+/* Only entries with a position override the normal Simul group. The two sides
+ * can select different layouts in the same fight, e.g. three against four. */
+static void Fight_LoadTeamLayout(Ini *ini, SimulLayout *layout, int members)
+{
+    char key[64], spr[64], anim[64];
+    const char *groups[] = { "Simul Lifebar", "Simul Face", "Simul Name" };
+    for (int part = 0; part < 3; part++) {
+        sprintf(key, "%s %i", groups[part], members);
+        if (Ini_SelectGroup(ini, key) == -1) {
+            continue;
+        }
+        for (int i = 0; i < members * 2; i++) {
+            sprintf(key, "p%i.pos", i + 1);
+            if (!Ini_GetValue(ini, key)) {
+                continue;
+            }
+            if (part == 0) {
+                Fight_LoadBar(ini, &layout->life[i], i + 1, key);
+                layout->has_life[i] = 1;
+            } else if (part == 1) {
+                FightFace *face = &layout->faces[i / 4];
+                face->facing[i % 4] = i % 2 ? -1 : 1;
+                Fight_LoadFaceN(ini, face, i % 4, i + 1, key, spr, anim);
+                layout->has_face[i] = 1;
+            } else {
+                Fight_LoadNameN(ini, &layout->names[i / 4], i % 4, i + 1, key);
+                layout->has_name[i] = 1;
+            }
+        }
+    }
+}
+
+void Fight_LoadExtras(Ini *ini, FightDef *fd)
+{
+    FightExtras *ex = &g_fightExtras;
+    char key[64];
+    int i, dx = 0, dy = -12;
+    memset(ex, 0, sizeof(*ex));
+    Fight_LoadTeamLayout(ini, &ex->layout[0], 3);
+    Fight_LoadTeamLayout(ini, &ex->layout[1], 4);
+    if (Ini_SelectGroup(ini, "Simul Powerbar") != -1) {
+        Ini_GetInt(ini, "individual", &ex->individual);
+        Ini_Scanf(ini, "spacing", "%i,%i", &dx, &dy);
+        for (i = 0; ex->individual && i < MUGEN_MAIN_PLAYERS; i++) {
+            FightBar *bar = &ex->power[i];
+            SysElem *counter = &ex->counter[i];
+            sprintf(key, "p%i.range.x", i + 1);
+            if (Ini_GetValue(ini, key)) {
+                Fight_LoadBar(ini, bar, i + 1, key);
+            } else {
+                *bar = fd->powerbar[i % 2];
+                Fight_NewIds(bar->bg, 3);
+                Fight_NewIds(&bar->mid, 1);
+                Fight_NewIds(&bar->front, 1);
+                bar->pos[0] += dx * (i / 2);
+                bar->pos[1] += dy * (i / 2);
+                sprintf(key, "p%i.pos", i + 1);
+                Ini_Scanf(ini, key, "%i,%i", &bar->pos[0], &bar->pos[1]);
+            }
+            sprintf(key, "p%i.counter", i + 1);
+            SysElem_Read(counter, key, ini);
+            if (counter->type == SYSELEM_NONE) {
+                *counter = fd->powerbar_counter[i % 2];
+                Fight_NewIds(counter, 1);
+            }
+        }
+    }
+    if (Ini_SelectGroup(ini, "MugenA HUD") == -1) {
+        return;
+    }
+    for (i = 1; i <= FIGHT_OVERLAYS; i++) {
+        FightOverlay *o = &ex->overlays[ex->count];
+        sprintf(key, "item%i", i);
+        SysElem_Read(&o->elem, key, ini);
+        if (o->elem.type == SYSELEM_NONE) {
+            continue;
+        }
+        sprintf(key, "item%i.player", i);
+        Ini_GetInt(ini, key, &o->player);
+        sprintf(key, "item%i.members", i);
+        Ini_GetInt(ini, key, &o->members);
+        if (o->player >= 0 && o->player <= MUGEN_MAIN_PLAYERS) {
+            if (o->player && o->elem.type == SYSELEM_FONT) {
+                if (strcmp(o->elem.text, "{life}") == 0) {
+                    o->value = HUD_LIFE;
+                } else if (strcmp(o->elem.text, "{power}") == 0) {
+                    o->value = HUD_POWER;
+                }
+                if (o->value != HUD_STATIC) {
+                    o->elem.displaytime = 1;
+                }
+            }
+            ex->count++;
+        } else {
+            memset(o, 0, sizeof(*o));
+        }
+    }
+}
+
+/* The screenpack's screen in its own units (fight.def draws in the motif's localcoord): 0 when unknown. */
+static void Fight_HudScreen(int *sw, int *sh, double *scale)
+{
+    *sw = (int)g_game->motif_coord[0];
+    *sh = (int)g_game->motif_coord[1];
+    if (*sw <= 0 || *sh <= 0) {
+        *sw = *sh = 0;
+        *scale = 1.0;
+    } else {
+        *scale = (double)*sw / 320.0;
+    }
+}
+
+/* The box of a lifebar: from pos along its p<n>.range.x, w wide and h high. */
+static void Fight_BarBox(const FightBar *b, int w, int h, SimulBox *out)
+{
+    int r0 = b->range[0], r1 = b->range[1];
+
+    out->l = b->pos[0] + (r0 < r1 ? r0 : r1);
+    out->r = out->l + w;
+    out->t = b->pos[1];
+    out->b = out->t + h;
+}
+
+/* The box of a face / name whose anchor is (x, y) and whose size is w x h. */
+static void Fight_PointBox(int x, int y, int w, int h, SimulBox *out)
+{
+    out->l = x;
+    out->t = y;
+    out->r = x + w;
+    out->b = y + h;
+}
+
+/* How far the bar of slot i was moved from the plain continuation: its face and name move with it (aligned). */
+static int g_simulHudShift[4][2];
+
+/*
+ * MUGEN-UNLEASHED (P16, D-086): p5..p8 of the [Simul Lifebar], [Simul Face] and [Simul Name] groups. Each is read when
+ * the screenpack has its "p<n>.pos"; otherwise it is the entry of the previous teammate of the side (P3 for P5, P5
+ * for P7...) moved by the P3 - P1 (P4 - P2) step, so a screenpack made for four players still draws eight.
+ * `what`: 0 lifebar, 1 face, 2 name; the ini group is already selected.
+ */
+static void Fight_LoadSimulExt(Ini *ini, FightDef *fd, int what, char *key, char *spr_key, char *anim_key)
+{
+    FightSimulExt *ex = &g_fightSimulExt;
+    int i, k, sw, sh;
+    double scale;
+
+    Fight_HudScreen(&sw, &sh, &scale);
+    if (what == 0) {
+        memset(g_simulHudShift, 0, sizeof g_simulHudShift);
+    }
+    if (what == 1) {
+        ex->face.facing[0] = ex->face.facing[2] = 1;
+        ex->face.facing[1] = ex->face.facing[3] = -1;
+    }
+    for (i = 0; i < 4; i++) {
+        int player = i + 5, side = i & 1;
+        char probe[16];
+        SimulBox occ[16];
+        int nocc = 0, o[2], dx, dy, bw, bh;
+
+        sprintf(probe, "p%i.pos", player);
+        if (what == 0) {
+            FightBar *prev = i < 2 ? &fd->simul_lifebar[side + 2] : &ex->lifebar[i - 2];
+            if (Ini_GetValue(ini, probe) != NULL) {
+                Fight_LoadBar(ini, &ex->lifebar[i], player, key);
+                continue;
+            }
+            ex->lifebar[i] = *prev;
+            Fight_NewIds(ex->lifebar[i].bg, 3);
+            Fight_NewIds(&ex->lifebar[i].mid, 1);
+            Fight_NewIds(&ex->lifebar[i].front, 1);
+            dx = fd->simul_lifebar[side + 2].pos[0] - fd->simul_lifebar[side].pos[0];
+            dy = fd->simul_lifebar[side + 2].pos[1] - fd->simul_lifebar[side].pos[1];
+            /* the size of a bar is estimated (range.x wide, 14 high) but never more than the screenpack's own spacing
+             * between P1 and P3, so the plain continuation can not overlap itself */
+            bw = abs(prev->range[1] - prev->range[0]);
+            if (bw == 0) {
+                bw = (int)(100.0 * scale);
+            }
+            bh = (int)(14.0 * scale);
+            if (dx != 0 && abs(dx) < bw) {
+                bw = abs(dx);
+            }
+            if (dy != 0 && abs(dy) < bh) {
+                bh = abs(dy);
+            }
+            for (k = 0; k < 4; k++) {
+                Fight_BarBox(&fd->simul_lifebar[k], bw, bh, &occ[nocc++]);
+            }
+            for (k = 0; k < i; k++) {
+                Fight_BarBox(&ex->lifebar[k], bw, bh, &occ[nocc++]);
+            }
+            Simul_HudPlace(prev->pos[0], prev->pos[1], dx, dy,
+                           (prev->range[0] < prev->range[1] ? prev->range[0] : prev->range[1]), 0, bw, bh,
+                           (int)(12.0 * scale), sw, sh, occ, nocc, o);
+            g_simulHudShift[i][0] = o[0] - (prev->pos[0] + dx);
+            g_simulHudShift[i][1] = o[1] - (prev->pos[1] + dy);
+            ex->lifebar[i].pos[0] = o[0];
+            ex->lifebar[i].pos[1] = o[1];
+            continue;
+        }
+        if (what == 1) {
+            FightFace *f = &fd->simul_face;
+            int px, py;
+
+            if (Ini_GetValue(ini, probe) != NULL) {
+                Fight_LoadFaceN(ini, &ex->face, i, player, key, spr_key, anim_key);
+                continue;
+            }
+            if (i < 2) {
+                px = f->pos_x[side + 2]; py = f->pos_y[side + 2];
+                ex->face.p[i] = f->p[side + 2];
+            } else {
+                px = ex->face.pos_x[i - 2]; py = ex->face.pos_y[i - 2];
+                ex->face.p[i] = ex->face.p[i - 2];
+            }
+            dx = f->pos_x[side + 2] - f->pos_x[side];
+            dy = f->pos_y[side + 2] - f->pos_y[side];
+            bw = dx != 0 ? abs(dx) : (int)(25.0 * scale);
+            bh = dy != 0 ? abs(dy) : (int)(25.0 * scale);
+            Fight_NewIds(ex->face.p[i].bg, 3);
+            Fight_NewIds(&ex->face.p[i].face, 1);
+            for (k = 0; k < 4; k++) {
+                Fight_PointBox(f->pos_x[k], f->pos_y[k], bw, bh, &occ[nocc++]);
+            }
+            for (k = 0; k < i; k++) {
+                Fight_PointBox(ex->face.pos_x[k], ex->face.pos_y[k], bw, bh, &occ[nocc++]);
+            }
+            /* the face follows its lifebar: the same displacement, then the same checks */
+            Simul_HudPlace(px + g_simulHudShift[i][0], py + g_simulHudShift[i][1], dx, dy, 0, 0, bw, bh,
+                           (int)(12.0 * scale), sw, sh, occ, nocc, o);
+            ex->face.pos_x[i] = o[0];
+            ex->face.pos_y[i] = o[1];
+            /* the facing of P3 / P4 */
+            ex->face.facing[i] = f->facing[side + 2];
+            continue;
+        }
+        {
+            FightName *n = &fd->simul_name;
+            int px, py;
+
+            if (Ini_GetValue(ini, probe) != NULL) {
+                Fight_LoadNameN(ini, &ex->name, i, player, key);
+                continue;
+            }
+            if (i < 2) {
+                px = n->pos_x[side + 2]; py = n->pos_y[side + 2];
+                ex->name.bg[i] = n->bg[side + 2];
+                ex->name.name[i] = n->name[side + 2];
+            } else {
+                px = ex->name.pos_x[i - 2]; py = ex->name.pos_y[i - 2];
+                ex->name.bg[i] = ex->name.bg[i - 2];
+                ex->name.name[i] = ex->name.name[i - 2];
+            }
+            Fight_NewIds(&ex->name.bg[i], 1);
+            Fight_NewIds(&ex->name.name[i], 1);
+            dx = n->pos_x[side + 2] - n->pos_x[side];
+            dy = n->pos_y[side + 2] - n->pos_y[side];
+            bw = dx != 0 ? abs(dx) : (int)(60.0 * scale);
+            bh = dy != 0 ? abs(dy) : (int)(12.0 * scale);
+            for (k = 0; k < 4; k++) {
+                Fight_PointBox(n->pos_x[k], n->pos_y[k], bw, bh, &occ[nocc++]);
+            }
+            for (k = 0; k < i; k++) {
+                Fight_PointBox(ex->name.pos_x[k], ex->name.pos_y[k], bw, bh, &occ[nocc++]);
+            }
+            Simul_HudPlace(px + g_simulHudShift[i][0], py + g_simulHudShift[i][1], dx, dy, 0, 0, bw, bh,
+                           (int)(12.0 * scale), sw, sh, occ, nocc, o);
+            ex->name.pos_x[i] = o[0];
+            ex->name.pos_y[i] = o[1];
+        }
+    }
 }
 
 /* Copies the texts of a combo counter's font elements into its format strings. */
@@ -742,6 +1083,10 @@ int Fight_Load(const char *path)
     if (!Fight_SelectGroup(ini, "Files", "Missing files info\n")) {
         return 0;
     }
+#ifdef MUGEN_GLASS_HUD
+    int glass_hud = 0;
+    Ini_GetInt(ini, "mugena.glasshud", &glass_hud);
+#endif
     value = Ini_GetValue(ini, "sff");
     if (value == NULL) {
         Error_Printf("Can't read Files|sff\n");
@@ -872,6 +1217,7 @@ int Fight_Load(const char *path)
     for (i = 0; i < 4; i++) {
         Fight_LoadBar(ini, &fd->simul_lifebar[i], i + 1, key);
     }
+    Fight_LoadSimulExt(ini, fd, 0, key, spr_key, anim_key);
     Log_Printf("[Powerbar]...");
     if (!Fight_SelectGroup(ini, "Powerbar", "Missing Powerbar info\n")) {
         return 0;
@@ -888,6 +1234,8 @@ int Fight_Load(const char *path)
         sprintf(spr_key, "level%i.snd", i);
         Ini_Scanf(ini, spr_key, "%i,%i", &fd->level_snd_group[i], &fd->level_snd_number[i]);
     }
+
+    Fight_LoadExtras(ini, fd);
 
     /* Faces. */
     Log_Printf("\n    [Face]...");
@@ -910,6 +1258,7 @@ int Fight_Load(const char *path)
     for (i = 0; i < 4; i++) {
         Fight_LoadFace(ini, &fd->simul_face, i, key, spr_key, anim_key);
     }
+    Fight_LoadSimulExt(ini, fd, 1, key, spr_key, anim_key);
     Log_Printf("[Turns Face]...");
     if (!Fight_SelectGroup(ini, "turns face", "Missing turns face info\n")) {
         return 0;
@@ -954,6 +1303,7 @@ int Fight_Load(const char *path)
     for (i = 0; i < 4; i++) {
         Fight_LoadName(ini, &fd->simul_name, i, key);
     }
+    Fight_LoadSimulExt(ini, fd, 2, key, spr_key, anim_key);
     Log_Printf("[Turns Name]...");
     if (!Fight_SelectGroup(ini, "turns name", "Missing turns name info\n")) {
         return 0;
@@ -1139,11 +1489,31 @@ int Fight_Load(const char *path)
         Error_Printf("Can't allocate explods\n");
         return 0;
     }
-    g_game->sysexplods = Explods_Create(g_game->sysexplod_max, NULL);
+    int extra = SelectExtras_AnimationSlots();
+    int hud_slots = g_fightExtras.count + (g_fightExtras.individual ? 6 * 5 : 0);
+    if (extra < hud_slots) {
+        extra = hud_slots;
+    }
+    if (extra > INT_MAX - g_game->sysexplod_max) {
+        Error_Printf("Too many system animations\n");
+        return 0;
+    }
+    g_game->sysexplods = Explods_Create(g_game->sysexplod_max + extra, NULL);
     if (g_game->sysexplods == NULL) {
         Error_Printf("Can't allocate sysexplods\n");
         return 0;
     }
+#ifdef MUGEN_GLASS_HUD
+    if (glass_hud) {
+        GlassHud_Attach(fd->sff, dir);
+    } else {
+#ifdef MUGEN_GLASS_HUD_TEST
+        GlassHud_Load();
+#else
+        GlassHud_Free();
+#endif
+    }
+#endif
     Log_Printf("OK\n");
     return 1;
 }
@@ -1151,6 +1521,9 @@ int Fight_Load(const char *path)
 /* 0x0041D9B0: frees what Fight_Load loaded (the font loop uses Font_Free, inlined in the original). */
 void Fight_Free(void)
 {
+#ifdef MUGEN_GLASS_HUD
+    GlassHud_Free();
+#endif
     int i;
 
     for (i = 0; i < FIGHT_FONT_COUNT; i++) {
@@ -1180,7 +1553,7 @@ void Fight_Free(void)
 int GameVars_Init(void)
 {
     GameVars *g = g_game;
-    __time64_t now;
+    time_t now;       /* 64-bit on MSVC (no _USE_32BIT_TIME_T) and on arm64: what the original calls __time64_t */
     FILE *fp;
     void *palgroups;
 
@@ -1234,7 +1607,7 @@ int GameVars_Init(void)
         Error_Printf("Can't init afterimages.\n");
         return 0;
     }
-    palgroups = calloc(1, 0xC);
+    palgroups = calloc(1, sizeof(PalGroups));   /* was 0xC: 16 bytes with 8-byte pointers */
     if (palgroups == NULL) {
         g_outOfMemory = 1;
     }
@@ -1270,7 +1643,7 @@ int GameVars_Init(void)
     g->unused_12378[2] = 0;
     g->unused_12378[3] = 0;
     g->unused_1216C = 4;
-    g->player_slots = g->helper_max + 4;
+    g->player_slots = g->helper_max + MUGEN_MAIN_PLAYERS;   /* MUGEN-UNLEASHED: P1..P8, then the helpers (was + 4) */
     g->player_sides[0] = 1;
     g->player_sides[1] = 2;
     now = time(NULL);
@@ -1474,6 +1847,11 @@ void System_OnFocusLost(int gained)
 /* 0x0041E370: undoes System_OnFocusLost and resynchronises the keyboard state. */
 void System_OnFocusGained(int gained)
 {
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* Back from the background: SDL2 blocks the pump while the app is paused, so the clock jumped. Make "now" frame 0
+     * again instead of running every missed frame at once (P3b M3). */
+    Timer_ResetFrame();
+#endif
     g_game->window_active = 1;
     Keyboard_SyncState();
     Input_ResetState();

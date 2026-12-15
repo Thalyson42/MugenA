@@ -186,14 +186,14 @@ int LuaMugen_Random(struct lua_State *L)
 {
     int n = luaL_checkinteger(L, 1);
     GameVars *g;
-    unsigned __int64 s;
+    unsigned MUGEN_INT64 s;
 
     if (n <= 0) {
         luaL_error(L, "negative or zero random modulus");
     }
     g = g_game;
-    s = g->match_rng * (unsigned __int64)g->match_rng_mul;
-    s %= (unsigned __int64)g->match_rng_mod;
+    s = g->match_rng * (unsigned MUGEN_INT64)g->match_rng_mul;
+    s %= (unsigned MUGEN_INT64)g->match_rng_mod;
     g->match_rng = s;
     lua_pushinteger(L, (int)(unsigned int)s % n);
     return 1;
@@ -430,7 +430,7 @@ int Lua_Panic(struct lua_State *L)
  */
 int Lua_RunInit(void)
 {
-    int r = luaL_loadfile(g_luaState, "data/init.lua");
+    int r = luaL_loadfile(g_luaState, MUGEN_PATH("data/init.lua"));
 
     if (r == 0) {
         r = lua_pcall(g_luaState, 0, 0, 0);

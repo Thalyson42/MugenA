@@ -8,15 +8,30 @@
  * BGM. A ScreenLoop that is not inner is the fight: the game loop functions
  * (Game_*) run around the callbacks.
  */
+#include "platform/platform.h"
 #include <SDL.h>
 #include <SDL_mixer.h>
 #define HAVE_STRUCT_TIMESPEC 1      /* the CRT's time.h already has it */
 #include <pthread.h>
 
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
+#include "motif_ui.h"
+#include "pausemenu.h"
 
 #define SCREEN_LOCK(m)      pthread_mutex_lock((pthread_mutex_t *)(m))
 #define SCREEN_UNLOCK(m)    pthread_mutex_unlock((pthread_mutex_t *)(m))
+
+#if defined(MUGEN_PLATFORM_ANDROID) && defined(MUGEN_ANDROID_DIAG)
+#include "platform/perf_hooks.h"   /* P5 temporary timing marks (D-025); REMOVER-NO-RELEASE item 8 */
+#define PERF_MARK(c) Mugen_PerfPhase(c)
+#define PERF_TICK() Mugen_PerfTick()
+#else
+#define PERF_MARK(c) ((void)0)
+#define PERF_TICK() ((void)0)
+#endif
 
 /* The global PalFX back to neutral, with a new serial (inlined by the original). */
 static void Gl_ResetPalFx(void)
@@ -92,8 +107,21 @@ int Game_LoopDeinit(ScreenLoop *screen)
         Match_Unload();
     }
     g_gfxPrePresent = NULL;
+    g_androidFightFlags = 0;
     Log_Printf("Game loop deinit\n");
     return 1;
+}
+
+/*
+ * MUGEN-UNLEASHED (P17, D-095): the debug keys are on when a match is loaded with [Debug] Debug, with [Debug]
+ * AllowDebugKeys, or with the Android app's "allow debug keys" switch (g_androidDebugForce), which lets the touch /
+ * pause-menu shortcuts work without editing mugen.cfg. The original expression is `debug_player || allow_debug_keys`.
+ */
+int Game_DebugKeysAllowed(void)
+{
+    GameVars *g = g_game;
+
+    return g->debug_player != 0 || g->allow_debug_keys != 0 || g_androidDebugForce != 0 || g_pmDebugGrant != 0;
 }
 
 /*
@@ -107,6 +135,12 @@ int Game_ReadInput(ScreenLoop *screen)
     GameVars *g = g_game;
     int key = screen->key;
 
+    /* This callback also runs on title/select/options. Only kind 4 is a match. */
+    g_androidFightFlags = (screen->kind == 4) | (g->defocus_paused != 0 ? 2 : 0) | (Game_DebugKeysAllowed() ? 4 : 0) |
+                          (g->console_open != 0 ? 8 : 0) |
+                          ((g->training_menu || PauseMenu_Eligible()) && g->defocus_paused ? 16 : 0);
+    PauseMenu_Tick();
+
     if (g->console_open != 0) {
         return 1;
     }
@@ -116,7 +150,8 @@ int Game_ReadInput(ScreenLoop *screen)
         key = 0;
     }
     if (g->defocus_paused != 0 && key != 0 && !(key & 0x200) && key != SDLK_F12) {
-        if (key == SDLK_PAUSE || (g->any_key_unpauses != 0 && g->training_menu == 0) || key == SDLK_SCROLLOCK) {
+        if (key == SDLK_PAUSE || (g->any_key_unpauses != 0 && g->training_menu == 0 && !PauseMenu_Eligible()) ||
+            key == SDLK_SCROLLOCK) {
             g->defocus_paused = 0;
             if (key == SDLK_SCROLLOCK) {
                 g->frame_step = 1;
@@ -125,34 +160,25 @@ int Game_ReadInput(ScreenLoop *screen)
             }
         }
     }
-    if (key == 27) {
-        g->defocus_paused = 0;
-        g_pauseToggled = 0;
-    }
     Game_DebugKeys(screen);
     return 1;
 }
 
 /*
- * 0x0040CA20: Ctrl + key: V vertical retrace, S speedup, F frame skipping
- * (with GameVars.debug_player or [Debug] AllowDebugKeys), D the debug display
- * of each player in turn ([Debug] AllowDebugMode). Returns 1.
+ * The Ctrl + key actions of Game_DebugKeys (also run by the debug window of the training pause menu, P18):
+ * v vertical retrace, s speedup, f frame skipping (these need Game_DebugKeysAllowed), d the debug display.
  */
-int Game_DebugKeys(ScreenLoop *screen)
+void Game_DebugCtrl(int key)
 {
     GameVars *g = g_game;
-    int keys = g->debug_player != 0 || g->allow_debug_keys != 0;
-    int key = screen->key;
+    int keys = Game_DebugKeysAllowed();
 
-    if (!g_keyState[SDLK_RCTRL] && !g_keyState[SDLK_LCTRL]) {
-        return 1;
-    }
     if (keys) {
         if (key == 'v') {
             int v = g->vretrace_on == 0;
             g->vretrace_on = v;
             if (g_vretrace != v) {
-                if (g_renderMode == 2 || g_renderMode == 1) {
+                if (Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
                     SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, v != 0);
                     g = g_game;
                 }
@@ -182,10 +208,7 @@ int Game_DebugKeys(ScreenLoop *screen)
             g->sound_enabled = 1;
         }
     }
-    if (!g_keyState[SDLK_RCTRL] && !g_keyState[SDLK_LCTRL]) {
-        return 1;
-    }
-    if (key == 'd' && g->allow_debug_mode != 0) {
+    if (key == 'd' && (g->allow_debug_mode != 0 || g_androidDebugForce != 0 || g_pmDebugGrant != 0)) {
         if (g->match_loaded != 0) {
             Player *p;
             do {
@@ -197,11 +220,24 @@ int Game_DebugKeys(ScreenLoop *screen)
                 g->debug = 0;
                 g->debug_player = 0;
             }
-            return 1;
+            return;
         }
         g->debug_player = 0;
         g->debug = g->debug == 0;
     }
+}
+
+/*
+ * 0x0040CA20: Ctrl + key: V vertical retrace, S speedup, F frame skipping
+ * (with GameVars.debug_player or [Debug] AllowDebugKeys), D the debug display
+ * of each player in turn ([Debug] AllowDebugMode). Returns 1.
+ */
+int Game_DebugKeys(ScreenLoop *screen)
+{
+    if (!g_keyState[SDLK_RCTRL] && !g_keyState[SDLK_LCTRL]) {
+        return 1;
+    }
+    Game_DebugCtrl(screen->key);
     return 1;
 }
 
@@ -506,11 +542,7 @@ int Game_Draw(ScreenLoop *screen)
                     g_palFxCur = it->palfx;
                     g_palRemapCur = it->remap;
                     if (it->sprites != NULL) {
-                        if (g_renderMode == 2) {
-                            Sprite_DrawGL(it->sprites, it->sprite, &it->dp);
-                        } else {
-                            Sprite_DrawSoft(it->sprites, it->sprite, &it->dp);
-                        }
+                        Sprite_Draw(it->sprites, it->sprite, &it->dp);
                     }
                     g_palFxCur = fx;
                     g_palRemapCur = remap;
@@ -611,7 +643,7 @@ int Screen_Init(ScreenLoop *screen)
     g_keyQueue.read = 0;
     g_screenKeys[0] = g->input_keys[0];
     g_screenKeys[1] = g->input_keys[1];
-    screen->key_table = (int)(intptr_t)g_screenKeys;
+    screen->key_table = (intptr_t)g_screenKeys;
     screen->key_count = 2;
     SysDraw_Clear(g->sysexplods);
     Gfx_SetRenderTarget(g_game->screen, 0);
@@ -635,11 +667,21 @@ int Screen_Init(ScreenLoop *screen)
     screen->palgroup_masks[4] = 0;
     if (screen->reload_motif != 0) {
         System_ReloadMotif();
-        return 1;
-    }
-    if (g->unload_system != 0) {
+    } else if (g->unload_system != 0) {
         System_UnloadMotif();
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* Check after reload so an unavailable interface falls back to the
+     * original motif canvas. Widen only the target, never its artwork scale. */
+    if (MotifUI_WideMenu() && g_androidWideWidth > g_targetWidth) {
+        int width = g_targetWidth, height = g_targetHeight;
+        double scale = g->motif_scale;
+        if (!Game_SetResolution(g_androidWideWidth, height))
+            Game_SetResolution(width, height);
+        g->motif_scale = scale;
+        Gfx_SetClipRect(0, 0, g_targetWidth, g_targetHeight);
+    }
+#endif
     return 1;
 }
 
@@ -654,7 +696,7 @@ int Screen_Start(ScreenLoop *screen)
     int fps;
 
     if (screen->bg != NULL) {
-        Bg_Reset(screen->bg);
+        MotifUI_StartBackground(screen->bg);
     }
     g = g_game;
     if (g->fade.type == FADE_NONE) {
@@ -779,12 +821,15 @@ int Screen_ReadInput(ScreenLoop *screen)
         long long r = Input_FindKey((int *const *)(intptr_t)screen->key_table, screen->key_count, screen->key_code);
         screen->input = (unsigned int)r;
         screen->input_side = (int)(r >> 32);
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (!g->console_open) Screen_MenuInput(screen);
+#endif
     }
     key = screen->key;
     if (key != 0 || screen->key_code != 0) {
         screen->idle_ticks = 0;
     }
-    if (key == 27) {
+    if (key == SDLK_ESCAPE && screen->kind != 4) {
         screen->done = 1;
     }
     if (key == SDLK_F12) {
@@ -891,6 +936,14 @@ static void Gl_ClearQueue(SpriteQueue *q)
  * end). Speed tests and stress tests (kind 4) skip the drawing; a pending
  * round reset (GameVars.round_reset_pending) is done first. Returns 1.
  */
+#ifdef MUGEN_PLATFORM_ANDROID
+#define ONLINE_ACTIVE() Online_Active()
+#define ONLINE_CAN_LEAVE() Online_CanLeave()
+#else
+#define ONLINE_ACTIVE() 0
+#define ONLINE_CAN_LEAVE() 1
+#endif
+
 int Screen_Run(ScreenLoop *screen)
 {
     GameVars *g;
@@ -910,6 +963,12 @@ int Screen_Run(ScreenLoop *screen)
         Log_Printf("Could not load BGM %s\n", (const char *)screen->bgm);
     }
     g = g_game;
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (screen->kind == 4 && Online_Active() && !Online_MatchLoaded(screen)) {
+        screen->done = 1;
+        goto end;
+    }
+#endif
     for (;;) {
         if (g->speedtest != 0) {
             g->frame_skip = 2000;
@@ -921,7 +980,7 @@ int Screen_Run(ScreenLoop *screen)
             g->frame_skip = g->stresstest;
             g->speedup = 1;
         }
-        if (g->round_reset_pending != 0) {
+        if (g->round_reset_pending != 0 && !ONLINE_ACTIVE()) {
             SCREEN_LOCK(&g->precache_mutex);
             if (g->precache_running) {
                 g->precache_stop = 1;
@@ -932,21 +991,28 @@ int Screen_Run(ScreenLoop *screen)
             g = g_game;
             g->round_reset_pending = 0;
         }
+        PERF_TICK();
         Gl_ClearQueue(g->sprite_layer1);
         Screen_ReadInput(screen);
-        if (screen->inner == 0) {
+        if (screen->inner == 0 && !ONLINE_ACTIVE()) {
             Game_ReadInput(screen);
         }
-        if (screen->update != NULL && g_game->console_open == 0) {
+        if (screen->update != NULL && g_game->console_open == 0 && !ONLINE_ACTIVE()) {
             screen->update(screen, screen->state);
         }
         Screen_Tick(screen);
         if (screen->inner == 0) {
+#ifdef MUGEN_PLATFORM_ANDROID
+            if (Online_Active()) {
+                Online_Frame(screen);       /* input + network + simulation with rollback */
+            } else
+#endif
             Game_Tick(screen);
         }
         if (screen->tick != NULL && !screen->tick(screen, screen->state)) {
             g = g_game;
         } else {
+            PERF_MARK(MUGEN_PERF_DRAW);
             g = g_game;
             if (g->defocus_paused == 0) {
                 SysDrawList *list = g->sysexplods;
@@ -985,10 +1051,11 @@ int Screen_Run(ScreenLoop *screen)
             if (g_game->skip_draw != 0) {
                 screen->skipped_frames++;
             }
+            PERF_MARK(MUGEN_PERF_PRESENT);
             Screen_EndFrame();
             g = g_game;
             g->no_sounds = 0;
-            if (g->defocus_paused == 0) {
+            if (g->defocus_paused == 0 && !ONLINE_ACTIVE()) {      /* online: counted by the simulation step */
                 g->frames++;
                 screen->ticks++;
                 screen->idle_ticks++;
@@ -998,7 +1065,7 @@ int Screen_Run(ScreenLoop *screen)
                 g->defocus_paused = 1;
             }
         }
-        if (screen->fade_out != 0 && screen->fade_ticks <= 0) {
+        if (screen->fade_out != 0 && screen->fade_ticks <= 0 && ONLINE_CAN_LEAVE()) {
             break;
         }
     }
@@ -1013,6 +1080,11 @@ int Screen_Run(ScreenLoop *screen)
         }
     }
 end:
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (screen->kind == 4) {
+        Online_MatchEnded();
+    }
+#endif
     screen->end_ticks = (int)Timer_GetTicks();
     screen->end_frame = (int)g_game->frames;
     if (screen->end != NULL && !screen->end(screen, screen->state)) {
@@ -1053,12 +1125,16 @@ void Game_PrePresent(SpriteSet *set, int sprite)
     Gl_ResetPalFx();
     g = g_game;
     if (g->defocus_paused != 0 && g->screenshot_requested == 0) {
-        if (g->training_menu == 0) {
+        if (g->training_menu == 0 && PauseMenu_Eligible()) {
+            PauseMenu_Draw();
+        } else if (g->training_menu == 0) {
             int cx = g_targetWidth / 2;
             ((GfxRectFn)g_gfxDrawRect)(cx - 27, 8, cx + 27, 27, Video_MapRGB(0x50, 0x50, 0x80));
             ((GfxRectFn)g_gfxDrawRect)(cx - 26, 9, cx + 26, 26, Video_MapRGB(0xC0, 0xC0, 0xF0));
             g_gfxBlendRect(cx - 25, 10, cx + 25, 25, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
             Font_DrawText("PAUSED", g_game->font_medium, cx, 20, 0, 0, 0x100, 0x100, 0x100);
+        } else if (PauseMenu_SubmenuOpen()) {
+            PauseMenu_Draw();
         } else {
             Training_Draw();
         }

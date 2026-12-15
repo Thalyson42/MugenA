@@ -7,6 +7,7 @@
  * The pause key toggles g_pauseToggled on each press. Shutdown is inlined in
  * System_Deinit.
  */
+#include "platform/platform.h"
 #include <SDL.h>
 
 #include "mugen.h"
@@ -76,6 +77,10 @@ void Keyboard_SyncState(void)
     for (i = 0; i < count; i++) {
         g_keyState[i] = state[i];
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* Do not restore a held Escape when the app regains focus. */
+    g_keyState[SDLK_ESCAPE] = 0;
+#endif
 }
 
 /*
@@ -90,9 +95,13 @@ int Keyboard_SetEventHandler(KeyEventFn fn)
         return 0;
     }
     g_keyEventHandler = fn;
+#if !defined(MUGEN_PLATFORM_ANDROID)
     if (fn != NULL) {
         SDL_EnableUNICODE(1);
     }
+#endif
+    /* Android: sdl12-compat turns EnableUNICODE into SDL_StartTextInput, which pops up the soft keyboard over the
+     * game. Key events still arrive (unicode field 0); only text typed into the debug console is affected. */
     return 1;
 }
 

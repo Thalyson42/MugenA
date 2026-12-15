@@ -3,11 +3,12 @@
  * remappal %i,%i" to "illegal helper supermovetime"): the Helper and
  * DestroySelf controllers and the NumHelper / helper(ID) lookups.
  *
- * A helper takes the first inactive player slot from index 5 up to
- * GameVars.player_slots (HelperMax + 4) and shares the character data, states,
+ * A helper takes the first inactive player slot from index MUGEN_FIRST_HELPER (9; 5 before P16, where P5..P8
+ * became main players of the expanded simul) up to GameVars.player_slots (HelperMax + 8) and shares the character data, states,
  * sprites and (unless ownpal) the PalFX and palette remapping of its parent.
  */
 #include "mugen.h"
+#include "fight_extras.h"
 
 /*
  * 0x00419A50: the Helper controller. Returns the new helper, or NULL when
@@ -24,10 +25,10 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
     float x, y, off_x, off_y, fx, fy;
     int i, idx, ownpal, rg, rn, v;
 
-    if (g->player_slots < 5) {
+    if (g->player_slots < MUGEN_FIRST_HELPER) {
         return NULL;
     }
-    for (i = 5;; i++) {
+    for (i = MUGEN_FIRST_HELPER;; i++) {
         if (!g->players[i]->active) {
             break;
         }
@@ -156,6 +157,10 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
     }
     h->pal_no = p->pal_no;
     Player_Reset(h);
+    if (g_fightExtras.individual) {
+        h->power_ref = p->power_ref;
+        h->power_max_ref = p->power_max_ref;
+    }
     memset(h->var, 0, sizeof(h->var));
     memset(h->fvar, 0, sizeof(h->fvar));
     v = Expr_EvalInt(p, &hp->stateno, 1);
@@ -233,7 +238,7 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
     h->invisible = 0;
     g = g_game;
     g->player_tick[h->index] = 1;
-    g->player_tick[64] = 1;           /* 0x12688 */
+    g_helperCreatedFlag = 1;          /* the original used player_tick[64] (0x12688), a real player index since P16 */
     return h;
 }
 

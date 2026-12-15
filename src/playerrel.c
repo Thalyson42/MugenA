@@ -42,6 +42,7 @@ Player *Player_FindEnemy(Player *p)
     void *elem;
     GameVars *g;
     int i;
+    int fix = Players_ExtendedLayout();     /* 1v1 and 2v2 keep the original comparison exactly */
 
     for (elem = KeyedArray_First(targets); elem != NULL; elem = KeyedArray_Next(targets)) {
         Player *t;
@@ -56,6 +57,9 @@ Player *Player_FindEnemy(Player *p)
             float d = (float)fabs(Player_BodyDistX(p, t));
             if (best > d) {
                 found = t;
+                if (fix) {
+                    best = d;       /* the original forgets this: with 3 or more candidates a later one is only */
+                }                   /* compared with the first, not with the nearest so far (P16, D-087) */
             }
         } else {
             found = t;
@@ -75,6 +79,9 @@ Player *Player_FindEnemy(Player *p)
             float d = (float)fabs(Player_BodyDistX(p, t));
             if (best > d) {
                 found = t;
+                if (fix) {
+                    best = d;       /* the original forgets this: with 3 or more candidates a later one is only */
+                }                   /* compared with the first, not with the nearest so far (P16, D-087) */
             }
         } else {
             found = t;
@@ -162,49 +169,106 @@ int Player_CountEnemies(Player *p)
 }
 
 /*
- * 0x00434160: the nearest (n = 0) or second nearest (n = 1) of the two
- * enemy team players by |DistX|; NULL for another n, a player without a
- * team or missing enemies.
+ * MUGEN-UNLEASHED (P16, D-082): 1 when a main player P5..P8 exists, i.e. the match is not a 1v1 / 2v2 one. The relations
+ * of such matches (EnemyNear, P3Name / P4Name) are the generalised ones; 1v1 and 2v2 keep the original code paths.
+ */
+int Players_ExtendedLayout(void)
+{
+    GameVars *g = g_game;
+    int i;
+
+    for (i = 5; i <= MUGEN_MAIN_PLAYERS; i++) {
+        if (g->players[i] != NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* MUGEN-UNLEASHED (P16): the victory, continue and survival result scenes show only P1/P3 (P2/P4): P5..P8 leave. */
+void Players_DeactivateExtra(void)
+{
+    GameVars *g = g_game;
+    int i;
+
+    for (i = 5; i <= MUGEN_MAIN_PLAYERS; i++) {
+        if (g->players[i] != NULL && g->players[i]->active) {
+            Players_SetActive(i, 0);
+        }
+    }
+}
+
+/*
+ * MUGEN-UNLEASHED (P16): the next player of p's team in the order P1 P3 P5 P7 / P2 P4 P6 P8, wrapping around, or NULL
+ * when p has no teammate in the main slots. With two players per team this is the original "index + 2, minus 4 when
+ * past 4" partner. A helper has the next teammate of its root.
+ */
+Player *Player_GetNextTeammate(const Player *p)
+{
+    GameVars *g = g_game;
+    const Player *m = p;
+    int k;
+
+    if (m->helper != 0 && m->root != NULL) {
+        m = m->root;
+    }
+    if (m->index < 1 || m->index > MUGEN_MAIN_PLAYERS) {
+        return NULL;
+    }
+    {
+        int present[MUGEN_MAIN_PLAYERS + 1], idx;
+        for (k = 0; k <= MUGEN_MAIN_PLAYERS; k++) {
+            present[k] = k >= 1 && g->players[k] != NULL;
+        }
+        idx = Simul_NextTeammate(m->index, present);
+        return idx != 0 ? g->players[idx] : NULL;
+    }
+}
+
+/* MUGEN-UNLEASHED (P16): p is one of the main players of a simul team that has another main player. */
+int Player_HasSimulPartner(const Player *p)
+{
+    GameVars *g = g_game;
+    int i;
+
+    if (p->index < 1 || p->index > MUGEN_MAIN_PLAYERS || g->players[p->index] != p) {
+        return 0;
+    }
+    for (i = p->index % 2 == 0 ? 2 : 1; i <= MUGEN_MAIN_PLAYERS; i += 2) {
+        if (i != p->index && g->players[i] != NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/*
+ * 0x00434160: the n-th nearest (n = 0: nearest) enemy team player by |DistX|; NULL for a player without a team or
+ * when there are not n + 1 enemies. MUGEN-UNLEASHED (P16): any number of enemies (up to 4) instead of two. Ties keep
+ * the original rule: the higher player index counts as nearer (and so does an unordered comparison), which gives the
+ * same result as the original for two enemies.
  */
 Player *Player_GetNearEnemy(Player *p, int n)
 {
-    GameVars *g;
-    Player *a = NULL, *b = NULL;
-    int a_ok, b_ok;
-    double da, db;
+    GameVars *g = g_game;
+    Player *cand[MUGEN_MAIN_PLAYERS];
+    double dist[MUGEN_MAIN_PLAYERS];
+    int count = 0, i, j;
 
-    if (n >= 2) {
+    if (n < 0 || p->team_side == 0) {
         return NULL;
     }
-    g = g_game;
-    if (p->team_side == 1) {
-        a = g->players[2];
-        b = g->players[4];
-    } else if (p->team_side == 2) {
-        a = g->players[1];
-        b = g->players[3];
-    }
-    a_ok = a != NULL && a->active;
-    b_ok = b != NULL && b->active;
-    if (!a_ok && !b_ok) {
-        return NULL;
-    }
-    if (n == 0) {
-        if (a_ok && !b_ok) {
-            return a;
+    for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
+        Player *t = g->players[i];
+        /* the original tests only the active flag of the main players of the other team */
+        if (t != NULL && t->active && (i & 1) == (p->team_side == 1 ? 0 : 1)) {
+            cand[count] = t;
+            dist[count] = fabs(Player_DistX(p, t));
+            count++;
         }
-        if (!a_ok) {
-            return b_ok ? b : NULL;
-        }
-    } else if (!a_ok || !b_ok) {
-        return NULL;
     }
-    da = fabs(Player_DistX(p, a));
-    db = fabs(Player_DistX(p, b));
-    if (db <= da || db != db || da != da) {
-        return n == 0 ? b : a;
-    }
-    return n == 0 ? a : b;
+    i = Simul_NearestIndex(dist, count, n);
+    return i >= 0 ? cand[i] : NULL;
 }
 
 /* 0x00434250: players[index] if it is in the active range and active, else NULL. */

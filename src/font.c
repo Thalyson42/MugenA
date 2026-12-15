@@ -5,6 +5,7 @@
  * text drawing (alignment, line and word wrapping, tabs, colour scaling
  * through PalFX) and measuring functions.
  */
+#include "platform/platform.h"
 #include <SDL_ttf.h>
 
 #include "mugen.h"
@@ -14,7 +15,7 @@
 #define FONTS_MAX           10          /* font0 .. font9 of Fonts_Load */
 
 /* SDL_gfx (no header in the SDK). */
-extern SDL_Surface *__cdecl zoomSurface(SDL_Surface *src, double zoomx, double zoomy, int smooth);
+extern SDL_Surface *MUGEN_CDECL zoomSurface(SDL_Surface *src, double zoomx, double zoomy, int smooth);
 
 /* The sprite in slot index of a keyed array of sprites (no check, as in the original). */
 static Sprite *Font_SpriteAt(const KeyedArray *sprites, int index)
@@ -220,7 +221,7 @@ void Font_DrawLineTTF(const char *text, const DrawParams *dp, int len, Font *fon
     if (surface == NULL) {
         return;
     }
-    if (g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT) {
+    if (Renderer_Has(RENDERER_CAP_TEXTURES)) {
         SDL_Surface *rgba = Surface_ToRGBA32(surface);
 
         if (rgba != NULL) {
@@ -724,7 +725,7 @@ int Font_SplitGlyphs(Font *font, const FntMap *map)
     int bytes, h;
     int i;
 
-    if (g_renderMode != RENDER_MODE_GL && g_renderMode != RENDER_MODE_GL_ALT) {
+    if (!Renderer_Has(RENDERER_CAP_TEXTURES)) {
         Sprite *target = Font_SpriteAt(g_renderTarget->sprites, g_renderTargetSprite);
         SDL_Surface *surface = target != NULL && target->format == SPRITE_FORMAT_SURFACE ? target->pixels : NULL;
 
@@ -878,10 +879,10 @@ Font *Font_LoadDef(Stream *s, const char *dir, int height)
             return NULL;
         }
     } else if (font->type == FONT_TYPE_TRUETYPE) {
-        font->ttf = TTF_OpenFont(path, font->size_h);
+        font->ttf = TTF_OpenFont(MUGEN_PATH(path), font->size_h);
         if (font->ttf == NULL && g_systemFontDirPtr != NULL) {
             Path_Join(file, g_systemFontDirPtr, path);
-            font->ttf = TTF_OpenFont(path, font->size_h);
+            font->ttf = TTF_OpenFont(MUGEN_PATH(path), font->size_h);
         }
         if (font->ttf == NULL) {
             goto fail;

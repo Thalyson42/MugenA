@@ -187,8 +187,8 @@ int Config_Load(void)
     if (g_game->helper_max < 4) {
         g_game->helper_max = 4;
     }
-    if (g_game->helper_max > 56) {
-        g_game->helper_max = 56;
+    if (g_game->helper_max > MUGEN_HELPER_MAX_LIMIT) {
+        g_game->helper_max = MUGEN_HELPER_MAX_LIMIT;
     }
     Ini_GetInt(ini, "playerprojectilemax", &g_game->player_projectile_max);
     if (g_game->player_projectile_max < 5) {
@@ -232,6 +232,21 @@ int Config_Load(void)
     Ini_GetInt(ini, "depth", &g_game->depth);
     Ini_GetInt(ini, "vretrace", &g_game->vretrace);
     Ini_GetInt(ini, "keepaspect", &g_game->keep_aspect);
+#ifdef MUGEN_PLATFORM_ANDROID
+    int adapt = 0;
+    g_androidWideWidth = 0;
+    Ini_GetInt(ini, "AdaptScreen", &adapt);
+    if (adapt && g->game_width > 0 && g->game_height > 0) {
+        const SDL_VideoInfo *display = SDL_GetVideoInfo();
+        if (display && display->current_w > 0 && display->current_h > 0) {
+            int w = display->current_w, h = display->current_h;
+            /* Android may report its natural portrait orientation. */
+            int wide = (int)fmin(4096, floor(g->game_height *
+                (double)(w > h ? w : h) / (w > h ? h : w) + .5));
+            if (wide > g->game_width) g_androidWideWidth = wide;
+        }
+    }
+#endif
     Ini_GetInt(ini, "filterindexed", &g_game->filter_indexed);
     Ini_GetInt(ini, "fullscreen", &g_game->fullscreen);
     /* mugen-unleashed: shadows of the lights of 3D stages, as Ikemen GO's option (model.c) */
@@ -249,6 +264,22 @@ int Config_Load(void)
             g_game->render_mode = RENDER_SYSTEM;
         } else if (_stricmp(value, "opengl") == 0) {
             g_game->render_mode = RENDER_OPENGL;
+#if defined(MUGEN_PLATFORM_ANDROID)
+        } else if (_stricmp(value, "gles") == 0) {
+            /* D-052: the GPU renderer of the Android port: the OpenGL renderer slot with GLES behind it */
+            g_game->render_mode = RENDER_OPENGL;
+            g_glesFull = 1;
+        } else if (_stricmp(value, "vulkan") == 0) {
+            /* D-056 (P8 V8.3): the GPU renderer of the GLES mode with Vulkan behind it; falls back to GLES (g_glesFull stays set)
+             * when Vulkan is not usable (system.c, video.c) */
+            g_game->render_mode = RENDER_OPENGL;
+            g_glesFull = 1;
+            g_vulkanRequested = 1;
+        } else if (_stricmp(value, "vulkanscreen") == 0) {
+            /* D-054 (P8 V8.2): the OpenGLScreen slot (software drawing, the screen shown through Vulkan) */
+            g_game->render_mode = RENDER_OPENGL_SCREEN;
+            g_vulkanRequested = 1;
+#endif
         } else if (_stricmp(value, "openglscreen") == 0) {
             g_game->render_mode = RENDER_OPENGL_SCREEN;
         } else if (_stricmp(value, "directx") == 0) {
@@ -276,9 +307,29 @@ int Config_Load(void)
     if (flag) {
         g_game->video_flags |= VIDEO_RESIZABLE;
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Ini_GetInt(ini, "vulkanvalidation", &g_vulkanValidation);
+#if defined(MUGEN_ANDROID_DIAG)
+    Ini_GetInt(ini, "vulkandebugfail", &g_vulkanDebugFail);        /* diagnostic build only (item 10) */
+#endif
+#endif
     Ini_GetInt(ini, "stagefit", &g_game->stage_fit);
     Ini_GetInt(ini, "systemfit", &g_game->system_fit);
     g = g_game;
+#if defined(MUGEN_PLATFORM_ANDROID)
+    /* D-013: only the software renderer exists on Android for now. Decided here, before the rules below, because
+     * they derive the colour depth from it: the System renderer draws sprites to 16-bit targets only (Sprite_DrawSoft),
+     * OpenGL asks for 32, and the default mugen.cfg says OpenGL. */
+    if (g->render_mode != RENDER_SYSTEM && g->render_mode != RENDER_OPENGL_SCREEN &&
+        !(g->render_mode == RENDER_OPENGL && g_glesFull)) {
+        Log_Printf("android: RenderMode %i unsupported, using System (D-013)...", g->render_mode);
+        g->render_mode = RENDER_SYSTEM;
+    }
+    if (g->render_mode == RENDER_OPENGL_SCREEN) {
+        /* D-052: GLES presentation; the video mode must be double buffered for the swap (Gfx_PresentEnd) */
+        g->video_flags |= VIDEO_HWBLIT;
+    }
+#endif
     i = g->render_mode;
     if (i == RENDER_SYSTEM || i == RENDER_OPENGL_SCREEN) {
         g->depth = 16;
@@ -485,6 +536,116 @@ int Config_Load(void)
     return 1;
 }
 
+#if defined(MUGEN_PLATFORM_ANDROID)
+/* MUGEN-UNLEASHED (D-070): the Video Config menu of the Options screen. Same keys and presets as the app's Video screen (VideoCfg.kt). */
+int g_androidAdaptScreen, g_androidFormatDirty;
+int g_androidVideoRenderer;
+int g_androidVideoRes = 1;
+int g_androidVideoDirty;
+static const int s_androidResW[3] = { 960, 1280, 1600 };
+static const int s_androidResH[3] = { 540, 720, 900 };
+
+const char *Options_VideoRendererName(int renderer)
+{
+    return renderer == 2 ? "Vulkan" : renderer == 1 ? "GLES" : "System";
+}
+
+void Options_VideoResolution(int res, int *w, int *h)
+{
+    if (res < 0 || res > 2) {
+        res = 1;
+    }
+    *w = s_androidResW[res];
+    *h = s_androidResH[res];
+}
+
+/* Reads the renderer and the game size from an open mugen.cfg (the file's values, not the running ones). */
+static void Options_VideoReadIni(Ini *ini)
+{
+    const char *value;
+    int w = 0, h = 0, i;
+
+    g_androidAdaptScreen = 0;
+    g_androidFormatDirty = 0;
+    if (Ini_SelectGroup(ini, "Video") >= 0)
+        Ini_GetInt(ini, "AdaptScreen", &g_androidAdaptScreen);
+    g_androidVideoRenderer = 0;
+    if (Ini_SelectGroup(ini, "Video") != -1 && (value = Ini_GetValue(ini, "RenderMode")) != NULL) {
+        if (_stricmp(value, "gles") == 0) {
+            g_androidVideoRenderer = 1;
+        } else if (_stricmp(value, "vulkan") == 0 || _stricmp(value, "vulkanscreen") == 0) {
+            g_androidVideoRenderer = 2;
+        }
+    }
+    g_androidVideoRes = -1;
+    if (Ini_SelectGroup(ini, "Config") != -1) {
+        Ini_GetInt(ini, "gamewidth", &w);
+        Ini_GetInt(ini, "gameheight", &h);
+    }
+    for (i = 0; i < 3; i++) {
+        if (w == s_androidResW[i] && h == s_androidResH[i]) {
+            g_androidVideoRes = i;
+        }
+    }
+    g_androidVideoDirty = 0;
+}
+
+/* Opens the Video Config menu: shows what the file says. */
+void Options_VideoRead(void)
+{
+    Stream *s = Stream_OpenFile(CONFIG_PATH, "rt");
+    Ini *ini = NULL;
+
+    if (s != NULL) {
+        ini = Ini_Parse(s, INI_MODE_READ);
+        Stream_Close(s);
+    }
+    if (ini != NULL) {
+        Options_VideoReadIni(ini);
+        Ini_Free(ini);
+    }
+}
+
+/* Options_Save: writes the video choices, but only after the user changed them (an unknown value of the file is left alone). */
+static void Options_VideoWrite(Ini *ini)
+{
+    int w, h;
+
+    if (g_androidFormatDirty && Ini_SelectGroup(ini, "Video") >= 0) {
+        if (Ini_FindKeyLine(ini, "AdaptScreen") >= 0) {
+            if (Ini_SetValuef(ini, "AdaptScreen", "%d", g_androidAdaptScreen) != 1)
+                Error_Fatal("Unable to save screen format");
+        } else {
+            /* Older configs lack this key. Insert directly after the original
+             * section header in the editable source used by Ini_Save. */
+            char **header = &ini->src->src_lines[ini->src->line_map[ini->group_line - 1]];
+            size_t size = strlen(*header) + 32;
+            char *updated = malloc(size);
+            if (!updated) Error_Fatal("Unable to save screen format");
+            snprintf(updated, size, "%s\nAdaptScreen = %d", *header, g_androidAdaptScreen);
+            free(*header);
+            *header = updated;
+        }
+        g_androidFormatDirty = 0;
+    }
+    if (!g_androidVideoDirty) {
+        return;
+    }
+    Options_VideoResolution(g_androidVideoRes, &w, &h);
+    if (Ini_SelectGroup(ini, "Video") != -1) {
+        Ini_SetValuef(ini, "RenderMode", "%s", Options_VideoRendererName(g_androidVideoRenderer));
+        Ini_SetValuef(ini, "Width", "%i", w);
+        Ini_SetValuef(ini, "Height", "%i", h);
+    }
+    if (Ini_SelectGroup(ini, "Config") != -1) {
+        Ini_SetValuef(ini, "GameWidth", "%i", w);
+        Ini_SetValuef(ini, "GameHeight", "%i", h);
+    }
+    g_androidVideoDirty = 0;
+    Log_Printf("android: video config saved: %s %ix%i (applies at the next start).\n", Options_VideoRendererName(g_androidVideoRenderer), w, h);
+}
+#endif
+
 /* 0x0045F100: option defaults; the volume percentages come from the configured volumes. */
 void Options_SetDefaults(void)
 {
@@ -497,6 +658,13 @@ void Options_SetDefaults(void)
     g->master_volume_pct = (int)(g->master_volume + 0.5);
     g->wav_volume_pct = (int)(g->wav_volume + 0.5);
     g->bgm_volume_pct = (int)(g->bgm_volume + 0.5);
+#if defined(MUGEN_PLATFORM_ANDROID)
+    g_androidAdaptScreen = 0;
+    g_androidFormatDirty = 1;
+    g_androidVideoRenderer = 0;     /* System, 1280x720 (written to the file by "Save") */
+    g_androidVideoRes = 1;
+    g_androidVideoDirty = 1;
+#endif
 }
 
 /* Options menu encoding of a volume: 101 for 100%, -1 for 0%. */
@@ -564,6 +732,15 @@ void Options_Load(void)
         if ((value = Ini_GetValue(ini, "Team.LoseOnKO")) != NULL) {
             g_game->team_lose_on_ko = atoi(value);
         }
+        if ((value = Ini_GetValue(ini, "Team.CoopSize")) != NULL) {
+            /* MUGEN-UNLEASHED (P16, D-088): 2 = the original (two humans); 3 or 4 add computer partners */
+            g_teamCoopSize = atoi(value);
+            if (g_teamCoopSize < 2) {
+                g_teamCoopSize = 2;
+            } else if (g_teamCoopSize > MUGEN_TEAM_MAX_SLOTS) {
+                g_teamCoopSize = MUGEN_TEAM_MAX_SLOTS;
+            }
+        }
     }
     g = g_game;
     if (Ini_SelectGroup(ini, "Sound") != -1) {
@@ -595,6 +772,9 @@ void Options_Load(void)
     g = g_game;
     Config_FillUnassigned(g->joy_keys[0], JOY_NONE);
     Config_FillUnassigned(g->joy_keys[1], JOY_NONE);
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Options_VideoReadIni(ini);
+#endif
     Ini_Free(ini);
     Input_InitPads();
     if (!Input_Remap()) {
@@ -641,6 +821,7 @@ void Options_Save(void)
         Ini_SetValuef(ini, "GameSpeed", "%i", g_game->option_game_speed);
         Ini_SetValuef(ini, "Team.1VS2Life", "%i", g_game->team_1vs2_life);
         Ini_SetValuef(ini, "Team.LoseOnKO", "%i", g_game->team_lose_on_ko);
+        Ini_SetValuef(ini, "Team.CoopSize", "%i", g_teamCoopSize);
     }
     if (Ini_SelectGroup(ini, "Sound") != -1) {
         double old_bgm, new_bgm;
@@ -668,6 +849,9 @@ void Options_Save(void)
     Options_SaveKeys(ini, "p2 keys", g_game->keys[1], KEY_NONE);
     Options_SaveKeys(ini, "p1 joystick", g_game->joy_keys[0], JOY_NONE);
     Options_SaveKeys(ini, "p2 joystick", g_game->joy_keys[1], JOY_NONE);
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Options_VideoWrite(ini);
+#endif
     if (!Ini_Save(ini, CONFIG_PATH)) {
         Error_Fatal("Error saving %s\n", CONFIG_PATH);
     }

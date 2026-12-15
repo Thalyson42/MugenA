@@ -1,0 +1,125 @@
+# Online 1v1 com rollback (primeira etapa)
+
+Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online, ranking e matchmaking publico ficam para depois.
+
+## Estado desta etapa
+
+| Parte | Estado |
+|---|---|
+| Nucleo de rollback (`src/rollback.[ch]`) | Implementado e testado em host |
+| Sessao online: handshake, compatibilidade, comandos por quadro, checkpoints, ping, desconexao (`src/netplay.[ch]`) | Implementado e testado em host |
+| Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real) |
+| Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). **Nao cobre afterimages, grupos de paleta, paletas proprias de explods e Lua** |
+| Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado; **nunca rodou em aparelho** |
+| Largura logica fixa para "Fit device" | **Nao implementado** (a largura 320 so e comparada no handshake) |
+| Tela "Online" simples (`src/online_menu.c`), sem tema | Implementada (design fica para depois). Aberta por `menu.itemname.online` no menu principal do Android, separada de Watch. Criar partida LAN / Entrar por IP / Voltar, A confirma, B volta, mostra estado, ping e tipo de conexao |
+| EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
+| Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilacao validada so pelo CI do GitHub (NDK), **nada foi executado em aparelho**. Sem APK nesta etapa. |
+
+### Como usar a tela Online (LAN)
+
+1. No Espelho atualizado, selecione **Online** entre **Watch** e **Options**. Watch continua abrindo a seleção para assistir à luta. Em outros motifs, adicione `menu.itemname.online = "Online"` em `[Title Info]` para exibir a opção. Se você renomeou Watch na versão anterior, restaure `menu.itemname.watch = "Watch"`.
+2. Opcional, arquivo `online.cfg` na pasta do jogo (iguais nos dois aparelhos, exceto `ip`):
+   ```
+   ip = 192.168.0.10      ; so o convidado: IP Wi-Fi do anfitriao
+   port = 7777
+   p1 = kfm               ; so o anfitriao decide personagens/cenario/rounds
+   p2 = kfm
+   stage = kfm
+   rounds = 2
+   ```
+   Sem o arquivo, usa os dois primeiros personagens do select e o `StartStage`.
+3. Anfitriao: Online -> "Criar partida LAN". Convidado: Online -> "Entrar por IP". O anfitriao e o P1, o convidado o P2. Ao terminar a luta volta ao titulo.
+4. Os dois aparelhos precisam ter os mesmos arquivos (senao a tela mostra o motivo da incompatibilidade).
+
+O Android usa as permissões `INTERNET` e `ACCESS_NETWORK_STATE` declaradas no `AndroidManifest.xml`.
+
+## Testes
+
+```
+cmake -S tests/rollback -B build/rollback-tests -G Ninja
+cmake --build build/rollback-tests
+ctest --test-dir build/rollback-tests --output-on-failure
+```
+
+`ctest` em `tests/simul` tambem roda `online_state_tests`: um mini-combate sobre `GameVars`/`Player`/`KeyedArray`/`Projectile` reais passando pelo rollback (atraso de 1 a 5 ticks) sem divergir e com restauracao exata (inclusive array que cresceu e ponteiros internos de projeteis).
+
+Os testes de `tests/rollback` usam uma luta de brinquedo deterministica (`tests/rollback/toysim.c`) com dois lutadores, projeteis, helpers, transicao de round, relogio, camera e gerador aleatorio. **Eles validam o algoritmo, nao a luta real do MugenA.**
+
+- `rollback_tests`: mesma luta de 900 quadros com comandos na hora e com atraso/jitter de 1 a 6 ticks, com delay de entrada, e com atraso maior que o historico (a sessao espera, nao diverge). Compara o hash do estado por quadro com a execucao de referencia e informa o primeiro quadro divergente. Rollbacks cobrem quadros com projeteis/helpers e a transicao de round. Controle negativo: um snapshot sem os projeteis e detectado (primeiro quadro divergente: 3). Verifica que `replay=1` e passado exatamente nos quadros reexecutados.
+- `netplay_tests`: handshake; perda de ate 30%, duplicacao de ate 30%, reordenacao e latencia de ate 80 ms; mensagens de incompatibilidade (motor, regras, arquivos compartilhados, cenario, personagem, largura logica, conteudo ausente); desconexao por silencio (~3 s) e por saida do outro jogador; atraso de 700 ms (mostra "aguardando"); desync forcado (informa o intervalo de checkpoints onde divergiu); partida completa por sockets UDP reais em 127.0.0.1.
+
+## Regras de rede ja definidas no codigo
+
+- Comandos por quadro vao em datagramas nao confiaveis; cada pacote repete todos os comandos que o outro lado ainda nao confirmou (ate 32) e traz o numero do quadro. Nunca se espera a retransmissao de um pacote antigo.
+- Mensagens de configuracao (HELLO, CONFIG, READY, REJECT, START) sao confiaveis (para-e-espera, reenvio a cada 100 ms).
+- A simulacao nunca passa de `max_prediction` quadros a frente do ultimo comando remoto confirmado: se o atraso excede o historico, ela **espera** (mostra "Aguardando o outro jogador" apos 500 ms) e desiste apos 8 s. Assim o historico sempre consegue corrigir uma previsao errada.
+- Sem pacotes por 3 s = desconexao por tempo. `BYE` = o outro jogador saiu.
+- A cada 16 quadros confirmados os dois lados trocam o hash do estado. Se diferirem, os dois entram em "dessincronizado" e o log informa `(ultimo checkpoint igual, primeiro diferente]`.
+- No inicio: protocolo, motor, regras, hashes de arquivos compartilhados, cenario e de cada personagem, largura logica; semente inicial escolhida pelo host. Qualquer diferenca gera uma mensagem especifica (`Np_ReasonText`).
+- Ping (RTT suavizado), rollbacks, quadros refeitos e tipo de conexao (`connection_type`, para o EOS informar direta/retransmitida) ficam em `NpStats`.
+
+## Mapa do estado da luta (para o adaptador `save`/`load`)
+
+Verificado lendo `src/gameloop.c`, `src/round.c`, `src/game.h` e `src/player.h`. **Nao e uma lista completa**: o adaptador precisa auditar o resto antes de ser confiavel.
+
+Ordem de um quadro de luta (`Screen_Run`): `Screen_ReadInput` -> `Game_ReadInput` -> `Match_Update` -> `Screen_Tick` -> `Game_Tick` (-> `Round_Tick`, que roda as maquinas de estado dos jogadores) -> desenho -> `g->frames++`. O ponto de injecao dos comandos e `Round_Tick`, onde `g->key_codes` (fila de codigos de tecla) e distribuida para `p->input` dos jogadores humanos via `Keys_FindCode`. Para o online, o adaptador deve preencher `p->input` a partir do comando do quadro em vez de usar essa fila, e dividir o laco em "simular" (`Game_Tick`/`Round_Tick`, sem desenho) e "desenhar".
+
+Estado mutavel conhecido que a copia precisa cobrir (copia rasa de `GameVars` nao basta):
+
+- `GameVars`: `frames`, `match_rng` (e `match_rng_seed`), `session_rng` se usado na luta, `pauses[][]`, `pause_kind`, `slow_counter`, `round_state`, `round_state_time`, `ko_state_time`, `over_end_time`, `camera_*`, `screen_left/right(_target)`, `camera_mode`, `envcolor_time`, contadores de combo, `player_id_next`, PalFX (`bg_palfx_def`, `all_palfx_def`, `palgroups` e `g_palFxSerial`), `explods`, afterimages, `key_codes`.
+- `Player` (cada principal e helper, `players[first..last]`): todos os campos escalares (`pos`, `vel`, `life`, `power`, `state_no`, `state_time`, `var/fvar/sysvar`, `gethit_*`, `hitpause_*`, `input` + `cmd_state` + `cmd_active`, `sctrl_wait`...), mais **ponteiros que precisam de tratamento proprio**: `data` (personagem carregado, imutavel, so referencia), `power_ref`/`power_max_ref` (apontam para o lider do time), `input_keys`, `cmds`, `states`, `custom_*`, `enemy`/`last_enemy`/`gethit_attacker`/`gethit_isbound` (viram indices de jogador), `projectiles` (`ProjectileList` alocada), `targets` (`KeyedArray` alocado), animacao (`AnimState`), `afterimage`, `palfx_def`.
+- Criacao/remocao de helpers e projeteis durante o quadro: o snapshot precisa recriar o conjunto de helpers vivos (alocacoes), nao so os valores.
+- Efeitos externos a suprimir na reexecucao: som (`g->no_sounds`, ja respeitado por `Sound`/`sctrl.c`), tremor/vibracao, e qualquer escrita em log/console.
+
+Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar de ponteiros) em um bloco de tamanho fixo por partida, com um teste que roda uma luta real no aparelho/emulador comparando `hash` por quadro entre execucao normal e com rollback forcado (a mesma tecnica do `toysim`, so que com o motor real). Esse teste precisa do motor compilado e de dois personagens, o que nao existe neste ambiente.
+
+### Decisoes do adaptador (`online_state.c`)
+
+- `Player` e copiado inteiro: os ponteiros para objetos que vivem a partida toda (personagem, estados, comandos, outros jogadores, `palfx`/`remap` do dono) voltam como estavam; so o que e alocado e muda (`anim`, `targets`, lista de projeteis) e copiado a parte.
+- `KeyedArray` da luta tem capacidade fixa (`KeyedArray_Add` devolve -1 quando cheio); se `KeyedArray_Grow` for chamado, o restore refaz o tamanho e move ponteiros que apontam para dentro do proprio bloco (ex.: `remap = &remap_own` de um projetil).
+- O hash usa so valores (sem ponteiros), para ser igual nos dois aparelhos; floats entram pelos bits, entao depende de os dois rodarem o mesmo binario ARM64.
+- `OnlineState_Save` devolve erro se o estado crescer alem do reservado, em vez de truncar.
+
+### Lacunas conhecidas do adaptador
+
+1. **Explods**: resolvido. Os itens sao pre-alocados por slot (cada um com `AnimState` e `SpriteSet` proprios, nunca realocados na luta), entao a copia dos valores no lugar basta. Fica de fora a paleta propria de explods com `ownpal` (so visual).
+2. **Afterimages**, **grupos de paleta** (`palgroups`) e PalFX aplicados: so visuais, mas ficam errados por alguns quadros apos um rollback.
+3. Conferir se `Players_*`, `Pause`, `Camera_Update` e `Round_*` guardam estado em variaveis `static` (so `g_nokoLatch` e `g_helperCreatedFlag` foram incluidos).
+4. Estado de Lua (`lua_ref`) dos personagens.
+
+## Fit device
+
+`g_androidAdaptScreen` ("Fit device", `src/title.c`) pode alterar a largura visivel e, com isso, os limites de combate. Online: fixar a largura logica (`NpMatchConfig.logical_width`, hoje o valor e apenas comparado no handshake) em um valor igual nos dois lados e deixar so HUD e apresentacao se adaptarem. **Falta ligar isso ao motor.**
+
+## O que falta para jogar online em dois celulares
+
+1. Rodar em dois aparelhos e corrigir o que aparecer (o caminho inteiro so foi compilado, nunca executado).
+2. Largura logica fixa online.
+3. Lacunas do adaptador de estado (afterimages, paletas, Lua) e auditoria de estado `static`.
+4. Tema da tela Online (user disse que cuida do design).
+5. EOS (abaixo).
+
+### EOS: o que eu preciso que voce configure/forneca
+
+Nao consegui ler a documentacao oficial do SDK Android (a pagina e renderizada por JavaScript e a busca devolveu so metadados), entao **nenhuma chamada da API EOS foi escrita**: escreve-la sem os headers seria adivinhar. A interface que o EOS deve implementar ja existe: `NpTransport` (`send`/`recv`/`connection_type`) em `src/netplay.h`.
+
+No Developer Portal (https://dev.epicgames.com/portal):
+
+- Criar produto e sandbox; criar um **cliente** com politica de permissoes minimas (somente Connect, Lobbies e P2P; sem Ecom, Achievements etc.).
+- Anotar `ProductId`, `SandboxId`, `DeploymentId`, `ClientId` e `ClientSecret` do cliente. O `ClientSecret` fica fora do Git (arquivo local ignorado ou propriedade do Gradle), nunca no repositorio.
+- Habilitar Connect com login por **Device ID** (identifica o jogador sem conta Epic) e, se quiser nomes, decidir o provedor de identidade.
+- Baixar o SDK Android (arm64-v8a) e conferir no pacote a API minima exigida contra `minSdk = 24` do projeto.
+- Confirmar os termos de licenciamento: https://onlineservices.epicgames.com/licensing
+
+Fluxo previsto: Connect -> Lobby privado (convite/permissoes) -> P2P (comandos como pacotes nao confiaveis sem ordenacao, configuracao e inicio como confiaveis; conexao direta preferencial com retransmissao automatica) -> mesma `NpSession`. Codigo curto so se houver mecanismo para localizar e entrar na sala preservando a privacidade do lobby.
+
+## Roteiro de teste em dois celulares (quando o item 1-4 existir)
+
+1. **Mesmo Wi-Fi**: celular A "Create LAN Match", celular B "Join by IP" com o IP do A. Jogar 3 partidas completas.
+2. **Wi-Fi contra 4G/5G**: so apos o EOS; o UDP direto por IP nao atravessa NAT movel.
+3. Em cada partida, anotar: desyncs (estado "dessincronizado" e o intervalo de quadros do log), ping medio/maximo, quadros refeitos por segundo, `connection` (direta/retransmitida), se houve "aguardando o outro jogador" e quando.
+4. Repetir com personagens com projeteis e helpers e com troca de round no meio de rollback.
+
+| Partida | Rede | Personagens | Ping medio/max | Rollbacks/s | Direta ou retransmitida | Desync (quadro) | Observacoes |
+|---|---|---|---|---|---|---|---|

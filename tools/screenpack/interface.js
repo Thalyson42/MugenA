@@ -1,0 +1,165 @@
+// The native UI draws live SFF portraits and values between these layers.
+async () => {
+  await loadArt(['mugena']);
+  const drawGlass=glass;
+  const images = [], config = [];
+  function clear() {
+    ctx.canvas.width = 1280;
+    ctx.canvas.height = 720;
+    ctx.lineJoin = 'round';
+    sparkles = []; panes = [];
+  }
+  function save(group, id, x=0, y=0, w=1280, h=720) {
+    const cut = document.createElement('canvas');
+    cut.width = w; cut.height = h;
+    cut.getContext('2d').drawImage(ctx.canvas,-x,-y);
+    images.push([group,id,cut.toDataURL().split(',')[1]]);
+  }
+  function pane(id, points, grid=false, label=null) {
+    const xx=points.map(p=>p[0]), yy=points.map(p=>p[1]);
+    const x=Math.floor(Math.min(...xx)), y=Math.floor(Math.min(...yy));
+    const w=Math.ceil(Math.max(...xx))-x, h=Math.ceil(Math.max(...yy))-y;
+    const bounds=[x-14,y-14,w+28,h+28];
+    const list=points.flatMap(([u,v])=>[Math.round(u-x),Math.round(v-y)]);
+    config.push('', '[Pane '+id+']', 'box = '+[x,y,w,h], 'mask = '+list);
+    if(label)config.push('name = '+label.map(Math.round));
+    clear();
+    drawGlass(points,[x,y,w,h],()=>{},{depth:grid?3:6,grid,glint:1});
+    save(10,id,...bounds);
+    clear();
+    withClip(loop(points),()=>{
+      ctx.fillStyle='black';ctx.fillRect(x,y,w,h);
+      glassFilm(ctx,x,y,w,h,grid);
+    });
+    paint(loop(points),null,ice,grid?2:3);
+    star(ctx,...points[1],grid?5:10);
+    save(11,id,...bounds);
+    for(let t=0;t<2;t++) {
+      clear();
+      paint(loop(points),null,ink,grid?7:11);
+      paint(loop(points),null,colors[t],grid?4:7);
+      star(ctx,...points[t],grid?7:11);
+      save(12+t,id,...bounds);
+    }
+  }
+  clear();
+  backdrop(art.mugena, false);
+  save(1,0);
+  // Independent anchors for Fit device. Keep the original layer for older builds.
+  clear();backdrop(art.mugena,false,'mirror');save(1,2);
+  clear();backdrop(art.mugena,false,'corners');
+  save(1,3,0,0,380,280);
+  save(1,4,900,440,380,280);
+  clear();
+  header(false);
+  arrow(370,612,-1,gold);arrow(910,612,1,gold);
+  save(1,1);
+  // Numeric palette selector. Keep the number live in the motif font.
+  for(let t=0;t<2;t++){
+    clear();
+    const shard=[[38,26],[53,11],[112,8],[122,21],[114,47],[94,54],[47,51]];
+    drawGlass(shard,[38,8,84,46],()=>{},{depth:4,glint:1});
+    paint(loop(shard),null,colors[t],3);
+    arrow(17,31,-1,colors[t]);
+    arrow(143,31,1,colors[t]);
+    save(14,t,0,0,160,64);
+  }
+  for(let count=1;count<=4;count++){
+    for(const t of [0,1]){
+      for(let n=0;n<count;n++){
+        const [left,y,w]=layout[count][n], h=w*.87;
+        const flip=u=>t?1280-u:u;
+        const pts=outlines[n].map(([a,b])=>[flip(left+w*a),y+h*b]);
+        if(t)pts.reverse();
+        const id=t*10+count*(count-1)/2+n;
+        pane(id,pts,false,[flip(left+w*.6),y+w*.065,w*.72,w*.133]);
+        const s=w*(count>2?.68:.74);
+        config.push('character = '+[flip(Math.max(1,left-s*.51)+s*.34),y+h+s*.22,s].map(Math.round));
+      }
+    }
+  }
+  // Capture exactly the paths the preview hands to its glass renderer.
+  const original=glass;
+  let polygon;
+  glass=points=>{polygon=points;};
+  for(let i=0;i<16;i++){tile(i);pane(20+i,polygon,true);}
+  stage();
+  const stageShape=polygon;
+  glass=original;
+  pane(100,stageShape);
+  // The horizontal player grids use the same shard size as the solo grid.
+  function grid(first,y,rows) {
+    const joint=(a,b)=>[424+a*54+(b%2?5:-4),y+b*54+(a%2?5:-4)];
+    for(let r=0;r<rows;r++)for(let c=0;c<8;c++){
+      const pts=[joint(c,r),joint(c+1,r),joint(c+1,r+1),joint(c,r+1)];
+      const mx=424+(c+.5)*54,my=y+(r+.5)*54;
+      pane(first+r*8+c,pts.map(([a,b])=>[mx+(a-mx)*.90,my+(b-my)*.90]),true);
+    }
+  }
+  grid(36,106,8);
+  grid(101,128,3);
+  grid(125,315,3);
+
+  function pageButton(x,letter,color) {
+    circle(x,27,21,ink,ink,3);
+    circle(x,24,19,gradient(0,5,0,43,ice,color,ink),ink,2);
+    circle(x,24,15,gradient(0,9,0,38,'#375775','#0b1831','#152e47'),ink,1.5);
+    type(letter,x+3,23,18,color,20);
+    star(ctx,x-11,10,4);
+  }
+  for(let t=0;t<2;t++) {
+    clear();
+    const color=colors[t];
+    arrow(18,24,-1,color);
+    pageButton(55,'C',color);
+    pageButton(385,'Z',color);
+    arrow(422,24,1,color);
+    save(16,t,0,0,440,52);
+  }
+  const ui=window.exportOptions;
+  clear();ui.heading(false);save(30,6,355,0,570,90);
+  for(let i=0;i<6;i++){
+    ui.section(i);
+    clear();ui.heading(true, false);save(30,i,355,0,570,166);
+    const x=i<3?0:890;
+    const y=65+(i%3)*179;
+    clear();ui.category(i);save(31,i,x,y,390,213);
+    ui.section((i+1)%6);
+    clear();ui.category(i);save(32,i,x,y,390,213);
+  }
+  ui.section(0);
+  for(let i=0;i<4;i++){
+    clear();
+    ctx.save();ctx.translate(0,337-(337+(i%2-1.5)*87));
+    ui.row(i<2?{name:'',key:'difficulty',values:[1,4,8],format:()=>''}:{name:''},i%2);
+    ctx.restore();
+    save(33,i,354,287,572,102);
+  }
+  for(let n=0;n<=20;n++){
+    clear();ui.meter(n);save(34,n,445,514,390,68);
+  }
+  clear();
+  type('START   DEFAULTS',1118,684,20,gold);
+  save(35,0,1010,650,270,70);
+  clear();
+  glass([[335,269],[894,242],[945,298],[914,449],[383,474],[323,404]],
+        [322,241,626,234],()=>{},{color:gold});
+  save(35,1,300,220,680,274);
+  clear();
+  glass([[4,15],[20,4],[234,4],[252,14],[243,41],[230,49],[16,49],[4,40]],
+        [4,4,248,45],()=>{},{color:ice,depth:4});
+  poly([[130,12],[133,12],[125,41],[122,41]],'#b5eaff77');
+  for (const [x, letter, color] of [[27,'A',gold],[155,'B',blue]]) {
+    ctx.save();
+    ctx.translate(x,25);
+    ctx.scale(.72,.72);
+    ctx.translate(0,-24);
+    pageButton(0,letter,color);
+    ctx.restore();
+  }
+  type('CONFIRM',87,25,17,'silver',78);
+  type('CANCEL',212,25,17,'silver',72);
+  save(35,2,0,0,256,56);
+  controllerSheet(clear,save);
+  return {images,config:config.join('\n').trim()};
+}

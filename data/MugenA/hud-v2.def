@@ -1,0 +1,47 @@
+; MugenA HUD v2 - 1280x720
+; frame, player = x,y | life, power, face = x,y,width,height
+; name = x,y,height,maxwidth | level = x,y,height | spacing = horizontal step
+
+[Single]
+frame = 6,4
+life = 127,52,447,25
+power = 98,661,337,27
+face = 18,16,125,116
+name = 200,27,27,185
+level = 66,666,44
+
+[Simul 2.1]
+frame = 6,3
+life = 98,42,476,19
+power = 103,80,244,13
+face = 18,12,92,83
+name = 155,24,21,155
+level = 363,86,23
+
+[Simul 2.2]
+frame = 6,104
+life = 98,143,476,19
+power = 103,181,244,13
+face = 18,113,92,83
+name = 155,125,21,155
+level = 363,187,23
+
+[Simul 3]
+frame = 17,0
+life = 41,26,110,110
+power = 56,105,80,32
+face = 58,43,76,76
+name = 96,152,19,119
+level = 96,128,26
+player = 96,33
+spacing = 185
+
+[Simul 4]
+frame = 5,0
+life = 19,28,106,106
+power = 32,105,80,30
+face = 36,45,72,72
+name = 72,152,19,95
+level = 72,128,26
+player = 72,35
+spacing = 136

@@ -10,8 +10,7 @@
  * stay in double and are rounded to float where the original stores a float.
  */
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <mmsystem.h>
+#include "platform/platform.h"
 #include <SDL_mixer.h>
 #define HAVE_STRUCT_TIMESPEC 1      /* the CRT's time.h already has it */
 #include <pthread.h>
@@ -21,16 +20,16 @@
 /* Timer_GetTicks as the original inlines it (Timer_Count included). */
 static int Ml_TimerTicks(void)
 {
-    __int64 now;
+    MUGEN_INT64 now;
 
     if (g_timerPerformance) {
         LARGE_INTEGER c;
         QueryPerformanceCounter(&c);
         now = c.QuadPart - g_timerStart;
     } else {
-        now = (__int64)timeGetTime() - g_timerStart;
+        now = (MUGEN_INT64)timeGetTime() - g_timerStart;
     }
-    return (int)((__int64)g_timerTicksPerSecond * now / g_timerFrequency);
+    return (int)((MUGEN_INT64)g_timerTicksPerSecond * now / g_timerFrequency);
 }
 
 /* The session RNG (Random_Next) as the original inlines it. */
@@ -536,10 +535,15 @@ int Stage_Load(Stage *st)
     st->facing[1] = st->startz[4];
     st->facing[2] = st->facing[0];
     st->starty[3] = st->starty[1];
-    Ini_GetInt(ini, "p3startx", &st->startx[2]);
+    g_stageStartExplicit = 0;
+    if (Ini_GetInt(ini, "p3startx", &st->startx[2])) {
+        g_stageStartExplicit |= 1;      /* P16: an explicit value is the author's spacing, never rescaled */
+    }
     Ini_GetInt(ini, "p3starty", &st->starty[2]);
     Ini_GetInt(ini, "p3facing", &st->facing[1]);
-    Ini_GetInt(ini, "p4startx", &st->startx[3]);
+    if (Ini_GetInt(ini, "p4startx", &st->startx[3])) {
+        g_stageStartExplicit |= 2;
+    }
     Ini_GetInt(ini, "p4starty", &st->starty[3]);
     Ini_GetInt(ini, "p4facing", &st->facing[2]);
     Ini_GetInt(ini, "p1startz", &st->startz[0]);
@@ -663,13 +667,31 @@ int Stage_Activate(Stage *st)
     if (st->loaded == 0) {
         return 0;
     }
-    Gfx_SetCoordSpace(Ftol(st->unit), Ftol(st->height), g_game->stage_fit);
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_androidWideWidth > 0) {
+        int base = g_game->game_width;
+        if (g_game->stage_fit && st->height > 0)
+            base = (int)fmax(1, fmin(base, floor(g_game->game_height * st->unit / st->height + .5)));
+        /* The declared camera travel is the extra stage area available at
+         * maximum zoom-out. Limit the view before the camera reaches an edge. */
+        double travel = fmax(0, (double)st->boundright - st->boundleft);
+        double capacity = base + travel * base / st->unit * st->zoomout;
+        int width = (int)fmin(g_androidWideWidth, capacity);
+        if (!Game_SetResolution(width, g_game->game_height)) return 0;
+        /* game_coord describes the viewport. Stage and character unit
+         * conversions use the configured render scale in g_gameCoord[0]. */
+        g_gameCoord[0] = base;
+    } else
+#endif
+    {
+        Gfx_SetCoordSpace(Ftol(st->unit), Ftol(st->height), g_game->stage_fit);
+    }
     g_glNear = 1000.0;
     g_glFar = 10000.0;
     g_glProjection = 1;
     g_glZScale = 1.0;
-    if (g_renderMode == 2) {
-        Gl_SetupView();
+    if (g_renderer->setup_view != NULL) {
+        g_renderer->setup_view();
     }
     g = g_game;
     y = Ftol(g_gameCoord[0] / g->stage.unit * st->zoffset);
@@ -796,7 +818,7 @@ void Stage_Unload(Stage *st)
 /* ------------------------------------------------------------------ the players */
 
 /*
- * 0x00423890: the helper slots: players 5 and up (at most 63), one per
+ * 0x00423890: the helper slots: players MUGEN_FIRST_HELPER (9, was 5) and up (at most 64), one per
  * [Config] HelperMax, created without character data or emptied when they
  * exist. A failure is fatal.
  */
@@ -808,11 +830,11 @@ void Helpers_Alloc(void)
     Log_Printf("  Allocating helpers...");
     g = g_game;
     for (k = 0; k < g->helper_slots; k++) {
-        int idx = 5 + k;
+        int idx = MUGEN_FIRST_HELPER + k;
         Player *p;
 
-        if (idx > 63) {
-            break;
+        if (idx >= MUGEN_PLAYERS_ARRAY) {
+            break;      /* never reached: HelperMax is limited to MUGEN_HELPER_MAX_LIMIT, so no helper slot is lost */
         }
         p = g->players[idx];
         if (p != NULL) {
@@ -1053,7 +1075,9 @@ void Players_Free(void)
             PlayerCache_Release(ci, serial);
         }
         g = g_game;
-        g->player_chars[i] = NULL;
+        if (i < (int)(sizeof(g->player_chars) / sizeof(g->player_chars[0]))) {
+            g->player_chars[i] = NULL;      /* only the main players have cached data; helpers share their parent's */
+        }
         g->players[i] = NULL;
     }
 }
@@ -1186,13 +1210,13 @@ void Match_NextRound(void)
     g->frame_skip_count = 0;
     g->skip_draw = 0;
     {
-        __int64 now;
+        MUGEN_INT64 now;
         if (g_timerPerformance) {
             LARGE_INTEGER c;
             QueryPerformanceCounter(&c);
             now = c.QuadPart - g_timerStart;
         } else {
-            now = (__int64)timeGetTime() - g_timerStart;
+            now = (MUGEN_INT64)timeGetTime() - g_timerStart;
         }
         g_timerResyncs++;
         g_timerFrame = 0;
@@ -1386,20 +1410,20 @@ void Match_Unload(void)
             CharData *c;
 
             if (ci != -1 && (c = CharCache_Get(ci)) != NULL && c->quote_count > 0) {
-                const int *quotes = (const int *)c->quotes;
+                char *const *quotes = c->quotes;
                 int q = ts->member_data[m][0].victory_quote;
-                if ((unsigned int)q > 99 || quotes[q] == 0 || q == -1) {
+                if ((unsigned int)q > 99 || quotes[q] == NULL || q == -1) {
                     int n = Match_Random() % c->quote_count + 1;
                     q = 0;
                     do {
                         q++;
-                        while (quotes[q] == 0) {
+                        while (quotes[q] == NULL) {
                             q = (q + 1) % 100;
                         }
                         n--;
                     } while (n > 0);
                 }
-                strncpy(g->victory_quote, (const char *)quotes[q], 0x3FF);
+                strncpy(g->victory_quote, quotes[q], 0x3FF);
             }
         }
     }
@@ -1635,17 +1659,19 @@ void Round_Reset(void)
 }
 
 /*
- * 0x004252D0: players 1-4 stand still at the stage start positions, turned
+ * 0x004252D0: the main players stand still at the stage start positions, turned
  * to the stage facing (with the input flipped to match: by the side of the
- * enemy with [Input] InputDirMode 1, else by the facing).
+ * enemy with [Input] InputDirMode 1, else by the facing). MUGEN-UNLEASHED (P16): P1..P8; P5..P8 face like
+ * P3 / P4 of their side and stand near their teammate (Round_StartPositions).
  */
 void Round_PlacePlayers(void)
 {
     GameVars *g = g_game;
     double k;
+    double sx[MUGEN_MAIN_PLAYERS + 1], sy[MUGEN_MAIN_PLAYERS + 1];
     int i;
 
-    for (i = 1; i <= 4; i++) {
+    for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
         Player *p = g->players[i];
         Coord v;
         if (p == NULL) {
@@ -1661,10 +1687,39 @@ void Round_PlacePlayers(void)
         p->vel = v;
     }
     k = g_gameCoord[0];
-    for (i = 0; i < 4; i++) {
-        Player *p = g->players[i + 1];
-        int facing = i == 0 ? g->stage.startz[4] : g->stage.facing[i - 1];
+    {
+        /* half widths in stage units: (front + back) / 2 in game units, converted back (D-085, narrow stages) */
+        double hw[MUGEN_MAIN_PLAYERS + 1];
+        int present[MUGEN_MAIN_PLAYERS + 1];
 
+        hw[0] = 0.0;
+        present[0] = 0;
+        for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
+            Player *p = g->players[i];
+            hw[i] = 0.0;
+            present[i] = p != NULL;
+            if (p != NULL && p->data != NULL && p->data->localcoord[0] != 0 && k != 0.0) {
+                hw[i] = g_gameCoord[0] / p->data->localcoord[0] *
+                        (p->consts.ground_front + p->consts.ground_back) * 0.5 * (g->stage.unit / k);
+            }
+        }
+        Simul_StartPositionsW(g->stage.startx, g->stage.starty, g->stage.leftbound, g->stage.rightbound,
+                              g->players[5] != NULL || g->players[6] != NULL ||
+                              g->players[7] != NULL || g->players[8] != NULL ? hw : NULL,
+                              g->stage.unit / 320.0, g_stageStartExplicit, present, sx, sy);
+    }
+    /* P5..P8 stand next to their nearest teammate (D-085); P1..P4 and 1v1 / 2v2 are the stage values, as before */
+    for (i = 0; i < MUGEN_MAIN_PLAYERS; i++) {
+        Player *p = g->players[i + 1];
+        int facing;
+
+        if (i == 0) {
+            facing = g->stage.startz[4];
+        } else if (i < 4) {
+            facing = g->stage.facing[i - 1];
+        } else {
+            facing = g->stage.facing[(i & 1) + 1];      /* P5, P7 like P3; P6, P8 like P4 */
+        }
         if (p == NULL) {
             continue;
         }
@@ -1679,8 +1734,8 @@ void Round_PlacePlayers(void)
             Input_SetFlipped(&p->input, flip);
             g = g_game;
         }
-        p->pos.x = (double)g->stage.startx[i] * (k / g->stage.unit);
-        p->pos.y = (double)g->stage.starty[i] * (k / g->stage.unit);
+        p->pos.x = sx[i + 1] * (k / g->stage.unit);
+        p->pos.y = sy[i + 1] * (k / g->stage.unit);
     }
 }
 

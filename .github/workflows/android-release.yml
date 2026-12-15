@@ -1,0 +1,112 @@
+name: Android release
+
+# P12 M12.2 (D-065): the signed release APK (no diagnostics, arm64-v8a), published as a GitHub release.
+# Start it by hand (Actions > Android release > Run workflow, or `gh workflow run "Android release" --ref <branch> -f version=0.1.0`)
+# or by pushing a tag android-v<version> (for example android-v0.1.0); the build is of the tagged commit.
+# Needs four repository secrets (Settings > Secrets and variables > Actions): ANDROID_KEYSTORE_BASE64 (the .jks file in base64),
+# ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. A fork uses its OWN key: see "Como fazer sua própria build" in README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version name, e.g. 0.1.0 (the release tag will be android-v<version>)'
+        required: true
+  push:
+    tags: ['android-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: APK assinado (arm64-v8a)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then v="${GITHUB_REF_NAME#android-v}"; else v="${{ inputs.version }}"; fi
+          case "$v" in ''|*[!0-9A-Za-z._-]*) echo "invalid version: '$v'"; exit 1;; esac
+          echo "name=$v" >> "$GITHUB_OUTPUT"
+          echo "version: $v (build ${GITHUB_RUN_NUMBER})"
+
+      - name: Release key from the secrets
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for v in KS_B64 KS_PASS KS_ALIAS KEY_PASS; do
+            test -n "${!v}" || { echo "::error::missing secret for $v (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD): see README.md, 'Como fazer sua própria build'"; exit 1; }
+          done
+          mkdir -p "$RUNNER_TEMP/key"
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/key/release.jks"
+          {
+            echo "MUGEN_RELEASE_KEYSTORE=$RUNNER_TEMP/key/release.jks"
+            echo "MUGEN_RELEASE_STORE_PASSWORD=$KS_PASS"
+            echo "MUGEN_RELEASE_KEY_ALIAS=$KS_ALIAS"
+            echo "MUGEN_RELEASE_KEY_PASSWORD=$KEY_PASS"
+          } >> "$GITHUB_ENV"
+          echo "::add-mask::$KS_PASS"
+          echo "::add-mask::$KEY_PASS"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK components (NDK r27 LTS, CMake 3.22.1)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35"
+
+      - name: assembleRelease (signed, no diagnostics)
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease -PmugenVersionName=${{ steps.ver.outputs.name }} -PmugenVersionCode=${{ github.run_number }}
+
+      - name: Check the APK (signature is NOT the debug key, no diagnostics, arm64-v8a only)
+        run: |
+          apk=$(ls android/app/build/outputs/apk/release/*.apk)
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          mkdir -p build
+          "$apksigner" verify --print-certs "$apk" | tee build/apk-certs.txt
+          got=$(sed -n 's/.*certificate SHA-256 digest: *//p' build/apk-certs.txt | head -1)
+          dbg=$(keytool -list -v -keystore android/debug.keystore -storepass android 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "APK SHA-256:   $got"
+          echo "debug SHA-256: $dbg"
+          test -n "$got" && test "$got" != "$dbg" || { echo "::error::the APK is signed with the debug key"; exit 1; }
+          test "$(unzip -l "$apk" | grep -c 'lib/arm64-v8a/libmugen.so')" = 1
+          test "$(unzip -l "$apk" | grep -E 'lib/' | grep -vc 'lib/arm64-v8a/')" = 0
+          so=$(find android/app/build -path '*arm64-v8a*' -name libmugen.so | head -1)
+          for t in 'mugen-wd' 'perf2:' 'spritediag' 'ttfdiag' 'vulkandebugfail'; do
+            ! strings -a "$so" | grep -q -- "$t" || { echo "::error::diagnostic string in the release library: $t"; exit 1; }
+          done
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
+          "$aapt" dump badging "$apk" | grep -E "^package: name='io.github.thalyson42.mugen' versionCode='${{ github.run_number }}' versionName='${{ steps.ver.outputs.name }}'"
+          echo "SHA256 of the key: $got" > build/key-fingerprint.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MugenA-release
+          path: android/app/build/outputs/apk/release/*.apk
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.ver.outputs.name }}"
+          out="MugenA-${v}.apk"
+          cp "$(ls android/app/build/outputs/apk/release/*.apk | head -1)" "$out"
+          sha=$(sha256sum "$out" | cut -d' ' -f1)
+          notes="MugenA ${v} (arm64-v8a). Instale o APK, escolha a pasta do seu M.U.G.E.N 1.1 Beta 1 e jogue; o jogo não vem no app. SHA-256 do APK: ${sha}. Certificado de assinatura: $(cat build/key-fingerprint.txt)."
+          if gh release view "android-v${v}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "android-v${v}" "$out" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "android-v${v}" "$out" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MugenA ${v}" --notes "$notes"
+          fi
+          echo "published: $out"

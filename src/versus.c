@@ -10,9 +10,12 @@
  * characters on the stage in state 180 under the motif's wintext.
  */
 #define HAVE_STRUCT_TIMESPEC 1      /* the CRT's time.h already has it */
+#include "platform/platform.h"
 #include <pthread.h>
 
 #include "mugen.h"
+#include "motif_extras.h"
+#include "motif_ui.h"
 
 /* ---- font references and the game resolution ---- */
 
@@ -80,6 +83,7 @@ int Game_SetResolution(int width, int height)
         height = g->game_height;
     }
     if (g->screen != NULL && width == Ftol(g->game_coord[0]) && height == Ftol(g->game_coord[1])) {
+        g_gameCoord[0] = width;
         return 1;
     }
     Log_Printf("Setting game resolution %ix%i...", width, height);
@@ -286,13 +290,14 @@ static void Vs_DrawItem(SysDrawList *list, int index)
 static void Vs_DrawFace(const SysElem *face, const SelectCell *cell)
 {
     SysDrawList *list = g_game->sysexplods;
-    float scale = cell->scale;
+    SysElem portrait = *face;
+    float scale = Motif_SizePortrait(&portrait, cell);
     int idx;
 
     if (face->layerno != 0) {
         return;
     }
-    idx = SysElem_Add(face, list, cell->sprites, NULL, NULL, 0.0f, 0.0f);
+    idx = SysElem_Add(&portrait, list, cell->sprites, NULL, NULL, MotifUI_Inset(), 0.0f);
     if (idx >= 0) {
         float s = (float)g_game->motif_scale;
         SysElem_SetScale(idx, s, scale);
@@ -368,9 +373,11 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
     if (g->skip_draw) {
         return 1;
     }
+    MotifUI_Versus();
     for (side = 0; side < 2; side++) {
         const SelectCell *cell = state->cells[side][0];
-        if ((unsigned int)(g_game->teams[side].members[0].count - 1) <= 1 && cell != NULL && cell->sprites != NULL &&
+        /* MUGEN-UNLEASHED (P16): the portrait of a 3 or 4 character team too (was 1 or 2) */
+        if ((unsigned int)(g_game->teams[side].members[0].count - 1) < MUGEN_TEAM_MAX_SLOTS && cell != NULL && cell->sprites != NULL &&
             KeyedArray_Find(cell->sprites->sprites, 9000, 1) != -1) {
             Vs_DrawFace(&vs->sides[side].face, cell);
         }
@@ -378,13 +385,13 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
     for (side = 0; side < 2; side++) {
         const VsSideLayout *l = &vs->sides[side];
         const int *count = &g_game->teams[side].members[0].count;
-        int x = l->name_pos[0];
+        int x = l->name_pos[0] + (int)roundf(MotifUI_Inset());
         int y = l->name_pos[1];
         if (*count == 1) {
             if (state->cells[side][0] != NULL) {
                 FontSpec_DrawText(&l->name_font, state->cells[side][0]->name, x, y);
             }
-        } else if (*count == 2) {
+        } else if (*count >= 2 && *count <= MUGEN_TEAM_MAX_SLOTS) {      /* P16: the names of up to 4 characters */
             int i;
             for (i = 0; i < *count; i++) {
                 if (state->cells[side][i] != NULL) {
@@ -401,11 +408,11 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
         int idx;
 
         _snprintf(text, sizeof(text), vs->match.text, g_game->arcade_match);
-        vs->match.text_ptr = (int)(intptr_t)text;
+        vs->match.text_ptr = (intptr_t)text;
         g = g_game;
         list = g->sysexplods;
         if (vs->match.layerno == 0) {
-            idx = SysElem_Add(&vs->match, list, g->motif_sprites, g->motif_anims, g->motif_fonts, 0.0f, 0.0f);
+            idx = SysElem_Add(&vs->match, list, g->motif_sprites, g->motif_anims, g->motif_fonts, MotifUI_Inset(), 0.0f);
             if (idx >= 0) {
                 float s = (float)g_game->motif_scale;
                 SysElem_SetScale(idx, s, 1.0f);
@@ -553,7 +560,7 @@ int Victory_Draw(ScreenLoop *screen, void *state_)
                           vi->name_offset[0], vi->name_offset[1]);
     }
     g = g_game;
-    vi->winquote.text_ptr = g->victory_quote[0] != '\0' ? (int)(intptr_t)g->victory_quote : 0;
+    vi->winquote.text_ptr = g->victory_quote[0] != '\0' ? (intptr_t)g->victory_quote : 0;
     list = g->sysexplods;
     if (vi->winquote.layerno == 0) {
         idx = SysElem_Add(&vi->winquote, list, NULL, NULL, g->motif_fonts, 0.0f, 0.0f);
@@ -636,6 +643,7 @@ int WinScreen_Init(ScreenLoop *screen, void *state_)
     if (o != NULL && o->active) {
         Players_SetActive(o->index, 0);
     }
+    Players_DeactivateExtra();     /* MUGEN-UNLEASHED (P16): P5..P8 are not part of these scenes */
     if (state->p != NULL) {
         Player *p = state->p;
         Players_SetActive(p->index, 1);

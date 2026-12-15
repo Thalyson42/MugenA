@@ -11,9 +11,11 @@
  * renderer, where the game is scaled to the window.
  */
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "platform/platform.h"
 #include <SDL.h>
+#if defined(MUGEN_PLATFORM_WIN32)
 #include <SDL_syswm.h>
+#endif
 #include <GL/gl.h>
 #include <GL/glu.h>
 
@@ -98,8 +100,8 @@ int Video_PreInit(void)
  */
 int Video_Deinit(void)
 {
-    if (g_renderMode == RENDER_OPENGL || g_renderMode == RENDER_OPENGL_SCREEN) {
-        Gl_Deinit();
+    if (g_renderer->deinit != NULL) {
+        g_renderer->deinit();
     }
     if (g_unusedSurface1 != NULL) {
         SDL_FreeSurface(g_unusedSurface1);
@@ -145,10 +147,16 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
     SDL_Surface *surface;
     int bytes;
 
-    if (g_renderMode != RENDER_OPENGL) {
+    if (!Renderer_Has(RENDERER_CAP_SCALED_PRESENT)) {
         width = game_width;
         height = game_height;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_androidWideWidth > 0) {
+        width = g_androidWideWidth;
+        height = game_height;
+    }
+#endif
     if (g_unusedSurface1 != NULL) {
         SDL_FreeSurface(g_unusedSurface1);
     }
@@ -160,7 +168,7 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
     g_screenSurface = NULL;
     g_unused504230 = 0;
     g_unused504234 = 0;
-    if (g_renderMode == RENDER_OPENGL || g_renderMode == RENDER_OPENGL_SCREEN) {
+    if (Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
         sdl_flags = SDL_OPENGL;
         SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
@@ -175,9 +183,17 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
         if (g_vretrace) {
             SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, 1);
         }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    } else if (Renderer_Has(RENDERER_CAP_VULKAN_WINDOW)) {
+        /* D-054 (P8): same flags the GL window gets, but sdl12-compat is told to make a Vulkan window instead */
+        sdl_flags = SDL_OPENGL | SDL_HWSURFACE | VIDEO_SDL_HWACCEL;
+#endif
     } else {
         sdl_flags = SDL_HWSURFACE;
     }
+#if defined(MUGEN_PLATFORM_ANDROID)
+    Mugen_CompatVulkan = Renderer_Has(RENDERER_CAP_VULKAN_WINDOW) ? 1 : 0;
+#endif
     if (flags & VIDEO_FULLSCREEN) {
         sdl_flags |= SDL_FULLSCREEN;
     }
@@ -193,7 +209,7 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
     }
     surface = SDL_SetVideoMode(width, height, depth, sdl_flags);
     g_videoSurface = surface;
-    if (surface == NULL && g_renderMode != RENDER_OPENGL && g_renderMode != RENDER_OPENGL_SCREEN) {
+    if (surface == NULL && !Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
         sdl_flags &= ~(SDL_HWSURFACE | VIDEO_SDL_HWACCEL);
         surface = SDL_SetVideoMode(width, height, depth, sdl_flags);
         g_videoSurface = surface;
@@ -219,14 +235,21 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
     g_screenSurface = surface;
     g_unused50424C = 0;
     SDL_ShowCursor((sdl_flags & SDL_FULLSCREEN) ? SDL_DISABLE : SDL_ENABLE);
-    if (g_renderMode == RENDER_OPENGL_SCREEN) {
-        if (!Gl_Init(0)) {
-            return 0;
+    if (g_renderer->init != NULL && !g_renderer->init()) {
+#if defined(MUGEN_PLATFORM_ANDROID)
+        if (g_vulkanActive) {
+            /* D-054: Vulkan failed after the window exists. Release it, pick the GLES table of the same mode and set the video
+             * mode again: sdl12-compat rebuilds the window as a GL one (Mugen_CompatVulkan is 0 now). */
+            Log_Printf("vulkan: initialisation failed, falling back to GLES. ");
+            if (g_renderer->deinit != NULL) {
+                g_renderer->deinit();
+            }
+            g_vulkanActive = 0;
+            Renderer_Select(g_renderMode);
+            return Video_SetMode(game_width, game_height, width, height, depth, flags);
         }
-    } else if (g_renderMode == RENDER_OPENGL) {
-        if (!Gl_Init(1)) {
-            return 0;
-        }
+#endif
+        return 0;
     }
     Gfx_SetRenderTarget(NULL, 0);
     return 1;
@@ -240,32 +263,42 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
 void Video_OnResize(int width, int height)
 {
     MatchLog_Printf(9, "Video resize event %ix%i\n", width, height);
-    switch (g_renderMode) {
-    case RENDER_SYSTEM: {
-        SDL_Surface *surface = SDL_SetVideoMode(width, height, g_videoDepth, g_videoSdlFlags);
-        g_videoGameWidth = width;
-        g_videoSurface = surface;
-        g_screenSurface = surface;
-        g_videoGameHeight = height;
-        g_videoGamePixels = width * height;
-        break;
+    if (g_renderer->resize != NULL) {
+        g_renderer->resize(width, height);
     }
-    case RENDER_OPENGL_SCREEN:
-        g_videoSurface = SDL_SetVideoMode(width, height, g_videoDepth, g_videoSdlFlags);
-        glViewport(0, 0, width, height);
-        glMatrixMode(GL_PROJECTION);
-        gluOrtho2D(0.0, (double)width, (double)height, 0.0);
-        glClearColor(1.0f, 0.0f, 0.0f, 0.0f);
-        glClearDepth(1.0);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        g_glScreenResized = 1;
-        g_screenSurface = g_videoSurface;
-        break;
-    case RENDER_OPENGL:
-        g_videoWidth = width;
-        g_videoHeight = height;
-        break;
-    }
+}
+
+/* Video_OnResize of the System renderer: the new size is the game size. */
+void Video_ResizeSystem(int width, int height)
+{
+    SDL_Surface *surface = SDL_SetVideoMode(width, height, g_videoDepth, g_videoSdlFlags);
+
+    g_videoGameWidth = width;
+    g_videoSurface = surface;
+    g_screenSurface = surface;
+    g_videoGameHeight = height;
+    g_videoGamePixels = width * height;
+}
+
+/* Video_OnResize of OpenGLScreen: resets the projection and clears the window to red (sic). */
+void Video_ResizeGlScreen(int width, int height)
+{
+    g_videoSurface = SDL_SetVideoMode(width, height, g_videoDepth, g_videoSdlFlags);
+    glViewport(0, 0, width, height);
+    glMatrixMode(GL_PROJECTION);
+    gluOrtho2D(0.0, (double)width, (double)height, 0.0);
+    glClearColor(1.0f, 0.0f, 0.0f, 0.0f);
+    glClearDepth(1.0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    g_glScreenResized = 1;
+    g_screenSurface = g_videoSurface;
+}
+
+/* Video_OnResize of the OpenGL renderer: only the window size is recorded. */
+void Video_ResizeGl(int width, int height)
+{
+    g_videoWidth = width;
+    g_videoHeight = height;
 }
 
 /*
@@ -276,7 +309,6 @@ void Video_OnResize(int width, int height)
 void Video_HandleFullscreenKey(int *key)
 {
     GameVars *g;
-    int mode;
 
     if (!g_keyState[SDLK_LALT] && !g_keyState[SDLK_RALT]) {
         return;
@@ -287,16 +319,15 @@ void Video_HandleFullscreenKey(int *key)
     g = g_game;
     g->fullscreen = g->fullscreen == 0;
     Log_Printf("Fullscreen toggle %i\n", g->fullscreen);
-    if (g_renderMode != RENDER_OPENGL || (g_videoFlags & VIDEO_FULLSCREEN)) {
+    if (!Renderer_Has(RENDERER_CAP_SCALED_PRESENT) || (g_videoFlags & VIDEO_FULLSCREEN)) {
         return;
     }
     if (!Video_SetFullscreen(g_game->fullscreen)) {
         return;
     }
-    mode = g_renderMode;
     g = g_game;
     *key = 0;
-    if (mode == RENDER_OPENGL || mode == RENDER_OPENGL_SCREEN) {
+    if (Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
         g_glScreenResized = 1;
         if (g_bgmInitialized) {
             g_bgmBackgroundMode = (g_videoFlags & VIDEO_FULLSCREEN) ? 0 : g->bgm_background_mode;
@@ -311,6 +342,8 @@ void Video_HandleFullscreenKey(int *key)
  * 0x00462D80: switches the window between borderless full screen on its
  * monitor and the saved window placement. Returns 0 when SDL has no window.
  */
+#if defined(MUGEN_PLATFORM_WIN32)
+
 int Video_SetFullscreen(int fullscreen)
 {
     SDL_SysWMinfo info;
@@ -364,6 +397,20 @@ int Video_SetFullscreen(int fullscreen)
     return 1;
 }
 
+#else /* !MUGEN_PLATFORM_WIN32 */
+
+/*
+ * Android: the app window is always the full screen, so there is nothing to switch; only the state flag follows.
+ * TODO(P3/P11): immersive mode and the notch, driven from the activity.
+ */
+int Video_SetFullscreen(int fullscreen)
+{
+    g_videoFullscreen = fullscreen;
+    return 1;
+}
+
+#endif /* MUGEN_PLATFORM_WIN32 */
+
 /* Sprite slot `index` of a sprite set, as the original computes it (no bounds check). */
 static Sprite *Video_SpriteAt(const SpriteSet *set, int index)
 {
@@ -383,7 +430,7 @@ unsigned int Video_MapRGB(int r, int g, int b)
     const Sprite *spr;
     SDL_Surface *surface;
 
-    if (g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT) {
+    if (Renderer_Has(RENDERER_CAP_NATIVE_COLORS)) {
         return ((unsigned int)b << 8 | (unsigned int)g) << 8 | (unsigned int)r;
     }
     spr = Video_SpriteAt(g_renderTarget, g_renderTargetSprite);
@@ -718,7 +765,7 @@ void Video_SetVRetrace(int vretrace)
     if (g_vretrace == vretrace) {
         return;
     }
-    if (g_renderMode == RENDER_OPENGL || g_renderMode == RENDER_OPENGL_SCREEN) {
+    if (Renderer_Has(RENDERER_CAP_GL_CONTEXT)) {
         SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, vretrace != 0);
     }
     g_vretrace = vretrace;

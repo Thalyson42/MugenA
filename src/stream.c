@@ -177,7 +177,9 @@ void Stream_FreeBuffer(Stream *s)
     if (s->buf_alloc == STREAM_ALLOC_MALLOC) {
         free(s->begin);
     } else if (s->buf_alloc == STREAM_ALLOC_VIRTUAL) {
+#if defined(MUGEN_PLATFORM_WIN32)
         VirtualFree(s->begin, 0, MEM_DECOMMIT);
+#endif   /* nothing allocates STREAM_ALLOC_VIRTUAL buffers (not even on Windows); there is no VirtualFree elsewhere */
     }
     s->end = NULL;
     s->begin = NULL;
@@ -204,7 +206,7 @@ Stream *Stream_OpenZip(const char *zip_path, const char *name)
         return NULL;
     }
     s->type = STREAM_ZIP;
-    s->zip = unzOpen(zip_path);
+    s->zip = unzOpen(MUGEN_PATH(zip_path));
     if (s->zip == NULL) {
         g_streamError = STREAM_ERR_OPEN;
     } else if (Stream_ZipLoad(s, name)) {

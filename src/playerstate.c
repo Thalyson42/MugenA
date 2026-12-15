@@ -15,6 +15,7 @@
  * truncate like __ftol2.
  */
 #define HAVE_STRUCT_TIMESPEC 1      /* the CRT's time.h already has it */
+#include "platform/platform.h"
 #include <pthread.h>
 
 #include "mugen.h"
@@ -561,7 +562,7 @@ again:
         double vx = p->consts.stand_friction * p->vel.x;
         float limit;
         p->vel.x = vx;
-        limit = (float)((double)Ftol(g_game->game_coord[0]) / 320.0);
+        limit = (float)((double)Ftol(g_gameCoord[0]) / 320.0);
         if (limit > fabs(vx)) {
             p->vel.x = 0.0;
         }
@@ -631,13 +632,10 @@ ko_done:
             }
         }
         /* a KOed simul partner does not push */
-        if ((p == g->players[1] && g->players[3] != NULL) || (p == g->players[3] && g->players[1] != NULL) ||
-            (p == g->players[2] && g->players[4] != NULL) || (p == g->players[4] && g->players[2] != NULL)) {
+        if (Player_HasSimulPartner(p)) {
             p->playerpush = 0;
         }
-        if (p->state_no == 5150 && p->state_time >= 10 &&
-            ((p == g->players[1] && g->players[3] != NULL) || (p == g->players[3] && g->players[1] != NULL) ||
-             (p == g->players[2] && g->players[4] != NULL) || (p == g->players[4] && g->players[2] != NULL))) {
+        if (p->state_no == 5150 && p->state_time >= 10 && Player_HasSimulPartner(p)) {
             p->screenbound = 0;
             p->movecamera_y = 0;
             p->movecamera_x = 0;
@@ -1159,12 +1157,12 @@ void Players_PushApart(Player *a, Player *b)
         wr = PS_RoundWidth(g_gameCoord[0] / r->data->localcoord[0] * (extra + base));
     }
     dist = (float)(r->pos.x - l->pos.x);
-    limit = (float)((double)Ftol(g_game->game_coord[0]) * 10.0 / 320.0);
+    limit = (float)((double)Ftol(g_gameCoord[0]) * 10.0 / 320.0);
     if (limit > dist) {
         float mid = (float)((r->pos.x + l->pos.x) * 0.5);
-        float off = (float)((double)Ftol(g_game->game_coord[0]) * 5.0 / 320.0);
+        float off = (float)((double)Ftol(g_gameCoord[0]) * 5.0 / 320.0);
         l->pos.x = (double)mid - off;
-        off = (float)(5.0 * Ftol(g_game->game_coord[0]) / 320.0);
+        off = (float)(5.0 * Ftol(g_gameCoord[0]) / 320.0);
         r->pos.x = (double)mid + off;
     }
     {
@@ -1686,7 +1684,7 @@ common:
     }
     g = g_game;
     if (hd->yaccel == PS_NEG_FLT_MAX) {
-        tgt->gethit_yaccel = (float)((double)Ftol(g->game_coord[0]) * (double)0.35f / 320.0);
+        tgt->gethit_yaccel = (float)((double)Ftol(g_gameCoord[0]) * (double)0.35f / 320.0);
     } else {
         tgt->gethit_yaccel = (float)Player_FromLocalCoord(att, hd->yaccel);
     }
@@ -2285,9 +2283,9 @@ void Player_MakeDust(Player *p)
 /* ------------------------------------------------------------------ drawing */
 
 /* The renderer entry points the debug display uses (g_gfxPutPixel, g_gfxInvertPixel, g_gfxDrawLineAdd). */
-typedef void (__cdecl *PS_PixelColorFn)(int x, int y, unsigned int color);
-typedef void (__cdecl *PS_PixelInvertFn)(int x, int y);
-typedef void (__cdecl *PS_LineFn)(float x1, float y1, float x2, float y2, unsigned int color);
+typedef void (MUGEN_CDECL *PS_PixelColorFn)(int x, int y, unsigned int color);
+typedef void (MUGEN_CDECL *PS_PixelInvertFn)(int x, int y);
+typedef void (MUGEN_CDECL *PS_LineFn)(float x1, float y1, float x2, float y2, unsigned int color);
 
 /* Resets a DrawParams to the defaults (scale 1, alpha 1, all fields valid). */
 static void PS_DrawDefaults(DrawParams *dp, unsigned int flags)
@@ -2461,7 +2459,7 @@ void Player_DrawDebug(Player *p)
     color = Video_MapRGB(0xFF, 0, 0);
     Clsn_Draw(c1, fx, fy, p->draw_zoom, p->draw_zoom, color, flip, g_game->clsn_draw_mode == 2);
     /* the axis */
-    if (g_renderMode == 2 || g_renderMode == 3) {
+    if (Renderer_Has(RENDERER_CAP_NATIVE_COLORS)) {
         PS_PixelColorFn plot = (PS_PixelColorFn)g_gfxPutPixel;
         color = Video_MapRGB(0xC0, 0, 0);
         plot(x, y, color);
@@ -2699,6 +2697,9 @@ void Match_FreeAssets(void)
     GameVars *g = g_game;
     PalGroups *pg = (PalGroups *)g->palgroups;
 
+    if (pg == NULL) {
+        return;     /* error exit before the palgroup array was created */
+    }
     if (pg->entries != NULL) {
         free(pg->entries);
         ((PalGroups *)g->palgroups)->entries = NULL;

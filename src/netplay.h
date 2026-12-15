@@ -1,0 +1,134 @@
+#ifndef MUGEN_NETPLAY_H
+#define MUGEN_NETPLAY_H
+
+/*
+ * Online 1v1 session layer: handshake (versions, rules, content, seed), per-frame input exchange with
+ * redundancy, desync checkpoints, ping and disconnect handling. It talks to the network only through
+ * NpTransport (UDP for LAN here; EOS P2P implements the same interface), and drives a RbSession.
+ *
+ * Reliable messages (HELLO, CONFIG, READY, REJECT, START) are stop-and-wait with a resend timer.
+ * Input packets are unreliable datagrams that repeat every input the peer has not acknowledged, so
+ * a lost / duplicated / reordered packet never makes the game wait for the retransmission of an old one.
+ */
+
+#include <stddef.h>
+#include <stdint.h>
+#include "rollback.h"
+
+#define NP_PROTO_VERSION 1
+#define NP_NAME_LEN 32
+#define NP_MAX_PACKET 256
+#define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
+#define NP_RESEND_MS 100
+#define NP_TIMEOUT_MS 3000              /* no packet at all: the peer is gone */
+#define NP_STALL_WARN_MS 500            /* waiting for the remote this long: show "waiting" */
+#define NP_STALL_ABORT_MS 8000          /* ... this long: give up */
+#define NP_CHECKPOINT_EVERY 16          /* frames between state hash checkpoints */
+
+typedef struct NpTransport {
+    void *user;
+    int (*send)(void *user, const void *data, int len);     /* >=0 ok, <0 error; may drop silently */
+    int (*recv)(void *user, void *buf, int max);            /* >0 datagram, 0 none, <0 error */
+    /* optional: 0 unknown, 1 direct, 2 relayed (EOS reports it); NULL for LAN */
+    int (*connection_type)(void *user);
+} NpTransport;
+
+typedef struct NpMatchConfig {
+    uint32_t proto_version;
+    uint32_t engine_version;
+    uint32_t rules_hash;        /* life, round time, round count, mugen version flags, ... */
+    uint32_t seed;              /* initial RNG seed, chosen by the host */
+    uint32_t hash_shared;       /* common cns/air/snd/fonts/system files that affect the simulation */
+    uint32_t hash_stage;
+    uint32_t hash_char[2];      /* files of each fighter (cns/cmd/air/def), palette excluded */
+    uint16_t logical_width;     /* fixed combat width, identical on both devices */
+    uint8_t delay;
+    uint8_t max_prediction;
+    uint8_t pal[2];
+    uint8_t rounds;
+    char char_name[2][NP_NAME_LEN];
+    char stage[NP_NAME_LEN * 2];
+} NpMatchConfig;
+
+enum {
+    NP_MM_PROTO = 1, NP_MM_ENGINE = 2, NP_MM_RULES = 4, NP_MM_SHARED = 8, NP_MM_STAGE = 16,
+    NP_MM_CHAR0 = 32, NP_MM_CHAR1 = 64, NP_MM_WIDTH = 128, NP_MM_MISSING = 256, NP_MM_PAL = 512
+};
+
+typedef enum NpState {
+    NP_IDLE = 0,
+    NP_HOST_WAITING,        /* "Waiting for player" */
+    NP_CONNECTING,          /* "Connecting" (handshake in progress) */
+    NP_PLAYING,
+    NP_MISMATCH,            /* content / version incompatible, see mismatch */
+    NP_DISCONNECTED,        /* see disc_reason */
+    NP_DESYNC               /* state hashes differ, see desync_frame */
+} NpState;
+
+typedef enum NpDiscReason {
+    NP_DISC_NONE = 0, NP_DISC_TIMEOUT, NP_DISC_PEER_LEFT, NP_DISC_STALLED, NP_DISC_LOCAL
+} NpDiscReason;
+
+typedef struct NpStats {
+    int rtt_ms;                 /* smoothed round trip, -1 unknown */
+    uint32_t sent, received, duplicated_inputs, bad_packets;
+    int connection;             /* 0 unknown, 1 direct, 2 relayed */
+    uint32_t rollbacks, frames_replayed;    /* copied from the RbSession */
+} NpStats;
+
+/* Fills the local-side comparison: the guest computes hashes of the characters / stage the host named. */
+typedef int (*NpProbeFn)(void *user, const NpMatchConfig *host, NpMatchConfig *local);
+
+typedef struct NpSession {
+    NpTransport tr;
+    int is_host;
+    NpState state;
+    NpDiscReason disc_reason;
+    uint32_t mismatch;          /* NP_MM_* mask when state == NP_MISMATCH */
+    int32_t desync_frame;       /* first checkpoint whose hash differed */
+    int32_t desync_after;       /* last checkpoint that still matched: the divergence is in (desync_after, desync_frame] */
+    NpMatchConfig cfg;          /* host: what it offers; guest: what it received */
+    NpMatchConfig local;        /* what this device computed locally (for the comparison) */
+    RbSession *rb;
+    uint32_t session_id;
+    /* reliable channel (one message in flight) */
+    uint8_t out_type; uint8_t out_pending; uint8_t out_buf[NP_MAX_PACKET]; int out_len; uint16_t out_seq;
+    uint32_t out_sent_ms;
+    uint16_t in_seq_seen; uint8_t in_seq_valid;
+    NpProbeFn probe; void *probe_user;
+    /* timing */
+    uint32_t last_recv_ms, stall_since_ms, start_ms; int clock_init; int stalled; uint32_t last_stalls;
+    uint32_t peer_ts, peer_ts_rx_ms; uint8_t peer_ts_valid;
+    int32_t peer_cp_frame; uint32_t peer_cp_hash; int32_t last_cp_checked;
+    int32_t my_cp_frame; uint32_t my_cp_hash;
+    int32_t peer_ack;           /* next frame of ours the peer wants */
+    NpStats stats;
+} NpSession;
+
+void Np_Init(NpSession *s, const NpTransport *tr, int is_host);
+/* host: offer cfg (seed, delay... already filled); waits for a guest. guest: starts the handshake with local. */
+void Np_HostStart(NpSession *s, const NpMatchConfig *cfg, uint32_t session_id);
+void Np_GuestStart(NpSession *s, const NpMatchConfig *local_defaults, NpProbeFn probe, void *probe_user, uint32_t now_ms);
+/* Binds the rollback session that Np_Update feeds. Call before the state reaches NP_PLAYING. */
+void Np_Attach(NpSession *s, RbSession *rb);
+/* Pump the network: receive, resend, send this tick's inputs. Call once per frame (and while waiting in menus). */
+void Np_Update(NpSession *s, uint32_t now_ms);
+void Np_Close(NpSession *s);
+
+uint32_t Np_CompareConfig(const NpMatchConfig *host, const NpMatchConfig *local);
+void Np_ReasonText(uint32_t mismatch, char *out, size_t n);
+const char *Np_StateText(const NpSession *s);
+
+/* serialisation, exposed for tests */
+int Np_PackConfig(const NpMatchConfig *c, uint8_t *out);
+int Np_UnpackConfig(NpMatchConfig *c, const uint8_t *in, int len);
+
+/* UDP transport for LAN (net_udp.c). host: bind port, peer learned from the first datagram.
+ * guest: peer = ip:port. Returns 0 on success. */
+typedef struct NpUdp NpUdp;
+int NpUdp_Host(NpUdp **out, uint16_t port, NpTransport *tr);
+int NpUdp_Join(NpUdp **out, const char *ip, uint16_t port, NpTransport *tr);
+uint16_t NpUdp_LocalPort(const NpUdp *u);
+void NpUdp_Close(NpUdp *u);
+
+#endif

@@ -6,6 +6,7 @@
  * g_inputState and queue the changes in g_keyQueue for menus and key
  * configuration (Input_CodePending, Input_Translate*).
  */
+#include "platform/platform.h"
 #include <SDL.h>
 
 #include "mugen.h"
@@ -31,6 +32,11 @@ void Events_Poll(void)
             break;
         case SDL_KEYDOWN:
         case SDL_KEYUP:
+#ifdef MUGEN_PLATFORM_ANDROID
+            /* Drop physical Escape before either queue or the console sees it.
+             * B still synthesizes Back inside non-fight menus. */
+            if (ev.key.keysym.sym == SDLK_ESCAPE) break;
+#endif
             Keyboard_HandleKey(ev.key.keysym.sym, ev.type == SDL_KEYDOWN);
             if (g_keyEventHandler != NULL) {
                 /* The original passes the dword at the unicode field, padding included. */

@@ -9,6 +9,9 @@
  * stay in double and are rounded to float where the original stores a float.
  */
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 #define Rd_Sin(x) sin(x)
 
@@ -142,10 +145,19 @@ int Round_RunState(void)
             if (*side == -1) {
                 *side = 1;
             }
-            /* the computer partner of a human simul player does not count, unless Team.LoseOnKO */
-            if (m->mode == TEAM_SIMUL && k >= 1 && g->team_lose_on_ko == 0 && m->slots[k].ai != 0 &&
-                m->slots[k - 1].ai == 0) {
-                continue;
+            /*
+             * the computer partner of a human simul player does not count, unless Team.LoseOnKO.
+             * MUGEN-UNLEASHED (P16, D-084): with 3 or 4 characters, every computer character that comes after a
+             * human one is a partner (before: only the one right after the human, the same for two).
+             */
+            if (m->mode == TEAM_SIMUL && k >= 1) {
+                int ai[MUGEN_TEAM_MAX_SLOTS], j;
+                for (j = 0; j < MUGEN_TEAM_MAX_SLOTS; j++) {
+                    ai[j] = m->slots[j].ai;
+                }
+                if (!Simul_AiPartnerCounts(ai, k, g->team_lose_on_ko)) {
+                    continue;
+                }
             }
             if (p->alive != 0) {
                 *side = 0;
@@ -563,6 +575,28 @@ static void Rd_AnnounceText(SysElem *elem, const FightRound *r, const char *a, c
 }
 
 /*
+ * P16: names of the teammates of a team with 3 or 4 fighters ("B & C & D"),
+ * joined into buf so that the original win2 format (two %s) still fits;
+ * the first name is the main character's. Only used when the extended
+ * layout has a third fighter on the winning side.
+ */
+static void Rd_JoinNames(char *buf, size_t size, Player *const *list, int n)
+{
+    int i;
+
+    buf[0] = '\0';
+    for (i = 0; i < n; i++) {
+        if (list[i] == NULL || list[i]->data == NULL) {
+            continue;
+        }
+        if (buf[0] != '\0') {
+            strncat(buf, " & ", size - strlen(buf) - 1);
+        }
+        strncat(buf, list[i]->data->displayname, size - strlen(buf) - 1);
+    }
+}
+
+/*
  * 0x00415430: the announcements of the round as system elements: "Round n"
  * (roundN and round.default with the number) at round.time, "Fight" at
  * fight.time, the winner (win / win2 with the display names of the
@@ -600,12 +634,30 @@ void Round_AddAnnouncements(void)
         if (g->round_winner == 1) {
             if (p3 == NULL) {
                 Rd_AnnounceText(&r->win, r, p1->data->displayname, NULL, 0, 1);
+            } else if (g->players[5] != NULL || g->players[7] != NULL) {
+                char rest[0x40];
+                Player *tm[3];
+
+                tm[0] = p3;
+                tm[1] = g->players[5];
+                tm[2] = g->players[7];
+                Rd_JoinNames(rest, sizeof rest, tm, 3);
+                Rd_AnnounceText(&r->win2, r, p1->data->displayname, rest, 0, 2);
             } else {
                 Rd_AnnounceText(&r->win2, r, p1->data->displayname, p3->data->displayname, 0, 2);
             }
         } else if (g->round_winner == 2) {
             if (p4 == NULL) {
                 Rd_AnnounceText(&r->win, r, p2->data->displayname, NULL, 0, 1);
+            } else if (g->players[6] != NULL || g->players[8] != NULL) {
+                char rest[0x40];
+                Player *tm[3];
+
+                tm[0] = p4;
+                tm[1] = g->players[6];
+                tm[2] = g->players[8];
+                Rd_JoinNames(rest, sizeof rest, tm, 3);
+                Rd_AnnounceText(&r->win2, r, p2->data->displayname, rest, 0, 2);
             } else {
                 Rd_AnnounceText(&r->win2, r, p2->data->displayname, p4->data->displayname, 0, 2);
             }
@@ -701,6 +753,41 @@ int Team_LifeRecovery(int team)
 /* ------------------------------------------------------------------ the tick of a fight */
 
 /*
+ * One key event for a player (key index KEY_*, | INPUT_CODE_RELEASE for a release): the left / right flip, the
+ * command ring and the held state. Shared by the keyboard / touch path of Round_Tick and the online input.
+ */
+void Round_FeedKey(Player *p, unsigned int k)
+{
+    InputBuf *in;
+    int key;
+
+    in = &p->input;
+    if (in->flipped != 0) {
+        if ((k & 0xF) == KEY_LEFT) {
+            k = (k & ~0xD) | KEY_RIGHT;
+        } else if ((k & 0xF) == KEY_RIGHT) {
+            k = (k & ~0xB) | KEY_LEFT;
+        }
+    }
+    key = k & 0xF;
+    if (key == 0 || in->locked != 0) {
+        return;
+    }
+    in->ring[in->write] = (unsigned int)k;
+    in->write++;
+    if (in->write >= PLAYER_INPUT_RING_SIZE) {
+        in->write = 0;
+    }
+    if (in->write == in->read) {
+        in->read++;
+        if (in->read >= PLAYER_INPUT_RING_SIZE) {
+            in->read = 0;
+        }
+    }
+    in->keys[key] = ~((unsigned int)k >> 4) & 1;
+}
+
+/*
  * 0x00413170: one tick of a fight (Game_Tick): the end of the screen when
  * the match has a result or after the frames of -frames (quits), the
  * debug full power, which players run this tick (not paused by a Pause /
@@ -786,6 +873,12 @@ int Round_Tick(ScreenLoop *screen)
         Input_SetFlipped(&p->input, flip);
     }
     /* the input codes of the frame go to the human players */
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (Online_Active()) {
+        Online_FeedPlayers();       /* online: the commands of this frame come from the rollback session */
+        g->key_codes.read = g->key_codes.write = 0;
+    }
+#endif
     for (;;) {
         IntArray *q = &g->key_codes;
         int code;
@@ -805,8 +898,7 @@ int Round_Tick(ScreenLoop *screen)
         }
         for (i = g->players_first; i <= g->players_last; i++) {
             Player *p = g->players[i];
-            InputBuf *in;
-            int key, k;
+            unsigned int k;
             if (p == NULL || !p->active || p->ai != 0) {
                 continue;
             }
@@ -814,30 +906,7 @@ int Round_Tick(ScreenLoop *screen)
             if (k == 0) {
                 continue;
             }
-            in = &p->input;
-            if (in->flipped != 0) {
-                if ((k & 0xF) == KEY_LEFT) {
-                    k = (k & ~0xD) | KEY_RIGHT;
-                } else if ((k & 0xF) == KEY_RIGHT) {
-                    k = (k & ~0xB) | KEY_LEFT;
-                }
-            }
-            key = k & 0xF;
-            if (key == 0 || in->locked != 0) {
-                continue;
-            }
-            in->ring[in->write] = (unsigned int)k;
-            in->write++;
-            if (in->write >= PLAYER_INPUT_RING_SIZE) {
-                in->write = 0;
-            }
-            if (in->write == in->read) {
-                in->read++;
-                if (in->read >= PLAYER_INPUT_RING_SIZE) {
-                    in->read = 0;
-                }
-            }
-            in->keys[key] = ~((unsigned int)k >> 4) & 1;
+            Round_FeedKey(p, k);
         }
     }
     if (g->defocus_paused != 0 || g->slow_counter > 0) {
@@ -936,7 +1005,7 @@ int Round_Tick(ScreenLoop *screen)
         }
     }
     /* the players' updates: attackers first, then the rest; again while helpers get created */
-    g->player_tick[64] = 0;
+    g_helperCreatedFlag = 0;
     for (i = g->players_first; i <= g->players_last; i++) {
         Player *p = g->players[i];
         if (p != NULL && p->active && run[i] != 0 && p->movetype == MOVETYPE_ATTACK) {
@@ -951,8 +1020,8 @@ int Round_Tick(ScreenLoop *screen)
             g = g_game;
         }
     }
-    while (g->player_tick[64] != 0) {
-        g->player_tick[64] = 0;
+    while (g_helperCreatedFlag != 0) {
+        g_helperCreatedFlag = 0;
         for (i = g->players_first; i <= g->players_last; i++) {
             Player *p = g->players[i];
             if (p != NULL && p->active && run[i] != 0 && (unsigned int)p->update_frame != g->frames) {
@@ -1144,7 +1213,7 @@ void Combo_Tick(int team)
         int target = fc->start_x;
         if (c->x != target) {
             int dir = c->x < target ? 1 : -1;
-            float step = (float)((double)Ftol(g->game_coord[0]) * 3.0 / 320.0);
+            float step = (float)((double)Ftol(g_gameCoord[0]) * 3.0 / 320.0);
             c->x = Ftol((double)step * dir + c->x);
             if ((target - c->x) * dir <= 0) {
                 c->x = target;

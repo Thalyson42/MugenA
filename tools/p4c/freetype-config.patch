@@ -1,0 +1,52 @@
+--- a/third_party/freetype/include/freetype/config/ftmodule.h	2026-11-29 01:10:38.093355452 +0000
++++ b/third_party/freetype/include/freetype/config/ftmodule.h	2026-11-29 01:10:38.094871849 +0000
+@@ -10,24 +10,16 @@
+  *
+  */
+ 
+-FT_USE_MODULE( FT_Module_Class, autofit_module_class )
++/* MUGEN-UNLEASHED PATCH (D-023): only the modules the Android port builds (TrueType/OpenType fonts, two rasterizers);
++ * the list is the default one without autofit, Type 1/CID/Type 42, PFR, WinFNT, PCF, BDF, SDF and SVG. */
++
+ FT_USE_MODULE( FT_Driver_ClassRec, tt_driver_class )
+-FT_USE_MODULE( FT_Driver_ClassRec, t1_driver_class )
+ FT_USE_MODULE( FT_Driver_ClassRec, cff_driver_class )
+-FT_USE_MODULE( FT_Driver_ClassRec, t1cid_driver_class )
+-FT_USE_MODULE( FT_Driver_ClassRec, pfr_driver_class )
+-FT_USE_MODULE( FT_Driver_ClassRec, t42_driver_class )
+-FT_USE_MODULE( FT_Driver_ClassRec, winfnt_driver_class )
+-FT_USE_MODULE( FT_Driver_ClassRec, pcf_driver_class )
+-FT_USE_MODULE( FT_Driver_ClassRec, bdf_driver_class )
+ FT_USE_MODULE( FT_Module_Class, psaux_module_class )
+ FT_USE_MODULE( FT_Module_Class, psnames_module_class )
+ FT_USE_MODULE( FT_Module_Class, pshinter_module_class )
+ FT_USE_MODULE( FT_Module_Class, sfnt_module_class )
+ FT_USE_MODULE( FT_Renderer_Class, ft_smooth_renderer_class )
+ FT_USE_MODULE( FT_Renderer_Class, ft_raster1_renderer_class )
+-FT_USE_MODULE( FT_Renderer_Class, ft_sdf_renderer_class )
+-FT_USE_MODULE( FT_Renderer_Class, ft_bitmap_sdf_renderer_class )
+-FT_USE_MODULE( FT_Renderer_Class, ft_svg_renderer_class )
+ 
+ /* EOF */
+--- a/third_party/freetype/include/freetype/config/ftoption.h	2026-11-29 01:10:38.096485238 +0000
++++ b/third_party/freetype/include/freetype/config/ftoption.h	2026-11-29 01:10:38.097838618 +0000
+@@ -180,7 +180,8 @@
+    *
+    *   Define this macro if you want to enable this 'feature'.
+    */
+-#define FT_CONFIG_OPTION_USE_LZW
++/* MUGEN-UNLEASHED PATCH (D-023): gzip/LZW streams are not built */
++/* #define FT_CONFIG_OPTION_USE_LZW */
+ 
+ 
+   /**************************************************************************
+@@ -195,7 +196,8 @@
+    *   Define this macro if you want to enable this 'feature'.  See also the
+    *   macro `FT_CONFIG_OPTION_SYSTEM_ZLIB` below.
+    */
+-#define FT_CONFIG_OPTION_USE_ZLIB
++/* MUGEN-UNLEASHED PATCH (D-023): gzip/LZW streams are not built */
++/* #define FT_CONFIG_OPTION_USE_ZLIB */
+ 
+ 
+   /**************************************************************************

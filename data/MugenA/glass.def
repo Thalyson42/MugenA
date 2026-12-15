@@ -1,0 +1,10 @@
+[FNT v2]
+name = MugenA Glass
+
+[Def]
+type = bitmap
+banktype = sprite
+size = 12,28
+spacing = -3,2
+offset = 0,0
+file = glass.sff

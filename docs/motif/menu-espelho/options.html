@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="mugena.webp">
+<title>MugenA • Options</title>
+<style>
+  body { margin:0; height:100vh; height:100dvh; display:grid; place-items:center; background:#080e20 }
+  main { position:relative; width:min(100vw,177.77778vh); width:min(100vw,177.77778dvh); aspect-ratio:16/9;
+    isolation:isolate; overflow:hidden; touch-action:manipulation; user-select:none; background:#162c51 }
+  .quadrinhos { position:absolute; inset:0; container-type:size; overflow:hidden; background:#fff;
+    pointer-events:none }
+  .pagina { position:absolute; inset:0; background-repeat:repeat }
+</style>
+<link rel="stylesheet" href="selecao.css">
+<main class="selecting" aria-label="Options">
+  <div class="quadrinhos" aria-hidden="true"><div class="pagina"></div></div>
+  <div id="selection">
+    <canvas id="screen" aria-hidden="true"></canvas>
+    <canvas id="shine" aria-hidden="true"></canvas>
+    <div id="actions" aria-describedby="help"></div>
+    <p id="help" class="sr">Use Q e E para mudar de categoria, as setas verticais para escolher e as horizontais para ajustar. Enter confirma, Esc volta. Os ajustes valem só nesta prévia.</p>
+    <output class="sr" aria-live="polite">Carregando opções…</output>
+  </div>
+</main>
+<script src="quadrinhos.js?v=3"></script>
+<script src="lettering.js"></script>
+<script src="reflexos.js"></script>
+<script src="vidro.js"></script>
+<script src="elenco.js"></script>
+<script src="options-art.js"></script>
+<script src="options.js"></script>
+</html>

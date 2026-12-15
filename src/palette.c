@@ -36,7 +36,7 @@ int Pal_Init(Palette *pal, int count, void *colors, int flags)
     int ok;
     void *tex;
 
-    if (g_renderMode == RENDER_MODE_GL || g_renderMode == RENDER_MODE_GL_ALT) {
+    if (Renderer_Has(RENDERER_CAP_TEXTURES)) {
         gl = 1;
     }
     take = (unsigned int)flags >> 1 & 1;
@@ -47,24 +47,24 @@ int Pal_Init(Palette *pal, int count, void *colors, int flags)
     }
     if (!(flags & PAL_NO_TEXTURE) && gl) {
         pal->is_texture = 1;
-        tex = GlTex_Create();
+        tex = g_renderer->tex_create();
         pal->data = tex;
         if (tex == NULL) {
             return 0;
         }
         pal->owns = 1;
         if (count == 0x100) {
-            ok = GlTex_Upload1D(tex, 0x100, colors);
+            ok = g_renderer->tex_upload_palette(tex, colors);
         } else if (pal->count < 0x100) {
             memcpy(padded, colors, count * 4);
             memset(padded + count * 4, 0, (0x100 - count) * 4);
-            ok = GlTex_Upload1D(tex, 0x100, padded);
+            ok = g_renderer->tex_upload_palette(tex, padded);
         } else {
             /* Quirk: more than 256 colours counts as success without any upload. */
             ok = 1;
         }
         if (!ok) {
-            GlTex_Free(pal->data);
+            g_renderer->tex_free(pal->data);
             pal->data = NULL;
             return 0;
         }
@@ -98,7 +98,7 @@ void Pal_Free(Palette *pal)
     if (pal->owns) {
         if (pal->is_texture == 1 && pal->data != NULL) {
             /* A texture that is still in use is not released (nor freed). */
-            if (GlTex_Delete(pal->data)) {
+            if (g_renderer->tex_delete(pal->data)) {
                 free(pal->data);
             }
         } else if (pal->data != NULL) {
