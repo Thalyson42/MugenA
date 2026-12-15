@@ -49,7 +49,8 @@ menu.item.font = -1,0,0
 menu.item.active.font = -1,1,0
 menu.item.spacing = 0,41
 menu.window.margins.y = 32,10
-menu.window.visibleitems = 11
+menu.window.visibleitems = 12
+menu.itemname.online = "Online"
 menu.boxcursor.visible = 0
 cursor.move.snd = 1,0
 cursor.done.snd = 1,1
@@ -79,9 +80,11 @@ menu.preview.training.spr = 100,7
 menu.preview.training.offset = 270,0
 menu.preview.watch.spr = 100,8
 menu.preview.watch.offset = 270,0
-menu.preview.options.spr = 100,9
+menu.preview.online.spr = 100,9
+menu.preview.online.offset = 270,0
+menu.preview.options.spr = 100,10
 menu.preview.options.offset = 270,0
-menu.preview.exit.spr = 100,10
+menu.preview.exit.spr = 100,11
 menu.preview.exit.offset = 270,0
 
 [Option Info]

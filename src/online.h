@@ -15,6 +15,8 @@
 #include <stdint.h>
 #include "netplay.h"
 
+enum { GAMEFLOW_ONLINE = 21 };
+
 struct ScreenLoop;
 
 typedef struct OnlineMatchInfo {
@@ -38,7 +40,7 @@ void Online_Cancel(void);                   /* leaves the session, closes the so
 void Online_Arm(void);
 int Online_Active(void);
 
-/* Simple online screen (online_menu.c): returns the next gameflow state (3 title, 6 start the match). */
+/* Simple online screen (online_menu.c): returns the next gameflow state (4 title, 6 start the match). */
 int OnlineMenu_Run(void);
 extern int g_onlineQuickVs;                 /* the quick-VS match in progress is an online one: Match_Run goes back to the title */                    /* a session is in the fight phase */
 int Online_MatchLoaded(struct ScreenLoop *screen);   /* 0: could not start, leave the match */

@@ -110,12 +110,13 @@ def export(browser, url):
     sprites.add(1, 4, Image.open(io.BytesIO(page.screenshot(omit_background=True))))
     page.add_style_tag(content='.assembly{display:block}.scene{display:none}')
     clip = dict(x=270, y=0, width=740, height=720)
-    for i in range(11):
+    mode_count = page.evaluate("modes.length")
+    for i in range(mode_count):
         page.evaluate('i=>{position=target=i;draw(i)}', i)
         sprites.add(100, i, Image.open(io.BytesIO(page.screenshot(omit_background=True, clip=clip))))
     # Match TITLE_ROLL_STEPS in title.c. The same poses play in both directions.
     roll_steps = 8
-    for i in range(11):
+    for i in range(mode_count):
         for step in range(1, roll_steps):
             page.evaluate('p=>{position=p;target=Math.round(p);draw(p)}', i + step / roll_steps)
             number = i * (roll_steps - 1) + step - 1

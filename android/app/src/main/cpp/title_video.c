@@ -67,6 +67,7 @@ TitleVideo *TitleVideo_Create(int item)
         [TITLE_ITEM_SURVIVAL_COOP] = "data/title-ring/survival-coop",
         [TITLE_ITEM_TRAINING] = "data/title-ring/training",
         [TITLE_ITEM_WATCH] = "data/title-ring/watch",
+        [TITLE_ITEM_ONLINE] = "data/title-ring/online",
         [TITLE_ITEM_OPTIONS] = "data/title-ring/options",
         [TITLE_ITEM_EXIT] = "data/title-ring/exit",
     };

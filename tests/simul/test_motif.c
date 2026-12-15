@@ -373,12 +373,12 @@ static void selection(void)
     g_selectCells[3].char_index = SELECT_CELL_RANDOM;
     CHECK(SCREEN_IN_START == (1 << (KEY_START - 1)));
     CHECK(SCREEN_IN_CONFIRM == (1 << (KEY_A - 1)) && SCREEN_IN_BACK == (1 << (KEY_B - 1)));
-    for (int kind = 1; kind <= 10; ++kind) {
+    for (int kind = 1; kind <= SCREEN_KIND_ONLINE; ++kind) {
         ScreenLoop input = {.kind = kind, .input = SCREEN_IN_BACK};
         Screen_MenuInput(&input);
         if (kind == 1)
             CHECK(!input.key && !input.input);
-        else if (kind == 2 || kind == 4)
+        else if (kind == 2 || kind == 4 || kind == SCREEN_KIND_ONLINE)
             CHECK(!input.key && input.input == SCREEN_IN_BACK);
         else
             CHECK(input.key == 27 && !input.input);

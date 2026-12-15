@@ -12,13 +12,13 @@ Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online
 | Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). **Nao cobre afterimages, grupos de paleta, paletas proprias de explods e Lua** |
 | Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado; **nunca rodou em aparelho** |
 | Largura logica fixa para "Fit device" | **Nao implementado** (a largura 320 so e comparada no handshake) |
-| Tela "Online" simples (`src/online_menu.c`), sem tema | Implementada (design fica para depois). Aberta pelo item do menu principal que o `system.def` chama de `menu.itemname.watch` (Watch). Criar partida LAN / Entrar por IP / Voltar, A confirma, B volta, mostra estado, ping e tipo de conexao |
+| Tela "Online" simples (`src/online_menu.c`), sem tema | Implementada (design fica para depois). Aberta por `menu.itemname.online` no menu principal do Android, separada de Watch. Criar partida LAN / Entrar por IP / Voltar, A confirma, B volta, mostra estado, ping e tipo de conexao |
 | EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
 | Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilacao validada so pelo CI do GitHub (NDK), **nada foi executado em aparelho**. Sem APK nesta etapa. |
 
 ### Como usar a tela Online (LAN)
 
-1. No `system.def`, renomeie o item Watch: `menu.itemname.watch = "ONLINE"` (o item Watch deixa de existir; o jogo offline nao muda).
+1. No Espelho atualizado, selecione **Online** entre **Watch** e **Options**. Watch continua abrindo a seleção para assistir à luta. Em outros motifs, adicione `menu.itemname.online = "Online"` em `[Title Info]` para exibir a opção. Se você renomeou Watch na versão anterior, restaure `menu.itemname.watch = "Watch"`.
 2. Opcional, arquivo `online.cfg` na pasta do jogo (iguais nos dois aparelhos, exceto `ip`):
    ```
    ip = 192.168.0.10      ; so o convidado: IP Wi-Fi do anfitriao
@@ -32,7 +32,7 @@ Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online
 3. Anfitriao: Online -> "Criar partida LAN". Convidado: Online -> "Entrar por IP". O anfitriao e o P1, o convidado o P2. Ao terminar a luta volta ao titulo.
 4. Os dois aparelhos precisam ter os mesmos arquivos (senao a tela mostra o motivo da incompatibilidade).
 
-Unica alteracao fora de `src/` novo e `tests/`: permissoes `INTERNET` e `ACCESS_NETWORK_STATE` no `AndroidManifest.xml`.
+O Android usa as permissões `INTERNET` e `ACCESS_NETWORK_STATE` declaradas no `AndroidManifest.xml`.
 
 ## Testes
 

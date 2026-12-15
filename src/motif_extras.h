@@ -7,6 +7,8 @@ typedef struct TitleExtras {
     int spin_ticks, transition_ticks, departure;
     SysElem roll;
     int roll_offset;
+    /* The wheel is exported in visible row order, including legacy 11-row packs. */
+    int row_count, row_item[TITLE_ITEM_COUNT], item_row[TITLE_ITEM_COUNT];
     SysElem preview[TITLE_ITEM_COUNT];
     int voice[TITLE_ITEM_COUNT][2];
 } TitleExtras;

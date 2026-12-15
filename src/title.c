@@ -19,6 +19,9 @@
 #include "motif_ui.h"
 #include "pad_menu.h"
 #include "pausemenu.h"
+#if defined(MUGEN_PLATFORM_ANDROID)
+#include "online.h"
+#endif
 #ifdef __ANDROID__
 #include "title_video.h"
 #endif
@@ -91,18 +94,17 @@ static int Title_Pulse(int t, int period, int base)
 /* ---- title screen ---- */
 
 /* The exported wheel has seven intermediate poses per turn between items. */
-enum { TITLE_ROLL_STEPS = 8, TITLE_ROLL_LENGTH = TITLE_ITEM_COUNT * TITLE_ROLL_STEPS };
+enum { TITLE_ROLL_STEPS = 8 };
 
 static void Title_Move(const TitleInfo *ti, TitleState *st, int direction)
 {
     TitleExtras *extras = &g_titleExtras;
-    int next = (st->item + direction + TITLE_ITEM_COUNT) % TITLE_ITEM_COUNT;
-    if (st->items[next] && extras->roll.type == SYSELEM_SPRITE) {
-        extras->roll_offset = (extras->roll_offset - direction * TITLE_ROLL_STEPS) % TITLE_ROLL_LENGTH;
-    } else {
-        extras->roll_offset = 0;
-        while (!st->items[next])
-            next = (next + direction + TITLE_ITEM_COUNT) % TITLE_ITEM_COUNT;
+    int count = extras->row_count;
+    if (count < 1) return;
+    int row = (extras->item_row[st->item] + direction + count) % count;
+    int next = extras->row_item[row];
+    if (extras->roll.type == SYSELEM_SPRITE) {
+        extras->roll_offset = (extras->roll_offset - direction * TITLE_ROLL_STEPS) % (count * TITLE_ROLL_STEPS);
     }
     st->item = next;
     Title_PlaySnd(ti->move_snd);
@@ -145,11 +147,13 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
     for (i = 0; i < TITLE_ITEM_COUNT; i++) {
         st->items[i] = ti->item_names[i];
         if (ti->item_names[i][0] != '\0') {
-            count++;
+            g_titleExtras.item_row[i] = count;
+            g_titleExtras.row_item[count++] = i;
         } else {
             st->items[i] = NULL;
         }
     }
+    g_titleExtras.row_count = count;
     if (count == 0) {
         /* no menu: run the demo, or quit */
         g = g_game;
@@ -164,8 +168,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
         screen->fade_out = 1;
         screen->fade_ticks = 0;
     }
-    /* Quirk: with every item hidden this never ends. */
-    while (st->items[st->item] == NULL) {
+    while (count && st->items[st->item] == NULL) {
         st->item++;
         if (st->item >= TITLE_ITEM_COUNT) {
             st->item = 0;
@@ -211,7 +214,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
     return 1;
 }
 
-/* 0x00428D90: the chosen item becomes the game mode (9 options, 10 exit). */
+/* 0x00428D90: the chosen item becomes the game mode. */
 int Title_End(ScreenLoop *screen, TitleState *st)
 {
     GameVars *g = g_game;
@@ -317,8 +320,7 @@ static void Title_ScrollToItem(const TitleInfo *ti, TitleState *st, int row)
 int Title_Tick(ScreenLoop *screen, TitleState *st)
 {
     const TitleInfo *ti = &g_game->title_info;
-    int rows = 0;
-    int i, cur, target;
+    int cur, target;
     float dist;
 
     int roll = g_titleExtras.roll_offset;
@@ -328,15 +330,9 @@ int Title_Tick(ScreenLoop *screen, TitleState *st)
         g_titleExtras.roll_offset += roll > 0 ? -step : step;
     }
 
-    if (st->item >= 0) {
-        for (i = 0; i <= st->item; i++) {
-            if (st->items[i] != NULL) {
-                rows++;
-            }
-        }
-    }
-    Title_ScrollToItem(ti, st, rows - 1);
-    Title_ScrollToItem(ti, st, rows - 1);
+    int row = g_titleExtras.item_row[st->item];
+    Title_ScrollToItem(ti, st, row);
+    Title_ScrollToItem(ti, st, row);
     target = st->scroll_target;
     cur = st->scroll;
     if (cur < target) {
@@ -455,10 +451,11 @@ static int Title_DrawRoll(int item)
     const TitleExtras *extras = &g_titleExtras;
     if (!extras->roll_offset || extras->roll.type != SYSELEM_SPRITE) return 0;
 
-    int position = (item * TITLE_ROLL_STEPS + extras->roll_offset + TITLE_ROLL_LENGTH) % TITLE_ROLL_LENGTH;
+    int length = extras->row_count * TITLE_ROLL_STEPS;
+    int position = (extras->item_row[item] * TITLE_ROLL_STEPS + extras->roll_offset + length) % length;
     int step = position % TITLE_ROLL_STEPS;
     if (step == 0) {
-        const SysElem *preview = &extras->preview[position / TITLE_ROLL_STEPS];
+        const SysElem *preview = &extras->preview[extras->row_item[position / TITLE_ROLL_STEPS]];
         if (!Motif_HasArt(preview)) return 0;
         SysElem_DrawMotif(preview, MotifUI_Inset(), 0);
     } else {
@@ -499,7 +496,8 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
             SysElem_DrawMotif(&extras->transition, MotifUI_Inset(), 0.0f);
             return 1;
         }
-        int item = (st->item + t / 2) % TITLE_ITEM_COUNT;
+        int row = (extras->item_row[st->item] + t / 2) % extras->row_count;
+        int item = extras->row_item[row];
         if (Motif_HasArt(&extras->preview[item])) {
             SysElem_DrawMotif(&extras->preview[item], MotifUI_Inset(), 0.0f);
             return 1;
@@ -612,7 +610,7 @@ int Title_Setup(ScreenLoop *screen)
     return 1;
 }
 
-/* 0x00429C20: returns the next gameflow state: options, select screen or exit. */
+/* 0x00429C20: returns the next gameflow state. */
 int Title_Run(void)
 {
     ScreenLoop screen;
@@ -633,8 +631,8 @@ int Title_Run(void)
         return GAMEFLOW_EXIT;
     }
 #if defined(MUGEN_PLATFORM_ANDROID)
-    if (mode == TITLE_ITEM_WATCH) {
-        return 21;              /* online 1v1 (docs/online): the item system.def names "ONLINE" opens the online screen */
+    if (mode == TITLE_ITEM_ONLINE) {
+        return GAMEFLOW_ONLINE;
     }
 #endif
     return mode != TITLE_ITEM_OPTIONS ? GAMEFLOW_SELECT : GAMEFLOW_OPTIONS;

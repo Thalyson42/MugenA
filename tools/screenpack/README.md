@@ -19,6 +19,13 @@ da roleta no SFF. Cada opção usa sete quadros entre a sua posição central
 e a próxima, e a engine usa a sequência inversa ao subir no menu.
 `menu.transition.spin` controla o giro inicial em ticks e
 `menu.transition.time` controla a duração da animação de saída após o giro.
+
+No Android, `menu.itemname.online = "Online"` em `[Title Info]` habilita a
+entrada LAN entre Watch e Options. Sem essa chave, os motifs antigos
+mantêm a ordem anterior. Os quadros da roleta correspondem às entradas
+visíveis. Ao alterar a lista, atualize também `menu.js`, as referências
+`menu.preview.*` e o `system.sff` gerado.
+
 A opção `mugena.glasshud = 1` em Files do fight.def usa o próprio SFF
 de luta e o layout hud-v2.def da mesma pasta. A referência de tamanho
 dos retratos em Info é expressa em unidades de personagem com largura 320.

@@ -562,17 +562,17 @@ typedef struct ScreenLoop {
 int Select_HasPages(void);
 
 #ifdef MUGEN_PLATFORM_ANDROID
-/* Character select handles B itself. Other back actions use Escape. */
+#define SCREEN_KIND_ONLINE 11
+/* Select and Online handle B directly. The title ignores it. */
 static inline void Screen_MenuInput(ScreenLoop *screen)
 {
     if (screen->kind == 4) return;
-    if (screen->kind != 1 && screen->kind != 2 && (screen->input & SCREEN_IN_BACK)) screen->key = 27;
+    int handles_back = screen->kind == 2 || screen->kind == SCREEN_KIND_ONLINE;
+    if (screen->kind != 1 && !handles_back && (screen->input & SCREEN_IN_BACK)) screen->key = 27;
     unsigned int allowed = SCREEN_IN_UP | SCREEN_IN_DOWN | SCREEN_IN_LEFT | SCREEN_IN_RIGHT | SCREEN_IN_CONFIRM;
     if (screen->kind == 2 || screen->kind == 3) allowed |= SCREEN_IN_START;
-    if (screen->kind == 2) {
-        allowed |= SCREEN_IN_BACK;
-        if (Select_HasPages()) allowed |= SCREEN_IN_C | SCREEN_IN_Z;
-    }
+    if (handles_back) allowed |= SCREEN_IN_BACK;
+    if (screen->kind == 2 && Select_HasPages()) allowed |= SCREEN_IN_C | SCREEN_IN_Z;
     screen->input &= allowed;
 }
 #endif

@@ -26,11 +26,19 @@
 /* [Title Info] menu.itemname.<key> and the default names, by TITLE_ITEM_*. */
 static const char *const title_item_keys[TITLE_ITEM_COUNT] = {
     "arcade", "versus", "teamarcade", "teamversus", "teamcoop", "survival",
-    "survivalcoop", "training", "watch", "options", "exit",
+    "survivalcoop", "training", "watch",
+#if defined(MUGEN_PLATFORM_ANDROID)
+    "online",
+#endif
+    "options", "exit",
 };
 static const char *const title_item_defaults[TITLE_ITEM_COUNT] = {
     "Arcade", "VS Mode", "Team Arcade", "Team Versus", "Team Co-op", "Survival",
-    "Survival Co-op", "Training", "Watch", "Options", "Exit",
+    "Survival Co-op", "Training", "Watch",
+#if defined(MUGEN_PLATFORM_ANDROID)
+    "", /* Explicit opt-in: existing motifs have no Online row or wheel artwork. */
+#endif
+    "Options", "Exit",
 };
 
 TitleExtras g_titleExtras;

@@ -4,18 +4,19 @@ const modes = [
   { name: "Arcade" }, { name: "VS Mode" }, { name: "Team Arcade" },
   { name: "Team Versus" }, { name: "Team Co-op" }, { name: "Survival" },
   { name: "Survival Co-op" }, { name: "Training" }, { name: "Watch" },
-  { name: "Options" }, { name: "Exit" }
+  { name: "Online" }, { name: "Options" }, { name: "Exit" }
 ];
 const svg = document.querySelector(".menu");
 const items = document.querySelector("#items");
 const mediaWindow = document.querySelector("#glass");
 const letters = document.querySelector("#letters");
 const wrap = n => (n % modes.length + modes.length) % modes.length;
+const wheelOffset = delta => wrap(delta + modes.length / 2) - modes.length / 2;
 const stepAngle = 23;
 const radius = 285;
 const innerEdge = 54;
 const outerEdge = 332;
-let target = new URLSearchParams(location.search).get('mode')==='options' ? 9 : 0;
+let target = new URLSearchParams(location.search).get('mode')==='options' ? modes.findIndex(m => m.name === 'Options') : 0;
 let position = target;
 let frame = 0;
 
@@ -86,7 +87,7 @@ const rows = modes.map((mode, i) => {
   g.addEventListener("click", () => {
     if (leaving || performance.now() < ignoreClickUntil) return;
     if (i === wrap(target)) openMode();
-    else move(wrap(i - wrap(target) + 5) - 5);
+    else move(wheelOffset(i - target));
   });
   return { g, bevel, face, grain, stripes, word };
 });
@@ -94,7 +95,7 @@ const rows = modes.map((mode, i) => {
 function draw(wheelPosition = position) {
   ringSeams.setAttribute("transform", `rotate(${-wheelPosition * stepAngle})`);
   rows.forEach(({ g, bevel, face, grain, stripes, word }, i) => {
-    const offset = wrap(i - wheelPosition + 5.5) - 5.5;
+    const offset = wheelOffset(i - wheelPosition);
     const angle = offset * stepAngle;
     const low = Math.max(-90, angle - stepAngle / 2);
     const high = Math.min(90, angle + stepAngle / 2);
@@ -155,7 +156,7 @@ function move(delta) {
 let leaving = false;
 function openMode() {
   const i = wrap(target);
-  if (leaving || i > 9) return;
+  if (leaving || ['Online', 'Exit'].includes(modes[i].name)) return;
   const options = modes[i].name === 'Options';
   const count = [2,3,4,6].includes(i) ? 2 : 1;
   leaving = true;

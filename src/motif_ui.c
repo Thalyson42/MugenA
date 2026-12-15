@@ -355,6 +355,7 @@ int MotifUI_WideMenu(void)
 #ifdef MUGEN_PLATFORM_ANDROID
     return ui.wide_menu && ui.comic_bg && g_motifOptions.enabled &&
            (g_game->screen_kind == 1 || g_game->screen_kind == 3 ||
+            g_game->screen_kind == SCREEN_KIND_ONLINE ||
             (g_game->screen_kind == 9 && ui.wide_versus) ||
             (g_game->screen_kind == 2 && MotifUI_SelectionEnabled())) &&
            g_game->motif_coord[0] == 1280 && g_game->motif_coord[1] == 720 &&

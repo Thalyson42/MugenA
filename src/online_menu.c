@@ -1,7 +1,7 @@
 /*
  * Simple online screen (no motif styling; the design comes later).
  *
- * Reached from the title screen through the item that system.def names "menu.itemname.watch" (see docs/online):
+ * Reached from the title screen through the item that system.def names "menu.itemname.online" (see docs/online):
  *   Criar partida LAN   - waits for the other phone
  *   Entrar por IP       - joins the address written in online.cfg (no keyboard needed)
  *   Voltar              - back to the title (B does the same)
@@ -267,7 +267,16 @@ static void Line(int y, int sel, const char *fmt, const char *a)
 
 static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st) { (void)screen; (void)st; return 1; }
 static int Menu_End(ScreenLoop *screen, OnlineMenuState *st) { (void)screen; (void)st; return 1; }
-static int Menu_Tick(ScreenLoop *screen, OnlineMenuState *st) { (void)screen; (void)st; return 1; }
+static int Menu_Tick(ScreenLoop *screen, OnlineMenuState *st)
+{
+    (void)st;
+    /* Screen_Run exits on fade_out, not on the menu result alone. */
+    if (screen->done) {
+        screen->fade_out = 1;
+        screen->fade_ticks = 0;
+    }
+    return 1;
+}
 
 static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
 {
@@ -339,19 +348,21 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
     return 1;
 }
 
-/* Returns the next gameflow state: 3 (title) or 6 (the online match starts). */
+/* Returns the next gameflow state: 4 (title) or 6 (the online match starts). */
 int OnlineMenu_Run(void)
 {
     ScreenLoop screen;
     OnlineMenuState *st = (OnlineMenuState *)calloc(1, sizeof(*st));
-    int next = 3;
+    int next = 4;
 
-    if (!st) return 3;
+    if (!st) return 4;
     memset(&screen, 0, sizeof(screen));
     screen.scale = 1.0f;
     screen.fadein_time = 10;
     screen.fadeout_time = 10;
-    screen.kind = 1;
+    screen.kind = SCREEN_KIND_ONLINE;
+    screen.fps = 60;
+    screen.reload_motif = 1;
     screen.start_frame = g_game->frames;
     screen.state = st;
     screen.init = (ScreenFn)Menu_Init;

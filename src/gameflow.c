@@ -84,8 +84,8 @@ void Gameflow_Run(void)
             *state = Options_Run();
             break;
 #if defined(MUGEN_PLATFORM_ANDROID)
-        case 21:
-            *state = OnlineMenu_Run();      /* 3 title, 6 online match */
+        case GAMEFLOW_ONLINE:
+            *state = OnlineMenu_Run();      /* 4 title, 6 online match */
             break;
 #endif
         case 6:
