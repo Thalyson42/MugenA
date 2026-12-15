@@ -9,21 +9,28 @@ import java.io.File
 
 /**
  * P15 (D-078): "Choose Game Folder" of the engine's Options menu (the engine already asked "The app needs to restart. Continue?").
- * It has no screen: it opens the system folder picker over the game, checks the folder (permission, a game inside) and, when it is
- * good, saves it and restarts the app, which then starts the game in the new folder. Cancelled or refused: nothing changes and the
- * game goes on where it was.
+ * Opens the folder picker over the game. Once the folder is readable and valid,
+ * restart into the launcher so it can install the bundled screenpack before
+ * saving the selection and starting the engine.
  */
 class FolderPickActivity : Activity() {
-    private var old: File? = null
+    private var pickedFolder: File? = null
     private var askedPermission = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        old = GameFolder.current(this)
+        pickedFolder = savedInstanceState?.getString(PICKED_FOLDER)?.let(::File)
+        askedPermission = savedInstanceState?.getBoolean(ASKED_PERMISSION) ?: false
         if (savedInstanceState == null) {
             @Suppress("DEPRECATION")
             startActivityForResult(GameFolder.pickIntent(), REQ_TREE)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pickedFolder?.let { outState.putString(PICKED_FOLDER, it.absolutePath) }
+        outState.putBoolean(ASKED_PERMISSION, askedPermission)
     }
 
     @Deprecated("Deprecated in Java")
@@ -35,24 +42,21 @@ class FolderPickActivity : Activity() {
                 finish()
                 return
             }
-            val err = GameFolder.onPicked(this, uri)
-            if (err != null) {
-                refuse(err)
+            pickedFolder = GameFolder.treeToPath(uri)
+            if (pickedFolder == null) {
+                refuse("Choose a folder on internal storage or an SD card.")
                 return
             }
         }
         check()
     }
 
-    /** The folder is saved; it still has to be readable and hold a game. */
     private fun check() {
-        val dir = GameFolder.current(this)
-        if (dir.absolutePath == old?.absolutePath) {
-            Toast.makeText(this, "That is already the game folder.", Toast.LENGTH_LONG).show()
+        val picked = pickedFolder ?: run {
             finish()
             return
         }
-        if (GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)) {
+        if (GameFolder.needsPermission(this, picked) && !GameFolder.hasPermission(this)) {
             if (askedPermission) {
                 refuse("Storage access was not granted. The game folder was not changed.")
                 return
@@ -67,13 +71,17 @@ class FolderPickActivity : Activity() {
             }
             return
         }
+        val dir = GameFolder.findRoot(picked)
+        if (dir.absolutePath == GameFolder.current(this).absolutePath) {
+            refuse("That is already the game folder.")
+            return
+        }
         val report = GameData.validate(dir)
         if (!report.ok) {
             refuse(report.message + "\nThe game folder was not changed.")
             return
         }
-        TouchPresets(dir).prepare()
-        restart()
+        restart(dir)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -82,13 +90,15 @@ class FolderPickActivity : Activity() {
     }
 
     private fun refuse(text: String) {
-        old?.let { GameFolder.save(this, it) }
         Toast.makeText(this, text, Toast.LENGTH_LONG).show()
         finish()
     }
 
-    private fun restart() {
-        val target = Intent(this, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    private fun restart(dir: File) {
+        val target = Intent()
+            .setClassName(this, LauncherActivity.FOLDER_CHANGE_ENTRY)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra(LauncherActivity.EXTRA_GAME_FOLDER, dir.absolutePath)
         startActivity(
             Intent(this, RestartActivity::class.java)
                 .putExtra(RestartActivity.EXTRA_TARGET, target)
@@ -100,5 +110,7 @@ class FolderPickActivity : Activity() {
     private companion object {
         const val REQ_TREE = 11
         const val REQ_PERM = 12
+        const val PICKED_FOLDER = "pickedFolder"
+        const val ASKED_PERMISSION = "askedPermission"
     }
 }

@@ -25,6 +25,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Internal entry used by Options after the engine process is restarted. -->
+        <activity-alias
+            android:name=".FolderChangeLauncher"
+            android:exported="false"
+            android:targetActivity=".LauncherActivity" />
         <activity
             android:name=".MainActivity"
             android:exported="true" />

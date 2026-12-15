@@ -18,11 +18,14 @@ import java.io.File
  * what. "Diagnóstico" keeps the old diagnostic screen (REMOVER-NO-RELEASE items stay valid).
  */
 class LauncherActivity : Activity() {
-    private companion object {
-        const val REQ_TREE = 1
-        const val REQ_ALL_FILES = 3
-        const val PICKED_FOLDER = "pickedFolder"
-        const val AUTO_LAUNCH = "autoLaunch"
+    companion object {
+        internal const val FOLDER_CHANGE_ENTRY = "io.github.thalyson42.mugen.FolderChangeLauncher"
+        internal const val EXTRA_GAME_FOLDER = "gameFolderFromOptions"
+        private const val REQ_TREE = 1
+        private const val REQ_ALL_FILES = 3
+        private const val PICKED_FOLDER = "pickedFolder"
+        private const val AUTO_LAUNCH = "autoLaunch"
+        private const val REOPEN_AFTER_PICK = "reopenAfterPick"
     }
 
     private lateinit var dir: File
@@ -31,6 +34,7 @@ class LauncherActivity : Activity() {
     private lateinit var perm: Button
     private lateinit var choose: Button
     private var pickedFolder: File? = null
+    private var reopenAfterPick = false
     private var preparingFolder = false
     private var folderError: String? = null
     private var checkedScreenpack: File? = null
@@ -39,6 +43,13 @@ class LauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pickedFolder = savedInstanceState?.getString(PICKED_FOLDER)?.let(::File)
+        reopenAfterPick = savedInstanceState?.getBoolean(REOPEN_AFTER_PICK) ?: false
+        if (savedInstanceState == null && intent.component?.className == FOLDER_CHANGE_ENTRY) {
+            intent.getStringExtra(EXTRA_GAME_FOLDER)?.let { path ->
+                pickedFolder = File(path)
+                reopenAfterPick = true
+            }
+        }
         InputPrefs.load(this)
 
         val col = LinearLayout(this).apply {
@@ -85,6 +96,7 @@ class LauncherActivity : Activity() {
         super.onSaveInstanceState(outState)
         pickedFolder?.let { outState.putString(PICKED_FOLDER, it.absolutePath) }
         outState.putBoolean(AUTO_LAUNCH, holdLaunchScreen)
+        outState.putBoolean(REOPEN_AFTER_PICK, reopenAfterPick)
     }
 
     private fun deferFirstDraw() {
@@ -113,7 +125,7 @@ class LauncherActivity : Activity() {
         choose.isEnabled = !preparingFolder
         if (preparingFolder) return false
         if (picked != null && !needPerm) {
-            prepareFolder(picked, newlyPicked = true)
+            prepareFolder(picked, newlyPicked = true, openWhenReady = reopenAfterPick)
             return false
         }
         val report = if (needPerm) null else GameData.validate(dir)
@@ -153,7 +165,9 @@ class LauncherActivity : Activity() {
                 val report = GameData.validate(root)
                 if (report.ok) {
                     val names = app.assets.list(BundledScreenpack.ASSET_DIR).orEmpty()
-                    if (newlyPicked && !GameFolder.hasSelection(app)) {
+                    val changedFolder = newlyPicked && (!GameFolder.hasSelection(app) ||
+                        root.canonicalFile != GameFolder.current(app).canonicalFile)
+                    if (changedFolder) {
                         BundledScreenpack.install(root, names) { app.assets.open(it) }
                     } else {
                         BundledScreenpack.updateInstalled(root, names) { app.assets.open(it) }
@@ -172,8 +186,9 @@ class LauncherActivity : Activity() {
                 if (!isFinishing && !isDestroyed) {
                     preparingFolder = false
                     pickedFolder = null
+                    reopenAfterPick = false
                     checkedScreenpack = prepared ?: if (newlyPicked) checkedScreenpack else folder
-                    folderError = error
+                    if (newlyPicked || openWhenReady || error != null) folderError = error
                     if (refresh() && openWhenReady && error == null) startGame()
                     else showLauncher()
                 }
@@ -214,6 +229,7 @@ class LauncherActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_TREE && resultCode == RESULT_OK && data?.data != null) {
             pickedFolder = data.data?.let(GameFolder::treeToPath)
+            reopenAfterPick = false
             folderError = if (pickedFolder == null) {
                 "Escolha uma pasta do armazenamento interno ou do cartão SD."
             } else null
