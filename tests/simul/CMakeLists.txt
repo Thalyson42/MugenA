@@ -35,7 +35,10 @@ target_compile_options(screen_format_tests PRIVATE -ffunction-sections -fdata-se
 target_link_options(screen_format_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME screen_format_tests COMMAND screen_format_tests)
 
-foreach(test engine_tests motif_tests pause_tests screen_format_tests)
+add_executable(online_state_tests test_online_state.c "${ROOT}/src/online_state.c" "${ROOT}/src/rollback.c")
+add_test(NAME online_state_tests COMMAND online_state_tests)
+
+foreach(test engine_tests motif_tests pause_tests screen_format_tests online_state_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"
         "${ROOT}/third_party/glew-1.5.4/include" "${ROOT}/third_party/sdl12-compat/include/SDL" "${ROOT}/third_party/lua-5.1.4/src"
         "${ROOT}/third_party/libpng-1.2.38" "${ROOT}/third_party/minizip-0.15" "${ROOT}/third_party/cgltf-1.14" "${ROOT}/third_party/stb")

@@ -1,0 +1,277 @@
+/*
+ * Host test of src/online_state.c (REAL engine structs: GameVars, Player, KeyedArray, Projectile) driven through
+ * the rollback core: snapshots restore exactly (incl. arrays that grew and projectiles' self pointers) and a fight
+ * with delayed remote inputs ends in the same state, frame by frame, as one without rollback.
+ */
+#include "mugen.h"
+#include "online_state.h"
+#include "rollback.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <string.h>
+
+GameVars *g_game;
+double g_gameCoord[4] = { 320.0, 240.0, 1.0, 1.0 };
+int g_nokoLatch = 1;
+int g_helperCreatedFlag;
+
+static int g_checks, g_fail;
+#define CHECK(c) do { g_checks++; if (!(c)) { g_fail++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+/* ---- a minimal KeyedArray: first free slot, grows by one element like the engine's (grow_step 1) ---- */
+static KeyedArray *KaNew(int elem)
+{
+    KeyedArray *a = (KeyedArray *)calloc(1, sizeof(*a));
+    a->elem_size = elem; a->grow_step = 1; a->capacity = 6; a->first = 0; a->last = -1;
+    a->data = (unsigned char *)calloc(6, (size_t)elem);
+    a->slots = (KeyedArraySlot *)calloc(7, sizeof(KeyedArraySlot));
+    a->cache_size = KEYED_CACHE_SIZE;
+    return a;
+}
+static void KaGrow(KeyedArray *a, int capacity)    /* like KeyedArray_Grow: the blocks move */
+{
+    int old = a->capacity;
+    unsigned char *nd = (unsigned char *)malloc((size_t)capacity * (size_t)a->elem_size);
+    KeyedArraySlot *ns = (KeyedArraySlot *)malloc((size_t)(capacity + 1) * sizeof(KeyedArraySlot));
+    memcpy(nd, a->data, (size_t)old * (size_t)a->elem_size);
+    memset(nd + (size_t)old * (size_t)a->elem_size, 0, (size_t)(capacity - old) * (size_t)a->elem_size);
+    memcpy(ns, a->slots, (size_t)(old + 1) * sizeof(KeyedArraySlot));
+    memset(&ns[old], 0, (size_t)(capacity - old + 1) * sizeof(KeyedArraySlot));
+    free(a->data); free(a->slots);
+    a->data = nd; a->slots = ns; a->capacity = capacity;
+}
+static void *KaAdd(KeyedArray *a)               /* NULL when full, like KeyedArray_Add returning -1 */
+{
+    int i;
+    for (i = 0; i < a->capacity; i++) if (!a->slots[i].used) break;
+    if (i == a->capacity) return NULL;
+    a->slots[i].used = 1; a->slots[i].serial = a->serial++;
+    a->count++;
+    return a->data + (size_t)i * (size_t)a->elem_size;
+}
+static void KaDel(KeyedArray *a, int i) { a->slots[i].used = 0; a->count--; }
+
+/* ---- a small fight over the real structs ---- */
+static Player *mk(int idx, int side)
+{
+    Player *p = (Player *)calloc(1, sizeof(Player));
+    ProjectileList *pl = (ProjectileList *)calloc(1, sizeof(*pl));
+    p->index = idx; p->id = idx; p->team_side = side; p->active = 1; p->facing = side == 1 ? 1 : -1;
+    p->pos.x = side == 1 ? -100 : 100; p->life = 1000;
+    p->anim = (AnimState *)calloc(1, sizeof(AnimState));
+    p->targets = KaNew(sizeof(TargetEntry));
+    pl->list = KaNew(sizeof(Projectile));
+    p->projectiles = pl;
+    g_game->players[idx] = p;
+    return p;
+}
+
+enum { IN_L = 1, IN_R = 2, IN_SHOOT = 4, IN_HIT = 8 };
+
+static void Fix(Projectile *pr) { pr->palfx = NULL; pr->remap = &pr->remap_own; }   /* as Projectile controller: own remap, no palfx */
+
+static void Step(void *u, const RbInput in[2], int replay)
+{
+    GameVars *g = g_game;
+    int i, k;
+    (void)u; (void)replay;
+    g->frames++;
+    g->match_rng = g->match_rng * g->match_rng_mul % g->match_rng_mod;
+    g->camera_x += 0.25f;
+    g->round_time--;
+    for (i = 1; i <= 2; i++) {
+        Player *p = g->players[i];
+        KeyedArray *pl = ((ProjectileList *)p->projectiles)->list;
+        if (in[i - 1] & IN_L) p->pos.x -= 2.5;
+        if (in[i - 1] & IN_R) p->pos.x += 2.5;
+        p->var[(g->frames + i) % PLAYER_VAR_COUNT] += (int)(g->match_rng & 7);
+        p->state_time++;
+        p->anim->ticks++;
+        if ((in[i - 1] & IN_SHOOT) && pl->count < 6) {
+            Projectile *pr = (Projectile *)KaAdd(pl);
+            if (pr == NULL) continue;
+            Fix(pr);
+            pr->id = (int)g->frames; pr->state = PROJ_STATE_LIVE; pr->pos.x = p->pos.x; pr->vel.x = p->facing * 4.0;
+            pr->time = 0; pr->removetime = 40;
+        }
+        if (in[i - 1] & IN_HIT) {
+            TargetEntry *t = (TargetEntry *)KaAdd(p->targets);
+            if (t == NULL) continue;
+            t->player = g->players[3 - i]; t->juggle = (int)(g->match_rng & 15); t->hit_id = (int)g->frames;
+            if (p->targets->count > 3) { for (k = 0; k < p->targets->capacity; k++) if (p->targets->slots[k].used) { KaDel(p->targets, k); break; } }
+        }
+        for (k = 0; k < pl->capacity; k++) {
+            if (pl->slots[k].used) {
+                Projectile *pr = (Projectile *)(pl->data + (size_t)k * (size_t)pl->elem_size);
+                pr->pos.x += pr->vel.x; pr->time++;
+                if (pr->remap == &pr->remap_own) pr->hits++;       /* only counts while the self pointer is right */
+                if (pr->time >= pr->removetime) KaDel(pl, k);
+                else if (fabs(pr->pos.x - g->players[3 - i]->pos.x) < 6) { g->players[3 - i]->life -= 25; KaDel(pl, k); }
+            }
+        }
+    }
+    if (g->players[1]->life <= 0 || g->players[2]->life <= 0) { g->round_no++; g->players[1]->life = g->players[2]->life = 1000; }
+}
+
+static void Setup(void)
+{
+    int i;
+    memset(g_game, 0, sizeof(GameVars));
+    for (i = 0; i < 65; i++) g_game->players[i] = NULL;
+    g_game->player_slots = 3;
+    g_game->players_first = 1; g_game->players_last = 3;
+    g_game->match_rng = 12345; g_game->match_rng_mul = 16807; g_game->match_rng_mod = 0x7FFFFFFF;
+    g_game->player_projectile_max = 8;
+    g_game->round_time = 5999;
+    mk(1, 1); mk(2, 2);
+    {   /* an inactive helper slot, as the engine has */
+        Player *h = mk(3, 1);
+        h->active = 0;
+    }
+}
+
+static RbInput Script(int p, int32_t f)
+{
+    uint32_t x = (uint32_t)f / 5u * 2654435761u + (uint32_t)p * 40503u;
+    RbInput in = 0;
+    x ^= x >> 13; x *= 0x5bd1e995u; x ^= x >> 15;
+    if ((x & 3) == 0) in |= IN_L; else if ((x & 3) == 1) in |= IN_R;
+    if (((x >> 4) & 3) == 0) in |= IN_SHOOT;
+    if (((x >> 7) & 7) == 0) in |= IN_HIT;
+    return in;
+}
+
+static size_t g_cap;
+static size_t SzCb(void *u) { (void)u; return g_cap; }
+static const void *g_sv_key[64]; static uint32_t g_sv_hash[64]; static int g_sv_n, g_restore_bad;
+static void SaveCb(void *u, void *b)
+{
+    int i;
+    (void)u;
+    if (OnlineState_Save(b, g_cap) != ONLINE_STATE_OK) { g_fail++; printf("FAIL save\n"); }
+    for (i = 0; i < g_sv_n; i++) if (g_sv_key[i] == b) break;
+    if (i == g_sv_n) g_sv_n++;
+    g_sv_key[i] = b; g_sv_hash[i] = OnlineState_Hash();
+}
+static void LoadCb(void *u, const void *b)
+{
+    int i;
+    (void)u;
+    if (OnlineState_Load(b, g_cap) != ONLINE_STATE_OK) { g_fail++; printf("FAIL load\n"); }
+    for (i = 0; i < g_sv_n; i++) if (g_sv_key[i] == b && g_sv_hash[i] != OnlineState_Hash()) g_restore_bad++;
+}
+static uint32_t HashCb(void *u) { (void)u; return OnlineState_Hash(); }
+
+static void test_roundtrip(void)
+{
+    static uint8_t buf[1 << 20];
+    RbInput in[2];
+    uint32_t h0, h1;
+    int i;
+    KeyedArray *pl;
+
+    Setup();
+    g_cap = OnlineState_Reserve();
+    CHECK(g_cap < sizeof(buf));
+    in[0] = IN_SHOOT | IN_HIT; in[1] = IN_SHOOT;
+    for (i = 0; i < 30; i++) Step(NULL, in, 0);
+    h0 = OnlineState_Hash();
+    CHECK(OnlineState_Save(buf, g_cap) == ONLINE_STATE_OK);
+    pl = ((ProjectileList *)g_game->players[1]->projectiles)->list;
+    CHECK(pl->count > 0);
+    {   /* mutate a lot: more projectiles (the arrays grow and move), different rng, different vars */
+        int cap_before = pl->capacity;
+        KaGrow(pl, pl->capacity + 3);                  /* the block moves, as KeyedArray_Grow would */
+        { KeyedArray *tg = g_game->players[1]->targets; KaGrow(tg, tg->capacity + 2); }
+        in[0] = IN_SHOOT | IN_L; in[1] = IN_SHOOT | IN_HIT | IN_R;
+        for (i = 0; i < 25; i++) Step(NULL, in, 0);
+        CHECK(OnlineState_Hash() != h0);
+        CHECK(pl->capacity == cap_before + 3);
+    }
+    CHECK(OnlineState_Load(buf, g_cap) == ONLINE_STATE_OK);
+    CHECK(pl->capacity == 6);                    /* the capacity of the snapshot, not the grown one */
+    h1 = OnlineState_Hash();
+    CHECK(h1 == h0);
+    for (i = 0; i < pl->capacity; i++) {        /* self pointers point into the (possibly moved) block */
+        if (pl->slots[i].used) {
+            Projectile *pr = (Projectile *)(pl->data + (size_t)i * pl->elem_size);
+            CHECK(pr->remap == &pr->remap_own);
+        }
+    }
+    {   /* after restoring, the simulation continues exactly as it did the first time */
+        uint32_t a, b;
+        in[0] = IN_SHOOT; in[1] = IN_R;
+        for (i = 0; i < 20; i++) Step(NULL, in, 0);
+        a = OnlineState_Hash();
+        CHECK(OnlineState_Load(buf, g_cap) == ONLINE_STATE_OK);
+        for (i = 0; i < 20; i++) Step(NULL, in, 0);
+        b = OnlineState_Hash();
+        CHECK(a == b);
+    }
+    {   /* a buffer that is too small is reported, not truncated silently */
+        CHECK(OnlineState_Save(buf, 100) == ONLINE_STATE_OVERFLOW);
+        CHECK(OnlineState_Load(buf, 50) != ONLINE_STATE_OK);
+    }
+}
+
+#define FRAMES 600
+static uint32_t ref[FRAMES];
+
+static void test_rollback_over_real_structs(void)
+{
+    RbSession s[2];
+    RbCallbacks cb;
+    int32_t f;
+    int tick, lat, bad;
+    RbInput queue_in[4096]; int32_t queue_f[4096], queue_at[4096], queue_dest[4096]; int nq = 0, i, p;
+
+    Setup();
+    for (f = 0; f < FRAMES; f++) {      /* reference: no rollback */
+        RbInput in[2] = { Script(0, f), Script(1, f) };
+        Step(NULL, in, 0);
+        ref[f] = OnlineState_Hash();
+    }
+    for (lat = -1; lat <= 5; lat += 2) {
+        uint32_t checked = 0, rolled = 0;
+        bad = -1; g_restore_bad = 0; g_sv_n = 0;
+        /* one process hosts both peers' states in turn: peer 0 only (the other side's inputs arrive late) */
+        Setup();
+        g_cap = OnlineState_Reserve();
+        cb.user = NULL; cb.state_size = SzCb; cb.save = SaveCb; cb.load = LoadCb; cb.step = Step; cb.hash = HashCb;
+        if (Rb_Init(&s[0], &cb, 0, 8, 0) != RB_OK) { CHECK(0); return; }
+        nq = 0;
+        for (tick = 0; tick < FRAMES + 40; tick++) {
+            if (Rb_NeedsLocal(&s[0])) Rb_AddLocal(&s[0], Script(0, s[0].next_local));
+            /* the remote player's input for frame f is generated now but arrives `lat` ticks later (jitter by f) */
+            if (tick < FRAMES + 20) {
+                queue_f[nq] = tick; queue_in[nq] = Script(1, tick); queue_at[nq] = tick + (lat < 0 ? 0 : lat + (tick % 3)); queue_dest[nq] = 0; nq++;
+            }
+            for (i = 0; i < nq; i++) if (queue_at[i] == tick) Rb_AddRemote(&s[0], queue_f[i], queue_in[i]);
+            Rb_Advance(&s[0]);
+            for (p = (int)checked; p <= Rb_ConfirmedFrame(&s[0]); p++) {
+                uint32_t h;
+                if (p < FRAMES && Rb_FrameHash(&s[0], p, &h) && h != ref[p] && bad < 0) { bad = p; printf("  DBG tick %d frame %d next_remote %d next_local %d last_rb %d..%d confirmed %d\n", tick, s[0].frame, s[0].next_remote, s[0].next_local, s[0].stats.last_from, s[0].stats.last_to, s[0].confirmed); }
+                checked = (uint32_t)p + 1;
+            }
+        }
+        rolled = s[0].stats.rollbacks;
+        printf("  restores whose hash differed from the saved one: %d\n", g_restore_bad);
+        printf("  latency %d: rollbacks %u, replayed %u, first divergent frame %d, confirmed %d\n", lat, rolled, s[0].stats.frames_replayed, bad, s[0].confirmed);
+        CHECK(bad == -1);
+        CHECK(lat < 0 || rolled > 0);
+        CHECK(g_restore_bad == 0);
+        CHECK(s[0].confirmed >= FRAMES - 5);
+        Rb_Free(&s[0]);
+    }
+    (void)queue_dest;
+}
+
+int main(void)
+{
+    g_game = (GameVars *)calloc(1, sizeof(GameVars));
+    test_roundtrip();
+    test_rollback_over_real_structs();
+    printf("online_state_tests: %d checks, %d failed\n", g_checks, g_fail);
+    return g_fail != 0;
+}

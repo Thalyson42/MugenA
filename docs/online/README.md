@@ -9,7 +9,7 @@ Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online
 | Nucleo de rollback (`src/rollback.[ch]`) | Implementado e testado em host |
 | Sessao online: handshake, compatibilidade, comandos por quadro, checkpoints, ping, desconexao (`src/netplay.[ch]`) | Implementado e testado em host |
 | Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real); **ainda nao ligado ao menu nem ao motor** |
-| Adaptador do estado real da luta (salvar/restaurar GameVars + jogadores + helpers + projeteis...) | **Nao implementado** (mapa abaixo) |
+| Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos e projeteis | Implementado e testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`). **Ainda nao cobre explods, afterimages, grupos de paleta e Lua**, e ainda nao esta ligado ao loop da luta |
 | Largura logica fixa para "Fit device" | **Nao implementado** |
 | Menu "Online" (tema de vidro, A/B) | **Nao implementado** |
 | EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
@@ -25,7 +25,9 @@ cmake --build build/rollback-tests
 ctest --test-dir build/rollback-tests --output-on-failure
 ```
 
-Os testes usam uma luta de brinquedo deterministica (`tests/rollback/toysim.c`) com dois lutadores, projeteis, helpers, transicao de round, relogio, camera e gerador aleatorio. **Eles validam o algoritmo, nao a luta real do MugenA.**
+`ctest` em `tests/simul` tambem roda `online_state_tests`: um mini-combate sobre `GameVars`/`Player`/`KeyedArray`/`Projectile` reais passando pelo rollback (atraso de 1 a 5 ticks) sem divergir e com restauracao exata (inclusive array que cresceu e ponteiros internos de projeteis).
+
+Os testes de `tests/rollback` usam uma luta de brinquedo deterministica (`tests/rollback/toysim.c`) com dois lutadores, projeteis, helpers, transicao de round, relogio, camera e gerador aleatorio. **Eles validam o algoritmo, nao a luta real do MugenA.**
 
 - `rollback_tests`: mesma luta de 900 quadros com comandos na hora e com atraso/jitter de 1 a 6 ticks, com delay de entrada, e com atraso maior que o historico (a sessao espera, nao diverge). Compara o hash do estado por quadro com a execucao de referencia e informa o primeiro quadro divergente. Rollbacks cobrem quadros com projeteis/helpers e a transicao de round. Controle negativo: um snapshot sem os projeteis e detectado (primeiro quadro divergente: 3). Verifica que `replay=1` e passado exatamente nos quadros reexecutados.
 - `netplay_tests`: handshake; perda de ate 30%, duplicacao de ate 30%, reordenacao e latencia de ate 80 ms; mensagens de incompatibilidade (motor, regras, arquivos compartilhados, cenario, personagem, largura logica, conteudo ausente); desconexao por silencio (~3 s) e por saida do outro jogador; atraso de 700 ms (mostra "aguardando"); desync forcado (informa o intervalo de checkpoints onde divergiu); partida completa por sockets UDP reais em 127.0.0.1.
@@ -54,6 +56,20 @@ Estado mutavel conhecido que a copia precisa cobrir (copia rasa de `GameVars` na
 - Efeitos externos a suprimir na reexecucao: som (`g->no_sounds`, ja respeitado por `Sound`/`sctrl.c`), tremor/vibracao, e qualquer escrita em log/console.
 
 Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar de ponteiros) em um bloco de tamanho fixo por partida, com um teste que roda uma luta real no aparelho/emulador comparando `hash` por quadro entre execucao normal e com rollback forcado (a mesma tecnica do `toysim`, so que com o motor real). Esse teste precisa do motor compilado e de dois personagens, o que nao existe neste ambiente.
+
+### Decisoes do adaptador (`online_state.c`)
+
+- `Player` e copiado inteiro: os ponteiros para objetos que vivem a partida toda (personagem, estados, comandos, outros jogadores, `palfx`/`remap` do dono) voltam como estavam; so o que e alocado e muda (`anim`, `targets`, lista de projeteis) e copiado a parte.
+- `KeyedArray` da luta tem capacidade fixa (`KeyedArray_Add` devolve -1 quando cheio); se `KeyedArray_Grow` for chamado, o restore refaz o tamanho e move ponteiros que apontam para dentro do proprio bloco (ex.: `remap = &remap_own` de um projetil).
+- O hash usa so valores (sem ponteiros), para ser igual nos dois aparelhos; floats entram pelos bits, entao depende de os dois rodarem o mesmo binario ARM64.
+- `OnlineState_Save` devolve erro se o estado crescer alem do reservado, em vez de truncar.
+
+### Lacunas conhecidas do adaptador
+
+1. **Explods** (`g->explods`): cada item pode ter `SpriteSet` e `AnimState` proprios alocados; restaurar so os bytes deixaria ponteiros soltos. Precisa de salvar/recriar com a API de criacao de explods. Personagens que usam Explod (quase todos) nao ficam corretos ate isso existir.
+2. **Afterimages**, **grupos de paleta** (`palgroups`) e PalFX aplicados: so visuais, mas ficam errados por alguns quadros apos um rollback.
+3. Conferir se `Players_*`, `Pause`, `Camera_Update` e `Round_*` guardam estado em variaveis `static` (so `g_nokoLatch` e `g_helperCreatedFlag` foram incluidos).
+4. Estado de Lua (`lua_ref`) dos personagens.
 
 ## Fit device
 

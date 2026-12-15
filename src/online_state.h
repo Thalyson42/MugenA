@@ -1,0 +1,34 @@
+#ifndef MUGEN_ONLINE_STATE_H
+#define MUGEN_ONLINE_STATE_H
+
+/*
+ * Capture / restore / hash of the mutable state of a running fight (GameVars, Player slots, their
+ * allocated parts), for the rollback core (rollback.h).
+ *
+ * Save / Load work on the same device: pointers to objects that live for the whole match (characters,
+ * animations, other players) are kept as they are; allocated parts that change during the fight
+ * (targets, projectiles) are copied and re-created. The hash covers values only (no pointers), so it
+ * is identical on both devices when the simulations agree.
+ *
+ * NOT covered yet (see docs/online/README.md): explods, afterimages, palette groups, Lua state.
+ */
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    ONLINE_STATE_OK = 0,
+    ONLINE_STATE_OVERFLOW = -1,    /* the buffer is too small: state grew past OnlineState_Reserve() */
+    ONLINE_STATE_CORRUPT = -2,
+    ONLINE_STATE_MISMATCH = -3     /* the match layout changed since the snapshot (player slots) */
+};
+
+/* Upper bound for one snapshot of the current match, with room to grow. Call once the match is loaded. */
+size_t OnlineState_Reserve(void);
+/* Writes the snapshot into buf (cap bytes). Returns ONLINE_STATE_OK or a negative code. */
+int OnlineState_Save(void *buf, size_t cap);
+int OnlineState_Load(const void *buf, size_t len);
+/* Value-only hash of everything that decides the outcome of the fight. */
+uint32_t OnlineState_Hash(void);
+
+#endif
