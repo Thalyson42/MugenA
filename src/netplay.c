@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define MAGIC 0x414D
-enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE };
+enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK };
 #define HDR 8
 
 static void P16(uint8_t **p, uint16_t v) { (*p)[0] = (uint8_t)v; (*p)[1] = (uint8_t)(v >> 8); *p += 2; }
@@ -89,6 +89,7 @@ const char *Np_StateText(const NpSession *s)
     switch (s->state) {
     case NP_HOST_WAITING: return "Aguardando jogador";
     case NP_CONNECTING: return "Conectando";
+    case NP_SELECT: return "PLAYER SELECT";
     case NP_PLAYING: return s->stalled ? "Aguardando o outro jogador" : "Em partida";
     case NP_MISMATCH: return "Conteudo incompativel";
     case NP_DESYNC: return "Partidas dessincronizadas";
@@ -273,6 +274,44 @@ static void RematchTick(NpSession *s, uint32_t now)
     }
 }
 
+static void OfferConfig(NpSession *s, uint32_t now)
+{
+    uint8_t cb[NP_MAX_PACKET];
+    int n = Np_PackConfig(&s->cfg, cb);
+    s->state = NP_CONNECTING;
+    s->last_recv_ms = now;
+    Queue(s, T_CONFIG, cb, n, now);
+}
+
+void Np_CommitSelection(NpSession *s, uint32_t now)
+{
+    if (s->is_host && s->state == NP_SELECT && s->picks[0].locked && s->picks[1].locked &&
+        s->lock_tx && s->pick_ack >= s->lock_tx)
+        OfferConfig(s, now);
+}
+
+/* Absolute cursor updates double as keepalives. Repeat locks until CONFIG.
+ * Echo the last seen sequence so a previous lock cannot commit a new pick. */
+static void SendPick(NpSession *s, uint32_t now)
+{
+    uint8_t b[NP_MAX_PACKET], *p = b;
+    NpPick pick = s->picks[!s->is_host];
+    p += Header(s, b, T_PICK);
+    P32(&p, ++s->pick_tx);
+    P32(&p, s->pick_rx);
+    if (!pick.locked) s->lock_tx = 0;
+    else if (!s->lock_tx) s->lock_tx = s->pick_tx;
+    P32(&p, pick.fighter);
+    P8(&p, pick.palette);
+    P8(&p, pick.locked);
+    if (s->is_host) {
+        memcpy(p, s->cfg.stage, sizeof(s->cfg.stage));
+        p += sizeof(s->cfg.stage);
+    }
+    Send(s, b, (int)(p - b));
+    s->pick_sent = now;
+}
+
 static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
 {
     const uint8_t *p = d;
@@ -305,13 +344,39 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
             Queue(s, T_REJECT, pl, 4, now);
             return;
         }
-        {
-            uint8_t cb[NP_MAX_PACKET];
-            int n = Np_PackConfig(&s->cfg, cb);
-            s->state = NP_CONNECTING;
-            Queue(s, T_CONFIG, cb, n, now);
-        }
+        if (s->selection) s->state = NP_SELECT;
+        else OfferConfig(s, now);
         return;
+    }
+    if (type == T_PICK) {
+        int first = !s->is_host && !s->session_id && s->state == NP_CONNECTING;
+        if (!s->selection || proto != NP_PROTO_VERSION || !sid ||
+            (!first && (s->state != NP_SELECT || sid != s->session_id)) ||
+            len != HDR + 14 + (s->is_host ? 0 : (int)sizeof(s->cfg.stage))) return;
+        uint32_t seq = G32(&p);
+        uint32_t ack = G32(&p);
+        NpPick pick;
+        pick.fighter = G32(&p);
+        pick.palette = G8(&p);
+        pick.locked = G8(&p);
+        if (ack > s->pick_tx || seq <= s->pick_rx || pick.palette > 12 || pick.locked > 1 ||
+            (pick.locked && (!pick.fighter || !pick.palette))) return;
+        if (first) {
+            s->session_id = sid;
+            s->out_pending = 0;
+            s->state = NP_SELECT;
+            memcpy(s->cfg.stage, p, sizeof(s->cfg.stage));
+            s->cfg.stage[sizeof(s->cfg.stage)-1] = 0;
+        }
+        s->last_recv_ms = now;
+        s->pick_rx = seq;
+        s->pick_ack = ack;
+        s->picks[s->is_host] = pick;
+        return;
+    }
+    if (type == T_CONFIG && s->selection) {
+        if (s->is_host || !s->session_id || sid != s->session_id || !s->picks[1].locked || !s->picks[0].locked) return;
+        if (s->state == NP_SELECT) s->state = NP_CONNECTING;
     }
     if (s->state == NP_REMATCH && !s->is_host && s->accepted &&
         type == T_START && sid == NextId(s->session_id) && len == HDR + 2)
@@ -370,7 +435,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         if (s->is_host || len < HDR + 2) return;
         sq = G16(&p);
         SendAck(s, sq);
-        if (s->state == NP_CONNECTING && s->mismatch == 0) {
+        if (s->state == NP_CONNECTING && s->mismatch == 0 && (!s->selection || s->in_seq_valid)) {
             if (s->out_type == T_READY) s->out_pending = 0;
             StartPlaying(s);
         }
@@ -395,7 +460,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         }
         break;
     case T_BYE:
-        if (s->state == NP_PLAYING || s->state == NP_CONNECTING || s->state == NP_REMATCH) Fail(s, NP_DISCONNECTED, NP_DISC_PEER_LEFT);
+        if (s->state == NP_PLAYING || s->state == NP_CONNECTING || s->state == NP_REMATCH || s->state == NP_SELECT) Fail(s, NP_DISCONNECTED, NP_DISC_PEER_LEFT);
         break;
     case T_INPUT: {
         uint32_t ts, echo; uint16_t hold; int32_t start, ack, cpf, i; uint32_t cph; uint8_t cnt;
@@ -505,12 +570,18 @@ void Np_Update(NpSession *s, uint32_t now)
         s->out_sent_ms = now;
         Send(s, s->out_buf, s->out_len);
     }
+    if (s->state == NP_SELECT) {
+        if (now - s->last_recv_ms > 15000) Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
+        else if (!s->pick_tx || now - s->pick_sent >= 50) SendPick(s, now);
+        return;
+    }
     if (s->state == NP_REMATCH) { RematchTick(s, now); return; }
     if (s->state == NP_HOST_WAITING) return;
     if (s->tr.connection_type) s->stats.connection = s->tr.connection_type(s->tr.user);
     /* A guest that already accepted CONFIG may be waiting on a START
      * retransmission while the host loads. */
-    uint32_t connect_timeout = (s->previous_id || (!s->is_host && s->in_seq_valid)) ? NP_LOAD_TIMEOUT_MS : 5000;
+    uint32_t connect_timeout = s->selection && s->session_id ? 15000 : 5000;
+    if (s->previous_id || (!s->is_host && s->in_seq_valid)) connect_timeout = NP_LOAD_TIMEOUT_MS;
     if (s->state == NP_CONNECTING && now - s->last_recv_ms > connect_timeout) {
         Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
         return;

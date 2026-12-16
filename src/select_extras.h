@@ -12,6 +12,8 @@ typedef struct CellExtras {
 typedef struct SelectColor {
     int palette, number;
 } SelectColor;
+int Select_OnlinePalette(int index, int palette, int direction);
+void Select_OnlineBox(CharselState *st, int side, int cell, int preview, int palette, int locked);
 const SelectColor *Select_GetColor(int team, int slot);
 
 enum { SELECT_PAGE_COLUMNS = 8, SELECT_DUAL_SIZE = 24, SELECT_SOLO_SIZE = 64 };

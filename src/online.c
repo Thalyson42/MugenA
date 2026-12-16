@@ -75,6 +75,8 @@ int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local, Np
     return 0;
 }
 
+NpSession *Online_Selection(void) { return &s_on.np; }
+
 int Online_Poll(void)
 {
     if (!s_on.np_ready) return NP_IDLE;

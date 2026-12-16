@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 3
+#define NP_PROTO_VERSION 4
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 256
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
@@ -61,6 +61,7 @@ typedef enum NpState {
     NP_IDLE = 0,
     NP_HOST_WAITING,        /* "Waiting for player" */
     NP_CONNECTING,          /* "Connecting" (handshake in progress) */
+    NP_SELECT,
     NP_PLAYING,
     NP_MISMATCH,            /* content / version incompatible, see mismatch */
     NP_DISCONNECTED,        /* see disc_reason */
@@ -83,7 +84,16 @@ typedef struct NpStats {
 /* Fills the local-side comparison: the guest computes hashes of the characters / stage the host named. */
 typedef int (*NpProbeFn)(void *user, const NpMatchConfig *host, NpMatchConfig *local);
 
+typedef struct NpPick {
+    uint32_t fighter; /* local roster key, never a peer-supplied file path */
+    uint8_t palette;  /* 0 browsing, 1..12 preview or locked */
+    uint8_t locked;
+} NpPick;
+
 typedef struct NpSession {
+    int selection;
+    NpPick picks[2];
+    uint32_t pick_tx, pick_rx, pick_sent, lock_tx, pick_ack;
     NpTransport tr;
     int is_host;
     NpState state;
@@ -123,6 +133,7 @@ void Np_GuestStart(NpSession *s, const NpMatchConfig *local_defaults, NpProbeFn 
 /* Bind the loaded fight and start the wait for the peer’s first input. */
 void Np_Attach(NpSession *s, RbSession *rb, uint32_t now_ms);
 /* Pump the network: receive, resend, send this tick's inputs. Call once per frame (and while waiting in menus). */
+void Np_CommitSelection(NpSession *s, uint32_t now);
 void Np_Update(NpSession *s, uint32_t now_ms);
 int Np_BeginRematch(NpSession *s, uint32_t now);
 void Np_Close(NpSession *s);

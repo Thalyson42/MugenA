@@ -1,6 +1,6 @@
 # Online 1v1 com rollback (primeira etapa)
 
-Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online, ranking e matchmaking publico ficam para depois.
+Branch: `feature/smart-fit`. Escopo: partida privada 1v1. Times online, ranking e matchmaking publico ficam para depois.
 
 ## Estado desta etapa
 
@@ -10,11 +10,11 @@ Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online
 | Sessao online: handshake, compatibilidade, comandos por quadro, checkpoints, ping, desconexao (`src/netplay.[ch]`) | Implementado e testado em host |
 | Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real) |
 | Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). **Nao cobre afterimages, grupos de paleta, paletas proprias de explods e Lua** |
-| Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado; **nunca rodou em aparelho** |
+| Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção interativa aguarda teste em aparelhos. |
 | Largura logica fixa para "Fit device" | Tela de luta fixa em 1280x720 no Android, validacao em dois aparelhos pendente |
 | Tela "Online" simples (`src/online_menu.c`), sem tema | Implementada (design fica para depois). Aberta por `menu.itemname.online` no menu principal do Android, separada de Watch. Criar partida LAN / Entrar por IP / Voltar, A confirma, B volta, mostra estado, ping e tipo de conexao |
 | EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
-| Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilacao validada so pelo CI do GitHub (NDK), **nada foi executado em aparelho**. Sem APK nesta etapa. |
+| Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilação nativa ARM64 validada localmente. |
 
 ### Como usar a tela Online (LAN)
 
@@ -23,14 +23,13 @@ Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online
    ```
    ip = 192.168.0.10      ; so o convidado: IP Wi-Fi do anfitriao
    port = 7777
-   p1 = kfm               ; so o anfitriao decide personagens/cenario/rounds
-   p2 = kfm
    stage = kfm
    rounds = 2
    ```
-   Sem o arquivo, usa os dois primeiros personagens do select e o `StartStage`.
+   O anfitrião usa `StartStage` se não configurar o cenário. As entradas antigas `p1` e `p2` são ignoradas.
 3. Anfitriao: Online -> "Criar partida LAN". Convidado: Online -> "Entrar por IP". O anfitriao e o P1, o convidado o P2.
-4. Os dois aparelhos precisam ter os mesmos arquivos (senao a tela mostra o motivo da incompatibilidade).
+4. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Enquanto o adversário ainda escolhe, **B** desfaz a confirmação, volta à grade e depois pede confirmação para sair. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
+   A ordem do `select.def` pode variar. Os personagens escolhidos precisam existir nos dois elencos, com os mesmos caminhos relativos e arquivos compatíveis. A tela exibe as escolhas recebidas. O anfitrião define o cenário e o número de rounds. A configuração final só é enviada após as duas confirmações e o reconhecimento da escolha do anfitrião.
 5. Com os dois aparelhos atualizados, o resultado abre a tela de revanche por até 30 segundos. **A** aceita e **B** encerra a sessão para os dois. Se ambos aceitarem, a luta recomeça com os mesmos lados, personagens, cores, cenário e regras. Cada revanche usa um novo identificador de sessão e uma nova semente compartilhada, mantendo a conexão UDP aberta. Se o prazo expirar sem acordo, ambos voltam ao título.
 
 O Android usa as permissões `INTERNET` e `ACCESS_NETWORK_STATE` declaradas no `AndroidManifest.xml`.
@@ -93,13 +92,22 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 No Android, Stage_Activate usa 1280x720 durante a luta online (g_onlineQuickVs). A apresentacao local pode preencher as bordas ou esticar a imagem sem alterar a camera. O handshake continua comparando NpMatchConfig.logical_width.
 
-## O que falta para jogar online em dois celulares
+## Melhorias planejadas do netcode
 
-1. Rodar em dois aparelhos e corrigir o que aparecer (o caminho inteiro so foi compilado, nunca executado).
-2. Largura logica fixa online.
-3. Lacunas do adaptador de estado (afterimages, paletas, Lua) e auditoria de estado `static`.
-4. Tema da tela Online (user disse que cuida do design).
-5. EOS (abaixo).
+Pendências para depois da seleção online. O modo atual ainda usa delay fixo e encerra a sessão quando detecta desync.
+
+- [ ] Medir jitter, ping e perda de pacotes nos dois sentidos e testar perfis de rede reproduzíveis.
+- [ ] Implementar delay adaptativo com limites e estabilização para evitar mudanças bruscas.
+- [ ] Oferecer input delay manual em quadros e negociar o valor antes da luta.
+- [ ] Ajustar o ritmo dos quadros (frame pacing) para reduzir a diferença entre os dois aparelhos sem mudar a velocidade da simulação.
+- [ ] Completar e testar a restauração de afterimages, paletas, Lua e estado estático do motor.
+- [ ] Tentar resync automático a partir do último checkpoint comum, repetindo os comandos confirmados e verificando os hashes.
+- [ ] Se a divergência persistir, avaliar restaurar o estado do host com serialização portátil, sem ponteiros, verificação de integridade e limites de tamanho.
+- [ ] Mostrar RESYNCING durante a recuperação, registrar as tentativas e desconectar se o limite de tempo ou de tentativas for atingido.
+
+## Próximas validações
+
+Testar a seleção e a revanche em dois aparelhos. Integrar o tema ao lobby LAN e avaliar EOS para conexões pela internet.
 
 ### EOS: o que eu preciso que voce configure/forneca
 
@@ -141,6 +149,6 @@ os totais de correções e quadros refeitos, a maior correção e as esperas da 
 
 ### Investigando uma dessincronização
 
-O protocolo 3 exige atualizar os dois aparelhos. O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
+O protocolo 4 exige atualizar os dois aparelhos. O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
 
 O número em DESYNC identifica o checkpoint divergente. Guarde o mugen.log dos dois aparelhos antes de abrir o jogo novamente. Compare as linhas "Online trace" do mesmo quadro nos dois arquivos. O log mostra até 16 quadros terminando no checkpoint, com hash, RNG, round, fase, tempo da fase, transição e dados de cada jogador (máscara de comandos em hexadecimal, estado, tempo no estado, vida, energia e último identificador de golpe do adversário principal).

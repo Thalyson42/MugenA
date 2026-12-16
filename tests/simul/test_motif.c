@@ -244,6 +244,14 @@ static void selection_colors(void)
     CharInfo *ci = game.char_info;
     ci[0].pal_mask = 0x809; /* pal1, pal4, pal12 */
     ci[1].pal_mask = 1;
+    CHECK(Select_OnlinePalette(0, 1, 1) == 4 && Select_OnlinePalette(0, 1, -1) == 12);
+    CharselState net = {0};
+    Select_OnlineBox(&net, 0, 0, 0, 4, 0);
+    Select_OnlineBox(&net, 1, 0, 0, 12, 1);
+    CHECK(Select_GetColor(0, 0)->number == 2 && Select_GetColor(1, 0)->number == 0);
+    CHECK(Select_GetColor(1, 0)->palette == 12 && net.boxes[1][0].state == CHARSEL_BOX_DONE);
+    Select_OnlineBox(&net, 0, 0, 0, 0, 0);
+    Select_OnlineBox(&net, 1, -1, -1, 0, 0);
     PalReserve_ResetAll();
     select_input(&st, 0, SCREEN_IN_CONFIRM);
     select_input(&st, 1, SCREEN_IN_CONFIRM);

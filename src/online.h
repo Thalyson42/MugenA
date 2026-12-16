@@ -6,7 +6,7 @@
  * Android build only (MUGEN_PLATFORM_ANDROID). While Online_Active() is 0 nothing here changes the game.
  *
  * Flow:
- *   menu:   Online_LanHost() / Online_LanJoin()  ->  Online_Poll() each frame until Online_Ready()
+ *   menu:   Online_LanHost() / Online_LanJoin()  ->  NP_SELECT  ->  Online_Ready()
  *           (handshake: versions, rules, content, seed)  ->  start the match with Online_MatchSetup()'s values
  *   match:  Screen_Run calls Online_MatchLoaded() once the match is loaded, then Online_Frame() instead of
  *           Game_Tick(); Round_Tick takes its commands from Online_FeedPlayers().
@@ -33,6 +33,8 @@ int Online_LanHost(uint16_t port, const NpMatchConfig *cfg);
 int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local, NpProbeFn probe, void *probe_user);
 /* Pump the handshake from the menu. Returns the NpState. */
 int Online_Poll(void);
+NpSession *Online_Selection(void);
+extern int g_onlineFighters[2];
 int Online_Ready(OnlineMatchInfo *out);     /* 1 once both sides agreed: start the match with these values */
 void Online_Cancel(void);                   /* leaves the session, closes the socket */
 
@@ -45,7 +47,7 @@ int OnlineMenu_Run(void);
 int OnlineRematch_Run(void);
 int Online_BeginRematch(void);
 int Online_RematchPoll(int accept, int *peer, int *seconds);
-extern int g_onlineQuickVs;                 /* the quick-VS match in progress is an online one: Match_Run goes back to the title */                    /* a session is in the fight phase */
+extern int g_onlineQuickVs;                 /* quick VS uses the two local roster indices from selection */
 void Online_PrepareMatch(void);             /* shared frame and RNG state before loading assets */
 int Online_WaitingForPeer(void);
 void Online_DrawDiagnostics(void);

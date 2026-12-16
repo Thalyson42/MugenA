@@ -329,6 +329,50 @@ static void TestRematch(void)
     CHECK(h.np.state == NP_DISCONNECTED && g.np.state == NP_DISCONNECTED, "vote timeout");
 }
 
+static void TestSelection(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    Reference(c.delay, c.seed);
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    h.np.selection = g.np.selection = 1;
+    ch.loss_pct = 20;
+    ch.dup_pct = 25;
+    ch.jitter_ms = 90;
+    Run(&h, &g, 140);
+    CHECK(h.np.state == NP_SELECT && g.np.state == NP_SELECT, "selection did not open");
+    CHECK(!strcmp(c.stage, g.np.cfg.stage), "guest did not receive stage");
+    h.np.picks[0] = (NpPick){123, 4, 1};
+    g.np.picks[1] = (NpPick){456, 12, 0};
+    Run(&h, &g, 1100); /* longer than the inactivity timeout */
+    Np_CommitSelection(&h.np, now_ms);
+    CHECK(h.np.state == NP_SELECT && g.np.state == NP_SELECT, "one lock started the match");
+    CHECK(h.np.picks[1].palette == 12 && g.np.picks[0].fighter == 123, "remote preview missing");
+    h.np.picks[0] = (NpPick){456, 1, 0};
+    Run(&h, &g, 90);
+    CHECK(!g.np.picks[0].locked && g.np.picks[0].fighter == 456, "undo lost");
+    g.np.picks[1].locked = 1;
+    Run(&h, &g, 60);
+    h.np.picks[0].locked = 1;
+    Np_CommitSelection(&h.np, now_ms);
+    CHECK(h.np.state == NP_SELECT, "stale vote accepted");
+    Run(&h, &g, 100);
+    h.np.cfg.pal[1] = 12;
+    Np_CommitSelection(&h.np, now_ms);
+    Run(&h, &g, 300);
+    CHECK(g.np.cfg.pal[1] == 12 && h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "selection handshake");
+    CHECK(h.rb.confirmed > 100 && g.rb.confirmed > 100 && h.first_div < 0 && g.first_div < 0, "fight after selection");
+    Release(&h); Release(&g);
+    Setup(&h, &g, &ch, &c, &c);
+    h.np.selection = g.np.selection = 1;
+    Run(&h, &g, 30);
+    Np_Close(&g.np);
+    Run(&h, &g, 10);
+    CHECK(h.np.disc_reason == NP_DISC_PEER_LEFT, "selection exit");
+}
+
 static void TestUdp(void)
 {
     NpUdp *uh = NULL, *ug = NULL; NpTransport th, tg; NpSession nh, ng; NpMatchConfig c = BaseCfg();
@@ -379,6 +423,7 @@ int main(void)
     TestSlowLoad();
     TestDesync();
     TestRematch();
+    TestSelection();
     TestUdp();
     printf(failures ? "FAILED (%d)\n" : "OK\n", failures);
     return failures != 0;

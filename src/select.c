@@ -1051,6 +1051,37 @@ static void Select_MoveColor(SelectColor *color, const CharInfo *ci, int directi
         if (mask & (1u << i)) color->number++;
 }
 
+int Select_OnlinePalette(int index, int palette, int direction)
+{
+    SelectColor color = {.palette = palette};
+    Select_MoveColor(&color, &g_game->char_info[index], direction);
+    return color.palette;
+}
+
+void Select_OnlineBox(CharselState *st, int side, int cell, int preview, int palette, int locked)
+{
+    CharselBox *box = &st->boxes[side][0];
+    SelectColor *color = &extras.colors[side][0];
+    box->side = side;
+    box->row = cell < 0 ? -1 : cell / g_selectColumns;
+    box->col = cell < 0 ? -1 : cell % g_selectColumns;
+    box->sel_row = preview < 0 ? -1 : preview / g_selectColumns;
+    box->sel_col = preview < 0 ? -1 : preview % g_selectColumns;
+    box->state = cell < 0 ? CHARSEL_BOX_NONE : locked ? CHARSEL_BOX_DONE : CHARSEL_BOX_ACTIVE;
+    if (Select_HasPages() && cell >= 0) extras.pages.cursor[side] = cell;
+    *color = (SelectColor){0};
+    if (palette && preview >= 0) {
+        int index = g_selectCells[preview].char_index;
+        if (index < 0) return;
+        unsigned mask = g_game->char_info[index].pal_mask & 0xfff;
+        if (!mask) mask = 1;
+        if (palette > 12 || !(mask & (1u << (palette - 1)))) return;
+        color->palette = palette;
+        if (!locked)
+            for (int i = 0; i < palette; i++) color->number += (mask >> i) & 1;
+    }
+}
+
 static void Charsel_ResumeStep(CharselState *st, int side, int index)
 {
     st->scripts[side].current = index;

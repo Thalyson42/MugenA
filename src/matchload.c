@@ -234,6 +234,11 @@ void QuickVs_SetupTeams(void)
                 break;
             }
         }
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (g_onlineQuickVs && i < 2) {
+            slot->char_index = info_index = g_onlineFighters[i];
+        } else
+#endif
         if (j < i) {
             slot->char_index = g->teams[j % 2].members[0].slots[j / 2].char_index;
             info_index = j;
