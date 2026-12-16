@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 2
+#define NP_PROTO_VERSION 3
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 256
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */

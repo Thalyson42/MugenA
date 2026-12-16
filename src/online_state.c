@@ -13,6 +13,8 @@ typedef struct { size_t from, to; } Range;
 static const Range g_ranges[] = {
     RANGE(bg_palfx_def, palgroup_200_palfx),            /* PalFX definitions of the stage / screen */
     RANGE(frames, frames),
+    RANGE(fade, fade),  /* Round_RunState waits for the intro fade to finish */
+    RANGE(round_reset_pending, round_reset_pending),
     RANGE(session_rng, session_rng_mul),
     RANGE(camera_offset_x, envshake),                    /* camera, zoom, shake, EnvShake */
     RANGE(envcolor_under, envcolor_time),
@@ -71,7 +73,7 @@ static void KaSave(W *w, const KeyedArray *a)
 static int KaLoad(R *r, KeyedArray *a, const unsigned char **old_base, size_t *bytes)
 {
     uint32_t present = Ru32(r);
-    const KeyedArray *h;
+    const void *h;
     KeyedArray saved;
     const void *sl, *dt;
 
@@ -79,10 +81,10 @@ static int KaLoad(R *r, KeyedArray *a, const unsigned char **old_base, size_t *b
     if (r->err) return r->err;
     if (!present) return ONLINE_STATE_OK;
     if (a == NULL) { r->err = ONLINE_STATE_MISMATCH; return r->err; }
-    h = (const KeyedArray *)Rget(r, sizeof(*a));
+    h = Rget(r, sizeof(*a));
     if (h == NULL) return r->err;
-    if (h->capacity < 0 || h->elem_size <= 0 || h->elem_size != a->elem_size) { r->err = ONLINE_STATE_CORRUPT; return r->err; }
-    memcpy(&saved, h, sizeof(saved));
+    memcpy(&saved, h, sizeof(saved)); /* packed snapshot may be unaligned */
+    if (saved.capacity < 0 || saved.elem_size <= 0 || saved.elem_size != a->elem_size) { r->err = ONLINE_STATE_CORRUPT; return r->err; }
     sl = Rget(r, KaSlotBytes(&saved));
     dt = Rget(r, KaDataBytes(&saved));
     if (r->err) return r->err;
@@ -143,6 +145,7 @@ size_t OnlineState_Reserve(void)
         Player *p = g->players[i];
         if (p == NULL) { n += 8; continue; }
         n += sizeof(Player) + sizeof(AnimState) + 64;
+        n += 2 * ((size_t)g->player_slots + 1) * sizeof(int);
         if (p->targets) n += sizeof(KeyedArray) + 4 * (sizeof(KeyedArraySlot) + sizeof(TargetEntry)) * 8;
         if (ProjList(p)) {
             int cap = g->player_projectile_max > 0 ? g->player_projectile_max : 8;
@@ -175,6 +178,11 @@ int OnlineState_Save(void *buf, size_t cap)
         if (p == NULL) { Wu32(&w, 0); continue; }
         Wu32(&w, 1);
         Wput(&w, p, sizeof(Player));
+        /* These arrays are separate allocations. A predicted collision must
+         * not leave its HitDef serial on the target after rollback. */
+        size_t hit_bytes = ((size_t)slots + 1) * sizeof(int);
+        if (p->hit_ids) Wput(&w, p->hit_ids, hit_bytes);
+        if (p->hit_pending) Wput(&w, p->hit_pending, hit_bytes);
         Wu32(&w, p->anim != NULL);
         if (p->anim) Wput(&w, p->anim, sizeof(AnimState));
         KaSave(&w, p->targets);
@@ -228,6 +236,17 @@ int OnlineState_Load(const void *buf, size_t len)
         d = Rget(&r, sizeof(Player));
         if (d == NULL) break;
         memcpy(p, d, sizeof(Player));       /* pointers to match-long objects are restored as they were */
+        size_t hit_bytes = ((size_t)slots + 1) * sizeof(int);
+        if (p->hit_ids) {
+            d = Rget(&r, hit_bytes);
+            if (!d) break;
+            memcpy(p->hit_ids, d, hit_bytes);
+        }
+        if (p->hit_pending) {
+            d = Rget(&r, hit_bytes);
+            if (!d) break;
+            memcpy(p->hit_pending, d, hit_bytes);
+        }
         if (Ru32(&r)) {
             d = Rget(&r, sizeof(AnimState));
             if (d && p->anim) memcpy(p->anim, d, sizeof(AnimState));
@@ -319,6 +338,9 @@ uint32_t OnlineState_Hash(void)
         for (k = 0; k < PLAYER_FVAR_COUNT; k++) HV(&s, p->fvar[k]);
         for (k = 0; k < 5; k++) { HV(&s, p->sysvar[k]); HV(&s, p->sysfvar[k]); }
         if (p->anim) { HV(&s, p->anim->action); HV(&s, p->anim->elem_index); HV(&s, p->anim->time); HV(&s, p->anim->ticks); }
+        size_t hit_bytes = ((size_t)g->player_slots + 1) * sizeof(int);
+        if (p->hit_ids) H(&s, p->hit_ids, hit_bytes);
+        if (p->hit_pending) H(&s, p->hit_pending, hit_bytes);
         DBGH(&s, "player scalars");
         pl = ProjList(p);
         if (pl) {

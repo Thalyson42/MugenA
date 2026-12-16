@@ -11,7 +11,16 @@
 #define ONLINE_MAX_PREDICTION 8
 #define ONLINE_DEFAULT_DELAY 1
 
+/* A replay overwrites its predicted entries. Keep only game commands and
+ * scalar fight data, and write them to disk only after a desync. */
+typedef struct {
+    unsigned frame, hash, rng;
+    int round, phase, clock, fade;
+    struct { unsigned input; int state, time, life, power, last_hit; } side[2];
+} FightTrace;
+
 static struct {
+    FightTrace trace[RB_HASH_CAP];
     int active;                 /* fight phase running with rollback */
     NpUdp *udp;
     NpTransport tr;
@@ -106,7 +115,49 @@ static void CbLoad(void *u, const void *b)
     (void)u;
     if (!s_on.snapshot_error) s_on.snapshot_error = OnlineState_Load(b, s_on.state_cap);
 }
-static uint32_t CbHash(void *u) { (void)u; return OnlineState_Hash(); }
+static uint32_t CbHash(void *u)
+{
+    (void)u;
+    GameVars *g = g_game;
+    unsigned frame = g->frames - 1; /* CbStep has already advanced the counter */
+    FightTrace *t = &s_on.trace[frame % RB_HASH_CAP];
+    *t = (FightTrace){.frame = frame, .hash = OnlineState_Hash(), .rng = (unsigned)g->match_rng,
+                      .round = g->round_no, .phase = g->round_state, .clock = g->round_state_time,
+                      .fade = g->fade.ticks};
+    for (int i = 0; i < 2; i++) {
+        Player *p = g->players[i + 1];
+        if (!p) continue;
+        t->side[i].input = s_on.cur[i];
+        t->side[i].state = p->state_no;
+        t->side[i].time = p->state_time;
+        t->side[i].life = p->life;
+        t->side[i].power = p->power;
+        t->side[i].last_hit = p->hit_ids ? p->hit_ids[2 - i] : -1;
+    }
+    return t->hash;
+}
+
+static void LogDesync(void)
+{
+    const NpSession *np = &s_on.np;
+    if (np->state != NP_DESYNC || np->desync_frame < 0) return;
+    unsigned end = (unsigned)np->desync_frame;
+    Log_Printf("Online: %s session=%u desync=%u last_match=%d (input/state/time/life/power/last_hit)\n",
+               np->is_host ? "host" : "guest", np->session_id, end, np->desync_after);
+    for (unsigned age = NP_CHECKPOINT_EVERY; age > 0; age--) {
+        if (age > end + 1) continue;
+        unsigned frame = end + 1 - age;
+        const FightTrace *t = &s_on.trace[frame % RB_HASH_CAP];
+        if (t->frame != frame) continue;
+        Log_Printf("Online trace: f=%u hash=%08x rng=%08x round=%d phase=%d time=%d fade=%d "
+                   "P1=%x/%d/%d/%d/%d/%d P2=%x/%d/%d/%d/%d/%d\n",
+                   frame, t->hash, t->rng, t->round, t->phase, t->clock, t->fade,
+                   t->side[0].input, t->side[0].state, t->side[0].time, t->side[0].life,
+                   t->side[0].power, t->side[0].last_hit,
+                   t->side[1].input, t->side[1].state, t->side[1].time, t->side[1].life,
+                   t->side[1].power, t->side[1].last_hit);
+    }
+}
 
 static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
 {
@@ -122,6 +173,7 @@ static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
         g = g_game;
         g->round_reset_pending = 0;
     }
+    Fade_Update(&g->fade, g->defocus_paused == 0);
     Game_Tick(sc);
     g = g_game;
     if (!g->defocus_paused && !g->slow_counter) {
@@ -145,6 +197,7 @@ void Online_PrepareMatch(void)
     s_on.recent_depth = 0;
     s_on.depth_since = Now();
     memset(s_on.cur, 0, sizeof(s_on.cur));
+    memset(s_on.trace, 0, sizeof(s_on.trace));
     s_on.menu_frames = g->frames;
     s_on.menu_rng = g->session_rng;
     s_on.previous_seed_arg = g->match_seed_arg;
@@ -262,6 +315,7 @@ void Online_MatchEnded(void)
 {
     s_on.active = 0;
     if (s_on.rb_ready) {
+        LogDesync();
         Log_Printf("Online: %s frame=%d confirmed=%d checkpoint=%d desync=%d ping_ms=%d recent_loss_pct=%d rollbacks=%u replayed=%u peak_depth=%u stalls=%u.\n",
                    s_on.np.is_host ? "host" : "guest", s_on.rb.frame, s_on.rb.confirmed,
                    s_on.np.last_cp_checked, s_on.np.desync_frame, s_on.np.stats.rtt_ms,
@@ -344,6 +398,7 @@ int Online_RematchPoll(int accept, int *peer, int *seconds)
         *peer = np->peer_accepted;
         *seconds = (int)((NP_REMATCH_MS - (now - np->vote_begin) + 999) / 1000);
     } else if (np->state == NP_DESYNC) {
+        LogDesync();
         error_time = now;
         snprintf(last_error, sizeof(last_error), "ONLINE DESYNC - FRAME %d", np->desync_frame);
     }

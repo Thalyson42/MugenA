@@ -9,6 +9,9 @@
  * joystick button; Input_KeyCode turns them into the codes of g_inputState.
  */
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 #define INPUT_CODE_RELEASE  0x10
 #define INPUT_CODE_AUTO     0x20
@@ -81,6 +84,11 @@ void PlayerInput_Push(InputBuf *in, int code_)
  */
 void Input_Resync(InputBuf *buf, const int *keys)
 {
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* Round resets and recovered control must not enqueue physical keys
+     * from this phone. Online_FeedPlayers applies both frame masks. */
+    if (Online_Active()) return;
+#endif
     unsigned int i;
 
     for (i = 1; i < KEY_COUNT; i++) {

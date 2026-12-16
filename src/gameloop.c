@@ -909,6 +909,9 @@ int Screen_Tick(ScreenLoop *screen)
         Storyboard_ApplyFade(((Cutscene *)(intptr_t)screen->cutscene)->storyboard);
     }
     g = g_game;
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (Online_Active()) return 1; /* Online simulation advances fades, including replay. */
+#endif
     Fade_Update(&g->fade, g->defocus_paused == 0);
     return 1;
 }

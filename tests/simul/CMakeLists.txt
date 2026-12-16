@@ -35,7 +35,7 @@ target_compile_options(screen_format_tests PRIVATE -ffunction-sections -fdata-se
 target_link_options(screen_format_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME screen_format_tests COMMAND screen_format_tests)
 
-add_executable(online_state_tests test_online_state.c "${ROOT}/src/online_state.c" "${ROOT}/src/rollback.c")
+add_executable(online_state_tests test_online_state.c "${ROOT}/src/playerinput.c" "${ROOT}/src/online_state.c" "${ROOT}/src/rollback.c")
 add_test(NAME online_state_tests COMMAND online_state_tests)
 
 foreach(test engine_tests motif_tests pause_tests screen_format_tests online_state_tests)

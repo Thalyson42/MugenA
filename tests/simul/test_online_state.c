@@ -15,6 +15,9 @@ GameVars *g_game;
 double g_gameCoord[4] = { 320.0, 240.0, 1.0, 1.0 };
 int g_nokoLatch = 1;
 int g_helperCreatedFlag;
+unsigned char g_inputState[INPUT_CODE_COUNT];
+static int online;
+int Online_Active(void) { return online; }
 
 static int g_checks, g_fail;
 #define CHECK(c) do { g_checks++; if (!(c)) { g_fail++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -109,6 +112,14 @@ static void Step(void *u, const RbInput in[2], int replay)
             pr->time = 0; pr->removetime = 40;
         }
         if (in[i - 1] & IN_HIT) {
+            /* Same serial cannot connect twice, as in Players_CheckHits.
+             * A predicted hit must be undone before replaying the attack. */
+            Player *target = g->players[3 - i];
+            int serial = 1 + (int)g->frames / 3;
+            if (target->hit_ids[i] != serial) {
+                target->hit_ids[i] = serial;
+                target->life -= 7;
+            }
             for (k = 0; k < g->explods->capacity; k++) if (!g->explods->items[k].used) {
                 SysDrawItem *e = &g->explods->items[k];
                 memset(&e->pos, 0, sizeof(e->pos)); e->used = 1; e->owner_id = i; e->id = (int)g->frames; e->pos.x = p->pos.x; e->vel.x = p->facing * 1.5; e->time = 12 + (int)(g->match_rng & 7); e->started = 0; e->anim->ticks = 0; g->explods->count++; break;
@@ -143,6 +154,10 @@ static void Setup(void)
     g_game->round_time = 5999;
     g_game->explods = MkExplods(6);
     mk(1, 1); mk(2, 2);
+    for (i = 1; i <= 2; ++i) {
+        g_game->players[i]->hit_ids = calloc(4, sizeof(int));
+        g_game->players[i]->hit_pending = calloc(4, sizeof(int));
+    }
     {   /* an inactive helper slot, as the engine has */
         Player *h = mk(3, 1);
         h->active = 0;
@@ -194,8 +209,14 @@ static void test_roundtrip(void)
     CHECK(g_cap < sizeof(buf));
     in[0] = IN_SHOOT | IN_HIT; in[1] = IN_SHOOT;
     for (i = 0; i < 30; i++) Step(NULL, in, 0);
+    g_game->players[1]->hit_pending[3] = 1;
+    g_game->fade.ticks = 7;
+    g_game->round_reset_pending = 1;
     h0 = OnlineState_Hash();
     CHECK(OnlineState_Save(buf, g_cap) == ONLINE_STATE_OK);
+    g_game->players[1]->hit_pending[3] = 0;
+    g_game->fade.ticks = 0;
+    g_game->round_reset_pending = 0;
     pl = ((ProjectileList *)g_game->players[1]->projectiles)->list;
     CHECK(pl->count > 0);
     CHECK(g_game->explods->count > 0);
@@ -209,6 +230,8 @@ static void test_roundtrip(void)
         CHECK(pl->capacity == cap_before + 3);
     }
     CHECK(OnlineState_Load(buf, g_cap) == ONLINE_STATE_OK);
+    CHECK(g_game->players[1]->hit_pending[3] == 1);
+    CHECK(g_game->fade.ticks == 7 && g_game->round_reset_pending == 1);
     CHECK(pl->capacity == 6);                    /* the capacity of the snapshot, not the grown one */
     h1 = OnlineState_Hash();
     CHECK(h1 == h0);
@@ -234,7 +257,7 @@ static void test_roundtrip(void)
     }
 }
 
-#define FRAMES 600
+#define FRAMES 3600
 static uint32_t ref[FRAMES];
 
 static void test_rollback_over_real_structs(void)
@@ -289,6 +312,16 @@ static void test_rollback_over_real_structs(void)
 int main(void)
 {
     g_game = (GameVars *)calloc(1, sizeof(GameVars));
+    InputBuf buf = {0};
+    int keys[KEY_COUNT] = {0};
+    keys[KEY_LEFT] = 42;
+    g_inputState[42] = 1;
+    online = 1;
+    Input_Resync(&buf, keys);
+    CHECK(buf.read == buf.write && !buf.keys[KEY_LEFT]);
+    online = 0;
+    Input_Resync(&buf, keys);
+    CHECK(buf.read != buf.write && buf.keys[KEY_LEFT]);
     test_roundtrip();
     test_rollback_over_real_structs();
     printf("online_state_tests: %d checks, %d failed\n", g_checks, g_fail);
