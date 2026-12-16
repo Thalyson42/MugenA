@@ -72,6 +72,7 @@ typedef enum NpDiscReason {
 
 typedef struct NpStats {
     int rtt_ms;                 /* smoothed round trip, -1 unknown */
+    int loss_pct;               /* recent inbound input datagrams, -1 unknown */
     uint32_t sent, received, duplicated_inputs, bad_packets;
     int connection;             /* 0 unknown, 1 direct, 2 relayed */
     uint32_t rollbacks, frames_replayed;    /* copied from the RbSession */
@@ -103,6 +104,9 @@ typedef struct NpSession {
     int32_t peer_cp_frame; uint32_t peer_cp_hash; int32_t last_cp_checked;
     int32_t my_cp_frame; uint32_t my_cp_hash;
     int32_t peer_ack;           /* next frame of ours the peer wants */
+    uint32_t tx_sequence, rx_latest;
+    uint64_t rx_mask;
+    unsigned rx_span;
     NpStats stats;
 } NpSession;
 

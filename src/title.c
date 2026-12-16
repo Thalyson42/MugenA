@@ -564,6 +564,9 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
     }
     if (!st->chosen && !g->demo_mode) MotifUI_MenuHints();
 
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (!st->chosen && !g->demo_mode) Online_DrawLastError();
+#endif
     /* bottom bar: version and copyright, or "Loading demo" */
     y_bar = g_targetHeight - 2;
     if (g_game->fade.type != FADE_NONE) {

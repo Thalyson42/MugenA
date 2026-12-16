@@ -123,3 +123,17 @@ Fluxo previsto: Connect -> Lobby privado (convite/permissoes) -> P2P (comandos c
 
 | Partida | Rede | Personagens | Ping medio/max | Rollbacks/s | Direta ou retransmitida | Desync (quadro) | Observacoes |
 |---|---|---|---|---|---|---|---|
+
+## Diagnóstico da luta LAN
+
+O painel aparece automaticamente entre as barras de energia do HUD de vidro.
+Em outros screenpacks, os mesmos dados aparecem em texto.
+
+- **PING** mostra o tempo de ida e volta suavizado em milissegundos, incluindo a espera até o jogo ler os pacotes.
+- **LOSS** estima a porcentagem de pacotes de comandos perdidos na recepção. Usa até 56 números de sequência e deixa os oito mais recentes em aberto para acomodar atrasos. O campo fica em "--" até haver amostras suficientes ou se o outro aparelho usar o protocolo v2 sem a extensão opcional de sequência.
+- **RB** mostra a maior quantidade de quadros refeitos em uma única correção no intervalo atual de um segundo. Os aparelhos podem exibir valores diferentes.
+- **CHECKING** aguarda a primeira comparação de estado. **SYNC OK** indica que o último checkpoint comparado coincidiu. **WAITING** indica espera pelo outro aparelho. Em caso de **DESYNC**, o título mostra por oito segundos o quadro em que a divergência foi detectada.
+
+Ao encerrar a luta, procure "Online: host" ou "Online: guest" em mugen.log.
+O resumo inclui o último checkpoint válido, o último ping e a perda recente,
+os totais de correções e quadros refeitos, a maior correção e as esperas da simulação.

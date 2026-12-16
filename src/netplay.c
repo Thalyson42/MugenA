@@ -153,6 +153,7 @@ void Np_Init(NpSession *s, const NpTransport *tr, int is_host)
     s->tr = *tr;
     s->is_host = is_host;
     s->stats.rtt_ms = -1;
+    s->stats.loss_pct = -1;
     s->desync_frame = -1;
     s->desync_after = -1;
     s->peer_cp_frame = -1;
@@ -192,6 +193,34 @@ void Np_Attach(NpSession *s, RbSession *rb, uint32_t now)
 static void StartPlaying(NpSession *s)
 {
     s->state = NP_PLAYING;
+}
+
+/* Bit zero is the newest packet. Ignore the newest eight positions
+ * when measuring gaps, so ordinary reordering does not count as loss.
+ * Start at the first observed sequence (the peer may load earlier). */
+static void TrackInputPacket(NpSession *s, uint32_t seq)
+{
+    uint32_t delta = seq - s->rx_latest;
+    if (!s->rx_span || (delta && delta < 0x80000000u)) {
+        if (!s->rx_span || delta >= 64) {
+            s->rx_mask = 1;
+            s->rx_span = s->rx_span ? 64 : 1;
+        } else {
+            s->rx_mask = (s->rx_mask << delta) | 1;
+            s->rx_span += delta;
+            if (s->rx_span > 64) s->rx_span = 64;
+        }
+        s->rx_latest = seq;
+    } else {
+        unsigned age = s->rx_latest - seq;
+        if (age >= s->rx_span) return;
+        s->rx_mask |= UINT64_C(1) << age;
+    }
+    if (s->rx_span >= 24) {
+        unsigned count = s->rx_span - 8, received = 0;
+        for (uint64_t bits = s->rx_mask >> 8; bits; bits &= bits - 1) received++;
+        s->stats.loss_pct = (int)(((count - received) * 100 + count / 2) / count);
+    }
 }
 
 static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
@@ -321,6 +350,8 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
             if (start + i < s->rb->next_remote) s->stats.duplicated_inputs++;
             Rb_AddRemote(s->rb, start + i, in);
         }
+        /* Optional v2 trailer. Older peers send only the inputs. */
+        if (len == HDR + 27 + 2 * cnt + 4) TrackInputPacket(s, G32(&p));
         if (ack > s->peer_ack) s->peer_ack = ack;
         if (cpf > s->peer_cp_frame) { s->peer_cp_frame = cpf; s->peer_cp_hash = cph; }
         break;
@@ -353,6 +384,7 @@ static void SendInputs(NpSession *s, uint32_t now)
         Rb_GetLocal(s->rb, start + i, &in);
         P16(&p, in);
     }
+    P32(&p, s->tx_sequence++);
     Send(s, b, (int)(p - b));
 }
 
@@ -364,7 +396,8 @@ static void Checkpoints(NpSession *s)
 
     if (cp > s->my_cp_frame && Rb_FrameHash(rb, cp, &h)) { s->my_cp_frame = cp; s->my_cp_hash = h; }
     if (s->peer_cp_frame > s->last_cp_checked && s->peer_cp_frame <= rb->confirmed) {
-        if (Rb_FrameHash(rb, s->peer_cp_frame, &h) && h != s->peer_cp_hash) {
+        if (!Rb_FrameHash(rb, s->peer_cp_frame, &h)) return;
+        if (h != s->peer_cp_hash) {
             s->desync_frame = s->peer_cp_frame;
             s->desync_after = s->last_cp_checked;
             s->state = NP_DESYNC;
@@ -377,6 +410,7 @@ static void Checkpoints(NpSession *s)
                 n = (int)(q - b);
                 for (i = 0; i < 3; i++) Send(s, b, n);      /* tell the peer, it cannot know otherwise */
             }
+            return;
         }
         s->last_cp_checked = s->peer_cp_frame;
     }

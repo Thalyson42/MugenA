@@ -1,6 +1,7 @@
 /* Online 1v1 glue, see online.h. */
 #include "mugen.h"
 #include "online.h"
+#include "glass_hud.h"
 #include "online_state.h"
 #include "rollback.h"
 #include <stdio.h>
@@ -27,8 +28,14 @@ static struct {
     unsigned long long menu_rng;
     int previous_seed_arg;
     int snapshot_error;
+    unsigned recent_depth;
+    uint32_t depth_since;
     char status[96];
 } s_on;
+
+/* Survive Online_Cancel so a desync remains readable on the title screen. */
+static char last_error[80];
+static uint32_t error_time;
 
 /* Netplay deadlines and ping are in milliseconds. */
 static uint32_t Now(void) { return (uint32_t)timeGetTime(); }
@@ -134,6 +141,7 @@ void Online_PrepareMatch(void)
     if (!s_on.active || s_on.prepared) return;
     GameVars *g = g_game;
     unsigned int seed = s_on.np.cfg.seed % 0x7ffffffeu + 1u;
+    last_error[0] = 0;
     s_on.menu_frames = g->frames;
     s_on.menu_rng = g->session_rng;
     s_on.previous_seed_arg = g->match_seed_arg;
@@ -179,13 +187,28 @@ void Online_Frame(ScreenLoop *screen)
     if (s_on.np.state == NP_PLAYING && Rb_NeedsLocal(&s_on.rb)) {
         Rb_AddLocal(&s_on.rb, (RbInput)Input_HeldMask(g_game->input_keys[0]));
     }
-    Np_Update(&s_on.np, Now());
+    uint32_t now = Now();
+    Np_Update(&s_on.np, now);
     if (s_on.np.state == NP_PLAYING && !s_on.snapshot_error) {
+        unsigned before = s_on.rb.stats.frames_replayed;
         /* The first input packet confirms the peer finished loading. */
         if (s_on.np.peer_ts_valid) Rb_Advance(&s_on.rb);
+        unsigned depth = s_on.rb.stats.frames_replayed - before;
+        if (now - s_on.depth_since >= 1000) {
+            s_on.depth_since = now;
+            s_on.recent_depth = 0;
+        }
+        if (depth > s_on.recent_depth) s_on.recent_depth = depth;
         if (!s_on.snapshot_error) return;
     }
     if (!screen->done) {
+        error_time = now;
+        if (s_on.np.state == NP_DESYNC)
+            snprintf(last_error, sizeof(last_error), "ONLINE DESYNC - FRAME %d", s_on.np.desync_frame);
+        else if (s_on.snapshot_error)
+            snprintf(last_error, sizeof(last_error), "ONLINE - ROLLBACK STATE ERROR");
+        else if (s_on.np.disc_reason != NP_DISC_PEER_LEFT)
+            snprintf(last_error, sizeof(last_error), "ONLINE - CONNECTION LOST");
         Log_Printf("Online: match stopped at frame %d (%s, reason %d, checkpoint %d, snapshot error %d).\n",
                    s_on.rb.frame, Np_StateText(&s_on.np), s_on.np.disc_reason,
                    s_on.np.desync_frame, s_on.snapshot_error);
@@ -236,6 +259,11 @@ void Online_MatchEnded(void)
 {
     s_on.active = 0;
     if (s_on.rb_ready) {
+        Log_Printf("Online: %s frame=%d confirmed=%d checkpoint=%d desync=%d ping_ms=%d recent_loss_pct=%d rollbacks=%u replayed=%u peak_depth=%u stalls=%u.\n",
+                   s_on.np.is_host ? "host" : "guest", s_on.rb.frame, s_on.rb.confirmed,
+                   s_on.np.last_cp_checked, s_on.np.desync_frame, s_on.np.stats.rtt_ms,
+                   s_on.np.stats.loss_pct, s_on.rb.stats.rollbacks, s_on.rb.stats.frames_replayed,
+                   s_on.rb.stats.max_depth, s_on.rb.stats.stalls);
         s_on.np.rb = NULL;
         Rb_Free(&s_on.rb);
         s_on.rb_ready = 0;
@@ -266,4 +294,34 @@ const char *Online_StatusText(void)
         return s_on.status;
     }
     return Np_StateText(&s_on.np);
+}
+
+void Online_DrawDiagnostics(void)
+{
+    const NpSession *np = &s_on.np;
+    if (!s_on.rb_ready || !np->peer_ts_valid) return;
+    char ping[32] = "PING --", loss[32] = "LOSS --", rollback[32];
+    if (np->stats.rtt_ms >= 0) snprintf(ping, sizeof(ping), "PING %d MS", np->stats.rtt_ms);
+    if (np->stats.loss_pct >= 0) snprintf(loss, sizeof(loss), "LOSS %d PCT", np->stats.loss_pct);
+    snprintf(rollback, sizeof(rollback), "RB %u F", s_on.recent_depth);
+    const char *sync = np->state == NP_DESYNC ? "DESYNC" :
+                       np->state != NP_PLAYING || s_on.snapshot_error ? "ERROR" :
+                       np->stalled || Now() - np->last_recv_ms > NP_STALL_WARN_MS ? "WAITING" :
+                       np->last_cp_checked < 0 ? "CHECKING" : "SYNC OK";
+    if (GlassHud_DrawNetwork(ping, loss, rollback, sync, strcmp(sync, "SYNC OK") != 0)) return;
+    int y = g_targetHeight / 5;
+    Font_Printf(g_game->font_medium, g_targetWidth / 2, y, FONT_ALIGN_CENTER, 0,
+                256, 256, 256, "%s  %s  %s  %s", ping, loss, rollback, sync);
+}
+
+void Online_DrawLastError(void)
+{
+    if (!last_error[0]) return;
+    if (Now() - error_time > 8000) {
+        last_error[0] = 0;
+        return;
+    }
+    int x = g_targetWidth / 2, y = g_targetHeight - 24;
+    g_gfxBlendRect(x - 160, y - 19, x + 160, y + 4, Video_MapRGB(6, 14, 36), 220, 36);
+    Font_DrawText(last_error, g_game->font_medium, x, y, FONT_ALIGN_CENTER, 0, 256, 178, 72);
 }

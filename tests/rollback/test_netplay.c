@@ -145,11 +145,18 @@ static void TestMatch(const char *name, int loss, int dup, int base, int jitter)
     Reference(c.delay, c.seed);
     now_ms = 1000;
     Setup(&h, &g, &ch, &c, &c);
+    h.np.tx_sequence = UINT32_MAX - 40; /* wrap during the match */
+    CHECK(g.np.stats.loss_pct == -1, "premature loss estimate");
     ch.loss_pct = loss; ch.dup_pct = dup; ch.base_ms = base; ch.jitter_ms = jitter;
     Run(&h, &g, 1800);
     printf("  states: host '%s' guest '%s'; confirmed %d/%d; rtt %d/%d ms; rollbacks %u/%u; dup inputs %u/%u; sent %u dropped %u\n",
            Np_StateText(&h.np), Np_StateText(&g.np), h.rb.confirmed, g.rb.confirmed, h.np.stats.rtt_ms, g.np.stats.rtt_ms,
            h.rb.stats.rollbacks, g.rb.stats.rollbacks, h.np.stats.duplicated_inputs, g.np.stats.duplicated_inputs, ch.sent, ch.dropped);
+    printf("  recent loss %d/%d percent\n", h.np.stats.loss_pct, g.np.stats.loss_pct);
+    CHECK(h.np.last_cp_checked >= 1600 && g.np.last_cp_checked >= 1600, "missing checkpoints");
+    CHECK(h.np.stats.loss_pct >= 0 && g.np.stats.loss_pct >= 0, "missing loss estimate");
+    if (!loss) CHECK(!h.np.stats.loss_pct && !g.np.stats.loss_pct, "false loss");
+    if (loss >= 15) CHECK(h.np.stats.loss_pct + g.np.stats.loss_pct > 0, "loss not detected");
     (void)buf;
     CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "not both playing");
     CHECK(h.first_div == -1 && g.first_div == -1, "first divergent frame host %d guest %d", h.first_div, g.first_div);
@@ -297,6 +304,7 @@ int main(void)
     CHECK(Np_UnpackConfig(&d, b, n - 1) < 0, "truncated config accepted");
 
     TestMatch("clean LAN", 0, 0, 2, 0);
+    TestMatch("reordering only", 0, 35, 10, 40);
     TestMatch("lossy LAN", 15, 0, 8, 6);
     TestMatch("duplicated and reordered", 5, 30, 10, 40);
     TestMatch("bad Wi-Fi", 30, 20, 30, 50);

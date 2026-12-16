@@ -45,6 +45,8 @@ int OnlineMenu_Run(void);
 extern int g_onlineQuickVs;                 /* the quick-VS match in progress is an online one: Match_Run goes back to the title */                    /* a session is in the fight phase */
 void Online_PrepareMatch(void);             /* shared frame and RNG state before loading assets */
 int Online_WaitingForPeer(void);
+void Online_DrawDiagnostics(void);
+void Online_DrawLastError(void);
 int Online_MatchLoaded(struct ScreenLoop *screen);   /* 0: could not start, leave the match */
 void Online_Frame(struct ScreenLoop *screen);        /* one real frame: input, network, simulation (with rollback) */
 int Online_CanLeave(void);                  /* 0 while predicted frames could still be corrected */

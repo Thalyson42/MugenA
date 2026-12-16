@@ -431,3 +431,26 @@ int GlassHud_DrawPause(const PausePanel *p)
     tile(&v, 50, p->kind == PANEL_PAUSE || p->kind == PANEL_TRAINING ? 8 : 9, -110, height - 19);
     return 1;
 }
+
+/* In the gap between the two single-player power meters. */
+int GlassHud_DrawNetwork(const char *ping, const char *loss, const char *rollback, const char *sync, int warning)
+{
+    if (!art) return 0;
+    int pane = KeyedArray_Find(art->sprites, 50, 0);
+    if (pane < 0 || KeyedArray_Find(art->sprites, 50, 1) < 0) return 0;
+    float scale = fminf(g_targetWidth / 1280.f, g_targetHeight / 720.f);
+    View v = {scale, g_targetWidth * .5f, g_targetHeight - 72 * scale, 1};
+    PalFx *fx = g_palFxCur;
+    PalRemap *map = g_palRemapCur;
+    g_palFxCur = NULL;
+    g_palRemapCur = NULL;
+    Sprite_DrawAlpha(art, pane, v.x - 160 * scale, v.y, scale * .8f, scale * 60 / 260, 190, 66);
+    blit(&v, 50, 1, -160, 0, .8f, 60.f / 260, 0);
+    word(&v, ping, -72, 18, 17, 133, 0, 1);
+    word(&v, loss, 72, 18, 17, 133, 0, 1);
+    word(&v, rollback, -72, 41, 17, 133, 2, 1);
+    word(&v, sync, 72, 41, 17, 133, warning ? 1 : 2, 1);
+    g_palRemapCur = map;
+    g_palFxCur = fx;
+    return 1;
+}

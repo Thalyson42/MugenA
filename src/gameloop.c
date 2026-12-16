@@ -612,8 +612,10 @@ int Game_Draw(ScreenLoop *screen)
 #ifdef MUGEN_PLATFORM_ANDROID
     if (Online_Active()) {
         if (!g->skip_draw && Online_WaitingForPeer()) {
-            Font_DrawText("Aguardando o outro jogador", g->font_medium, g_targetWidth / 2,
+            Font_DrawText("WAITING FOR PLAYER", g->font_medium, g_targetWidth / 2,
                           g_targetHeight / 2, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+        } else if (!g->skip_draw) {
+            Online_DrawDiagnostics();
         }
         return 1;  /* online combo state advances on simulated frames, including replay */
     }
