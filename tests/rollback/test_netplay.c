@@ -270,6 +270,65 @@ static void TestDesync(void)
     Release(&h); Release(&g);
 }
 
+static void FinishFight(Peer *p)
+{
+    Release(p);
+    p->rb_ready = 0;
+    p->np.rb = NULL;
+    p->checked = -1;
+    CHECK(Np_BeginRematch(&p->np, now_ms), "rematch not available");
+}
+
+static void TestRematch(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    Reference(c.delay, c.seed);
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    Run(&h, &g, 150);
+    for (int n = 0; n < 3; n++) {
+        uint32_t id = h.np.session_id;
+        FinishFight(&h);
+        FinishFight(&g);
+        Peer *first = n % 2 ? &h : &g, *second = n % 2 ? &g : &h;
+        first->np.accepted = 1;
+        ch.loss_pct = 20;
+        ch.dup_pct = 25;
+        ch.jitter_ms = 30;
+        Run(&h, &g, 120);
+        CHECK(second->np.peer_accepted && h.np.state == NP_REMATCH && g.np.state == NP_REMATCH,
+              "one vote must wait");
+        second->np.accepted = 1;
+        c.seed = c.seed * 1664525u + 1013904223u;
+        Reference(c.delay, c.seed);
+        Run(&h, &g, 250);
+        CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "restart failed");
+        CHECK(h.np.session_id != id && h.np.session_id == g.np.session_id, "stale session");
+        CHECK(h.np.cfg.seed == c.seed && g.np.cfg.seed == c.seed, "wrong seed");
+        CHECK(h.np.last_cp_checked > 100 && g.np.last_cp_checked > 100, "no new checkpoints");
+        CHECK(h.first_div < 0 && g.first_div < 0, "rematch diverged");
+    }
+    FinishFight(&h);
+    FinishFight(&g);
+    ch.loss_pct = 0;
+    h.np.accepted = 1;
+    Run(&h, &g, 20);
+    Np_Close(&g.np);
+    Run(&h, &g, 10);
+    CHECK(h.np.disc_reason == NP_DISC_PEER_LEFT, "cancel not received");
+
+    c = BaseCfg();
+    Reference(c.delay, c.seed);
+    Setup(&h, &g, &ch, &c, &c);
+    Run(&h, &g, 100);
+    FinishFight(&h);
+    FinishFight(&g);
+    Run(&h, &g, NP_REMATCH_MS / TICK_MS + 1);
+    CHECK(h.np.state == NP_DISCONNECTED && g.np.state == NP_DISCONNECTED, "vote timeout");
+}
+
 static void TestUdp(void)
 {
     NpUdp *uh = NULL, *ug = NULL; NpTransport th, tg; NpSession nh, ng; NpMatchConfig c = BaseCfg();
@@ -319,6 +378,7 @@ int main(void)
     TestHighLatency();
     TestSlowLoad();
     TestDesync();
+    TestRematch();
     TestUdp();
     printf(failures ? "FAILED (%d)\n" : "OK\n", failures);
     return failures != 0;

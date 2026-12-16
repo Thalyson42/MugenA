@@ -29,8 +29,9 @@ Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online
    rounds = 2
    ```
    Sem o arquivo, usa os dois primeiros personagens do select e o `StartStage`.
-3. Anfitriao: Online -> "Criar partida LAN". Convidado: Online -> "Entrar por IP". O anfitriao e o P1, o convidado o P2. Ao terminar a luta volta ao titulo.
+3. Anfitriao: Online -> "Criar partida LAN". Convidado: Online -> "Entrar por IP". O anfitriao e o P1, o convidado o P2.
 4. Os dois aparelhos precisam ter os mesmos arquivos (senao a tela mostra o motivo da incompatibilidade).
+5. Com os dois aparelhos atualizados, o resultado abre a tela de revanche por até 30 segundos. **A** aceita e **B** encerra a sessão para os dois. Se ambos aceitarem, a luta recomeça com os mesmos lados, personagens, cores, cenário e regras. Cada revanche usa um novo identificador de sessão e uma nova semente compartilhada, mantendo a conexão UDP aberta. Se o prazo expirar sem acordo, ambos voltam ao título.
 
 O Android usa as permissões `INTERNET` e `ACCESS_NETWORK_STATE` declaradas no `AndroidManifest.xml`.
 

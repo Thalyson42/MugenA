@@ -19,6 +19,7 @@
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 256
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
+#define NP_REMATCH_MS 30000u
 #define NP_RESEND_MS 100
 #define NP_LOAD_TIMEOUT_MS 60000        /* allow the other device to finish loading */
 #define NP_TIMEOUT_MS 3000              /* no packet at all: the peer is gone */
@@ -63,6 +64,7 @@ typedef enum NpState {
     NP_PLAYING,
     NP_MISMATCH,            /* content / version incompatible, see mismatch */
     NP_DISCONNECTED,        /* see disc_reason */
+    NP_REMATCH,             /* waiting for votes after a completed match */
     NP_DESYNC               /* state hashes differ, see desync_frame */
 } NpState;
 
@@ -107,6 +109,10 @@ typedef struct NpSession {
     uint32_t tx_sequence, rx_latest;
     uint64_t rx_mask;
     unsigned rx_span;
+    uint32_t vote_begin, vote_sent, previous_id;
+    int accepted, peer_present, peer_accepted;
+    uint8_t final_input[NP_MAX_PACKET];
+    int final_len;
     NpStats stats;
 } NpSession;
 
@@ -118,6 +124,7 @@ void Np_GuestStart(NpSession *s, const NpMatchConfig *local_defaults, NpProbeFn 
 void Np_Attach(NpSession *s, RbSession *rb, uint32_t now_ms);
 /* Pump the network: receive, resend, send this tick's inputs. Call once per frame (and while waiting in menus). */
 void Np_Update(NpSession *s, uint32_t now_ms);
+int Np_BeginRematch(NpSession *s, uint32_t now);
 void Np_Close(NpSession *s);
 
 uint32_t Np_CompareConfig(const NpMatchConfig *host, const NpMatchConfig *local);

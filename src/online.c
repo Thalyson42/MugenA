@@ -142,6 +142,9 @@ void Online_PrepareMatch(void)
     GameVars *g = g_game;
     unsigned int seed = s_on.np.cfg.seed % 0x7ffffffeu + 1u;
     last_error[0] = 0;
+    s_on.recent_depth = 0;
+    s_on.depth_since = Now();
+    memset(s_on.cur, 0, sizeof(s_on.cur));
     s_on.menu_frames = g->frames;
     s_on.menu_rng = g->session_rng;
     s_on.previous_seed_arg = g->match_seed_arg;
@@ -324,4 +327,25 @@ void Online_DrawLastError(void)
     int x = g_targetWidth / 2, y = g_targetHeight - 24;
     g_gfxBlendRect(x - 160, y - 19, x + 160, y + 4, Video_MapRGB(6, 14, 36), 220, 36);
     Font_DrawText(last_error, g_game->font_medium, x, y, FONT_ALIGN_CENTER, 0, 256, 178, 72);
+}
+
+int Online_BeginRematch(void)
+{
+    return s_on.np_ready && !s_on.snapshot_error && Np_BeginRematch(&s_on.np, Now());
+}
+
+int Online_RematchPoll(int accept, int *peer, int *seconds)
+{
+    NpSession *np = &s_on.np;
+    uint32_t now = Now();
+    if (np->state == NP_REMATCH && accept) np->accepted = 1;
+    Np_Update(np, now);
+    if (np->state == NP_REMATCH) {
+        *peer = np->peer_accepted;
+        *seconds = (int)((NP_REMATCH_MS - (now - np->vote_begin) + 999) / 1000);
+    } else if (np->state == NP_DESYNC) {
+        error_time = now;
+        snprintf(last_error, sizeof(last_error), "ONLINE DESYNC - FRAME %d", np->desync_frame);
+    }
+    return np->state;
 }

@@ -587,9 +587,10 @@ int Match_Run(void)
     if (g->quick_vs != 0) {
         next = 20;
 #if defined(MUGEN_PLATFORM_ANDROID)
-        if (g_onlineQuickVs != 0) {         /* online match: back to the title, not out of the game */
+        if (g_onlineQuickVs != 0) {
             g_onlineQuickVs = 0;
             g->quick_vs = 0;
+            if (!done && g->match_has_result && Online_BeginRematch()) return OnlineRematch_Run();
             Online_Cancel();
             next = 3;
         }

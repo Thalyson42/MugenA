@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define MAGIC 0x414D
-enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC };
+enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE };
 #define HDR 8
 
 static void P16(uint8_t **p, uint16_t v) { (*p)[0] = (uint8_t)v; (*p)[1] = (uint8_t)(v >> 8); *p += 2; }
@@ -223,6 +223,56 @@ static void TrackInputPacket(NpSession *s, uint32_t seq)
     }
 }
 
+int Np_BeginRematch(NpSession *s, uint32_t now)
+{
+    if (s->state != NP_PLAYING || s->rb || !s->peer_ts_valid) return 0;
+    s->state = NP_REMATCH;
+    s->vote_begin = s->last_recv_ms = now;
+    s->vote_sent = now - NP_RESEND_MS;
+    return 1;
+}
+
+static uint32_t NextId(uint32_t id) { return id == UINT32_MAX ? 1 : id + 1; }
+
+/* Keep the socket and agreed content. A fresh session ID isolates late
+ * input, checkpoints and votes from the previous match. */
+static void Restart(NpSession *s, uint32_t now)
+{
+    NpTransport tr = s->tr;
+    NpMatchConfig cfg = s->cfg;
+    uint32_t old = s->session_id;
+    Np_Init(s, &tr, s->is_host);
+    s->previous_id = old;
+    s->session_id = NextId(old);
+    s->cfg = cfg;
+    s->cfg.seed = cfg.seed * 1664525u + 1013904223u;
+    s->state = NP_CONNECTING;
+    s->clock_init = 1;
+    s->start_ms = s->last_recv_ms = now;
+}
+
+static void RematchTick(NpSession *s, uint32_t now)
+{
+    if (now - s->vote_begin >= NP_REMATCH_MS || now - s->last_recv_ms > NP_TIMEOUT_MS) {
+        Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
+        return;
+    }
+    if (s->is_host && s->accepted && s->peer_accepted) {
+        Restart(s, now);
+        Queue(s, T_START, NULL, 0, now);
+        return;
+    }
+    if (now - s->vote_sent >= NP_RESEND_MS) {
+        uint8_t b[HDR + 1];
+        Header(s, b, T_VOTE);
+        b[HDR] = s->accepted != 0;
+        Send(s, b, sizeof(b));
+        /* The peer may still need our last inputs to confirm its result. */
+        if (!s->peer_present && s->final_len) Send(s, s->final_input, s->final_len);
+        s->vote_sent = now;
+    }
+}
+
 static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
 {
     const uint8_t *p = d;
@@ -263,9 +313,23 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         }
         return;
     }
+    if (s->state == NP_REMATCH && !s->is_host && s->accepted &&
+        type == T_START && sid == NextId(s->session_id) && len == HDR + 2)
+        Restart(s, now);
+    if (type == T_BYE && ((s->state == NP_CONNECTING && s->previous_id && sid == s->previous_id) ||
+                          (s->state == NP_REMATCH && s->accepted && sid == NextId(s->session_id)))) {
+        Fail(s, NP_DISCONNECTED, NP_DISC_PEER_LEFT);
+        return;
+    }
     if (type != T_CONFIG && !(type == T_ACK && !s->is_host && s->session_id == 0) && sid != s->session_id) { s->stats.bad_packets++; return; }
     s->last_recv_ms = now;
     switch (type) {
+    case T_VOTE:
+        if (s->state == NP_REMATCH && len == HDR + 1) {
+            s->peer_present = 1;
+            if (G8(&p) == 1) s->peer_accepted = 1;
+        }
+        break;
     case T_CONFIG: {
         uint16_t sq;
         uint8_t pl[8], *q = pl;
@@ -316,18 +380,22 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         uint16_t sq;
         if (len < HDR + 2) return;
         sq = G16(&p);
-        if (s->out_pending && sq == s->out_seq) s->out_pending = 0;
+        if (s->out_pending && sq == s->out_seq) {
+            s->out_pending = 0;
+            if (s->state == NP_CONNECTING && s->is_host && s->out_type == T_START)
+                StartPlaying(s);
+        }
         break;
     }
     case T_DESYNC:
-        if (len >= HDR + 8 && s->state == NP_PLAYING) {
+        if (len >= HDR + 8 && (s->state == NP_PLAYING || s->state == NP_REMATCH)) {
             s->desync_frame = (int32_t)G32(&p);
             s->desync_after = (int32_t)G32(&p);
             s->state = NP_DESYNC;
         }
         break;
     case T_BYE:
-        if (s->state == NP_PLAYING || s->state == NP_CONNECTING) Fail(s, NP_DISCONNECTED, NP_DISC_PEER_LEFT);
+        if (s->state == NP_PLAYING || s->state == NP_CONNECTING || s->state == NP_REMATCH) Fail(s, NP_DISCONNECTED, NP_DISC_PEER_LEFT);
         break;
     case T_INPUT: {
         uint32_t ts, echo; uint16_t hold; int32_t start, ack, cpf, i; uint32_t cph; uint8_t cnt;
@@ -385,6 +453,8 @@ static void SendInputs(NpSession *s, uint32_t now)
         P16(&p, in);
     }
     P32(&p, s->tx_sequence++);
+    s->final_len = (int)(p - b);
+    memcpy(s->final_input, b, s->final_len);
     Send(s, b, (int)(p - b));
 }
 
@@ -435,11 +505,12 @@ void Np_Update(NpSession *s, uint32_t now)
         s->out_sent_ms = now;
         Send(s, s->out_buf, s->out_len);
     }
+    if (s->state == NP_REMATCH) { RematchTick(s, now); return; }
     if (s->state == NP_HOST_WAITING) return;
     if (s->tr.connection_type) s->stats.connection = s->tr.connection_type(s->tr.user);
     /* A guest that already accepted CONFIG may be waiting on a START
      * retransmission while the host loads. */
-    uint32_t connect_timeout = !s->is_host && s->in_seq_valid ? NP_LOAD_TIMEOUT_MS : 5000;
+    uint32_t connect_timeout = (s->previous_id || (!s->is_host && s->in_seq_valid)) ? NP_LOAD_TIMEOUT_MS : 5000;
     if (s->state == NP_CONNECTING && now - s->last_recv_ms > connect_timeout) {
         Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
         return;

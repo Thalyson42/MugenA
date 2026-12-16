@@ -18,6 +18,7 @@
  */
 #include "mugen.h"
 #include "online.h"
+#include "motif_ui.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +43,7 @@ typedef struct OnlineMenuState {
     int in_session;     /* 0: list, 1: waiting / connecting / result */
     int ready;          /* both sides agreed: start the match */
     int status;         /* last NpState */
+    int rematch, accepted, peer, seconds, winner;
     OnlineSetup setup;
     OnlineMatchInfo info;
 } OnlineMenuState;
@@ -248,6 +250,8 @@ static void ArmMatch(const OnlineMatchInfo *m)
 
     if (base_chars < 0) base_chars = g->char_count;
     g->char_count = base_chars;                 /* QuickVs_SetupTeams appends the two fighters each time */
+    /* QuickVs_SetupTeams increments these to assign player IDs. */
+    g->teams[0].char_count = g->teams[1].char_count = 0;
     memset(cl->player, 0, sizeof(cl->player));
     snprintf(cl->player[0], sizeof(cl->player[0]), "%s", m->char_name[0]);
     snprintf(cl->player[1], sizeof(cl->player[1]), "%s", m->char_name[1]);
@@ -271,7 +275,14 @@ static void Line(int y, int sel, const char *fmt, const char *a)
     Font_Printf(g_game->font_medium, 20, y, FONT_ALIGN_LEFT, 0, c, c, c, fmt, a);
 }
 
-static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st) { (void)screen; (void)st; return 1; }
+static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st)
+{
+    if (st->rematch && g_motifOptions.enabled) {
+        screen->bg = MotifUI_Background(g_game->option_bg);
+        screen->scale = (float)g_game->motif_scale;
+    }
+    return 1;
+}
 static int Menu_End(ScreenLoop *screen, OnlineMenuState *st) { (void)screen; (void)st; return 1; }
 static int Menu_Tick(ScreenLoop *screen, OnlineMenuState *st)
 {
@@ -288,6 +299,19 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
 {
     unsigned in = screen->input;
 
+    if (st->rematch) {
+        /* Ignore the tail of attack button presses at the KO. */
+        if (screen->ticks >= 15) {
+            if (in & SCREEN_IN_BACK) { screen->done = 1; return 1; }
+            if (in & SCREEN_IN_CONFIRM) st->accepted = 1;
+        }
+        st->status = Online_RematchPoll(st->accepted, &st->peer, &st->seconds);
+        if (st->status != NP_REMATCH && st->status != NP_CONNECTING) {
+            st->ready = Online_Ready(&st->info);
+            screen->done = 1;
+        }
+        return 1;
+    }
     if (st->in_session) {
         st->status = Online_Poll();
         if (Online_Ready(&st->info)) {
@@ -320,6 +344,34 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
     return 1;
 }
 
+static void DrawRematch(const OnlineMenuState *st)
+{
+    const char *result = st->winner == 1 ? "P1 WINS" : st->winner == 2 ? "P2 WINS" : "DRAW";
+    const char *action = st->accepted ? "READY" : "A  REMATCH";
+    char status[64];
+    if (st->status == NP_CONNECTING || st->ready)
+        snprintf(status, sizeof(status), "STARTING MATCH");
+    else
+        snprintf(status, sizeof(status), "%s  %d", st->peer ? "OPPONENT READY" :
+                 st->accepted ? "WAITING FOR OPPONENT" : "REMATCH", st->seconds);
+    if (g_motifOptions.enabled) {
+        MotifUI_Art(1, 0, 0, 0);
+        MotifUI_Text(result, 640, 184, 414, 70, 1);
+        MotifUI_Text(status, 640, 274, 422, 30, 2);
+        MotifUI_Row(2, 354, 318, 1);
+        MotifUI_Text(action, 640, 366, 355, 38, 0);
+        MotifUI_Row(3, 383, 421, .9f);
+        MotifUI_Text("B  MAIN MENU", 640, 464, 348, 32, 0);
+    } else {
+        int x = g_targetWidth / 2, y = g_targetHeight / 2;
+        g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
+        Font_DrawText(result, g_game->font_medium, x, y-40, FONT_ALIGN_CENTER, 0, 256, 192, 72);
+        Font_DrawText(status, g_game->font_medium, x, y-12, FONT_ALIGN_CENTER, 0, 96, 216, 256);
+        Font_DrawText(action, g_game->font_medium, x, y+16, FONT_ALIGN_CENTER, 0, 256, 256, 256);
+        Font_DrawText("B  MAIN MENU", g_game->font_medium, x, y+44, FONT_ALIGN_CENTER, 0, 256, 256, 256);
+    }
+}
+
 static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
 {
     int w = g_targetWidth, h = g_targetHeight;
@@ -330,6 +382,7 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
 
     (void)screen;
     if (g_game->skip_draw) return 1;
+    if (st->rematch) { DrawRematch(st); return 1; }
     g_gfxFillRect(0, 0, w - 1, h - 1, Video_MapRGB(0, 0, 0x30));
     Font_DrawText("ONLINE (LAN)", g_game->font_medium, w / 2, 20, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
     if (!st->in_session) {
@@ -355,13 +408,15 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
 }
 
 /* Returns the next gameflow state: 4 (title) or 6 (the online match starts). */
-int OnlineMenu_Run(void)
+static int RunMenu(int rematch)
 {
     ScreenLoop screen;
     OnlineMenuState *st = (OnlineMenuState *)calloc(1, sizeof(*st));
     int next = 4;
 
-    if (!st) return 4;
+    if (!st) { Online_Cancel(); return 4; }
+    st->rematch = rematch;
+    st->winner = g_game->match_winner;
     memset(&screen, 0, sizeof(screen));
     screen.scale = 1.0f;
     screen.fadein_time = 10;
@@ -386,3 +441,7 @@ int OnlineMenu_Run(void)
     free(st);
     return next;
 }
+
+
+int OnlineMenu_Run(void) { return RunMenu(0); }
+int OnlineRematch_Run(void) { return RunMenu(1); }

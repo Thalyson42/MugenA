@@ -42,6 +42,9 @@ int Online_Active(void);
 
 /* Simple online screen (online_menu.c): returns the next gameflow state (4 title, 6 start the match). */
 int OnlineMenu_Run(void);
+int OnlineRematch_Run(void);
+int Online_BeginRematch(void);
+int Online_RematchPoll(int accept, int *peer, int *seconds);
 extern int g_onlineQuickVs;                 /* the quick-VS match in progress is an online one: Match_Run goes back to the title */                    /* a session is in the fight phase */
 void Online_PrepareMatch(void);             /* shared frame and RNG state before loading assets */
 int Online_WaitingForPeer(void);
