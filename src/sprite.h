@@ -32,6 +32,10 @@
 /* Bits per pixel of the target that Sprite_DrawSoft draws to. */
 #define SPRITE_SOFT_BPP         16
 
+#ifdef MUGEN_PLATFORM_ANDROID
+#define SPRITE_OPAQUE_BANDS 4
+#endif
+
 typedef struct Sprite {
     int w;                  /* 0x00 */
     int h;                  /* 0x04 */
@@ -50,6 +54,7 @@ typedef struct Sprite {
     float scale_y;          /* 0x38 */
 #ifdef MUGEN_PLATFORM_ANDROID
     int mostly_opaque;      /* almost all indices are nonzero before texture upload */
+    unsigned short opaque_rows[SPRITE_OPAQUE_BANDS][2]; /* full-width [start, end) opaque bands */
 #endif
 } Sprite;
 MUGEN_ASSERT_OFFSET(Sprite, ncolors, 0x14);

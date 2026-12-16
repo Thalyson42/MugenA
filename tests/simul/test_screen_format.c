@@ -187,5 +187,50 @@ int main(void)
         CHECK(Stage_Activate(stage));
         CHECK(game.game_coord[0] == base && game.game_coord[1] == h);
     }
+    /* The sewer has two animated layers whose opaque rows overlap,
+     * even though neither one covers the full height on its own. */
+    Sprite tiles[] = {
+        {.w=768, .h=208, .x=384, .y=104, .opaque_rows={{0,208}}},
+        {.w=768, .h=478, .x=0, .y=239, .opaque_rows={{66,187},{188,228},{366,478}}},
+        {.w=768, .h=478, .x=0, .y=239, .opaque_rows={{66,187},{188,228},{366,478}}}
+    };
+    KeyedArraySlot tile_slots[] = {{.used=1}, {.used=1,.key2=1}, {.used=1,.key2=2}, {0}};
+    KeyedArray tile_list = {.elem_size=sizeof(Sprite), .count=3, .capacity=3, .last=2,
+        .data=(unsigned char *)tiles, .slots=tile_slots, .cache_size=KEYED_CACHE_SIZE,
+        .cache_pos=KEYED_CACHE_SIZE};
+    SpriteSet tile_set = {.sprites=&tile_list};
+    AnimElem frames[] = {{.time=-1}, {.number=1,.time=1}, {.number=2,.time=1}};
+    KeyedArray back_frames = {.elem_size=sizeof(AnimElem), .data=(unsigned char *)frames};
+    KeyedArray front_frames = {.elem_size=sizeof(AnimElem), .data=(unsigned char *)(frames+1)};
+    AnimAction sewer_actions[] = {{.elems=&back_frames,.elem_count=1}, {.elems=&front_frames,.elem_count=2}};
+    KeyedArray action_list = {.elem_size=sizeof(AnimAction), .data=(unsigned char *)sewer_actions};
+    Anim sewer_anim = {.actions=&action_list};
+    AnimState back = {.anim=&sewer_anim,.sprites=&tile_set};
+    AnimState front = {.anim=&sewer_anim,.sprites=&tile_set,.action=1};
+    BgElem scenery[] = {
+        {.type=BG_TYPE_ANIM,.anim=&back,.enabled=1,.visible=1,.mask=1,.start_y=57,
+         .delta_x=-.89285714f,.delta_y=-.75f,.scalestart_x=1,.scalestart_y=1},
+        {.type=BG_TYPE_ANIM,.anim=&front,.enabled=1,.visible=1,.mask=1,.start_x=-384,.start_y=10,
+         .delta_x=-1,.delta_y=-.9f,.scalestart_x=1,.scalestart_y=1}
+    };
+    KeyedArraySlot scenery_slots[] = {{.used=1}, {.used=1}};
+    KeyedArray scenery_list = {.elem_size=sizeof(BgElem),.capacity=2,.last=1,
+        .slots=scenery_slots,.data=(unsigned char *)scenery};
+    Bg sewer = {.elems=&scenery_list,.sprites=&tile_set};
+    stage->bg = &sewer;
+    stage->xscale = stage->yscale = 1;
+    stage->zoffsetlink = -1;
+    stage->boundleft = -224;
+    stage->boundright = 224;
+    stage->boundhigh = -180;
+    game.stage_fit = 1;
+    game.game_width = 1280;
+    game.game_height = 720;
+    g_androidAdaptScreen = FORMAT_SMART;
+    g_androidWideWidth = 1600;
+    CHECK(Stage_Activate(stage) && game.game_coord[0] == 1600);
+    CHECK(!sewer.smartfit_backdrop);
+    tiles[2].opaque_rows[2][0] = 430;
+    CHECK(Stage_Activate(stage) && game.game_coord[0] == 960);
     return 0;
 }

@@ -722,6 +722,108 @@ static int SmartStageControlled(const Bg *bg, const BgElem *e)
     return 0;
 }
 
+/* An animation can provide stable cover if every frame has the same
+ * position, sprite geometry and full-width opaque bands. */
+static const Sprite *SmartStageAnimatedSprite(const AnimState *state)
+{
+    if (!state || state->action < 0 || !state->anim || !state->sprites) return NULL;
+    const KeyedArray *actions = state->anim->actions;
+    const AnimAction *action = (const AnimAction *)(actions->data + state->action * actions->elem_size);
+    const KeyedArray *elems = action->elems;
+    const Sprite *first = NULL;
+    for (int i = 0; i < action->elem_count; ++i) {
+        const AnimElem *elem = (const AnimElem *)(elems->data + i * elems->elem_size);
+        const DrawParams *dp = &elem->dp;
+        if (elem->group < 0 || (elem->time <= 0 && elem->time != -1) ||
+            elem->interp_offset || elem->interp_scale || elem->interp_angle || elem->interp_blend ||
+            dp->x || dp->y || (dp->flags & ~(DRAW_POS | DRAW_UNUSED_1000)))
+            return NULL;
+        const Sprite *sprite = KeyedArray_Get(state->sprites->sprites, elem->group, elem->number);
+        if (!sprite || !sprite->opaque_rows[0][1]) return NULL;
+        if (first && (first->x != sprite->x || first->y != sprite->y || first->w != sprite->w ||
+            first->h != sprite->h || memcmp(first->opaque_rows, sprite->opaque_rows, sizeof(first->opaque_rows))))
+            return NULL;
+        first = sprite;
+    }
+    return first;
+}
+
+typedef struct SmartStageBand {
+    double top, bottom, scroll_y;
+} SmartStageBand;
+
+/* Prove that the layers together cover the requested view at every camera
+ * position. This fallback handles fixed zoom and an uncropped stage. */
+static int SmartStageAnimationsCover(const Stage *stage, int base, int requested)
+{
+    const Bg *bg = stage->bg;
+    if (!bg || !bg->elems || stage->hires || stage->xscale != 1 || stage->yscale != 1 ||
+        stage->zoomout != 1 || stage->zoomin != 1 || stage->startzoom != 1 ||
+        stage->zoffsetlink != -1 || g_stage3d.model)
+        return 0;
+    double scale = base / stage->unit;
+    double height = g_game->game_height / scale;
+    if (floor(height + .5) != stage->height) return 0;
+
+    double half = (double)requested / (2 * scale);
+    double extra = half - stage->unit * .5;
+    double camera_left = stage->boundleft + extra, camera_right = stage->boundright - extra;
+    if (camera_left > camera_right) return 0;
+    double camera_top = fmin(stage->boundhigh, stage->camera_starty / scale);
+    double camera_bottom = fmax(stage->boundlow, stage->camera_starty / scale);
+    if (camera_bottom - camera_top > 4096) return 0;
+
+    const KeyedArray *layers = bg->elems;
+    SmartStageBand bands[32];
+    int count = 0;
+    for (int i = layers->first; i >= 0 && i <= layers->last && i < layers->capacity; ++i) {
+        if (!layers->slots[i].used) continue;
+        const BgElem *e = (const BgElem *)(layers->data + i * layers->elem_size);
+        if (e->type != BG_TYPE_ANIM || e->layer || !e->visible || !e->enabled ||
+            e->tile_x || e->tile_y || e->window || e->positionlink || e->velocity_x || e->velocity_y ||
+            e->sinx_amp || e->siny_amp || e->scaledelta_x || e->scaledelta_y ||
+            e->scalestart_x != 1 || e->scalestart_y != 1 ||
+            (e->trans != -1 && e->trans != TRANS_NONE) || SmartStageControlled(bg, e))
+            continue;
+        const Sprite *sprite = SmartStageAnimatedSprite(e->anim);
+        if (!sprite) continue;
+
+        double left = e->start_x - sprite->x;
+        double pan_left = e->delta_x * camera_left, pan_right = e->delta_x * camera_right;
+        if (left + fmax(pan_left, pan_right) > -half ||
+            left + sprite->w + fmin(pan_left, pan_right) < half)
+            continue;
+        for (int j = 0; j < SPRITE_OPAQUE_BANDS && sprite->opaque_rows[j][1]; ++j) {
+            if (count == sizeof(bands) / sizeof(bands[0])) return 0;
+            bands[count++] = (SmartStageBand){
+                e->start_y - sprite->y + sprite->opaque_rows[j][0],
+                e->start_y - sprite->y + sprite->opaque_rows[j][1], e->delta_y
+            };
+        }
+    }
+    if (!count) return 0;
+
+    /* On each camera interval, intersect the band at both ends. Since
+     * the scroll is linear, the intersection stays opaque in between. */
+    for (double y = camera_top; ; y += 1) {
+        double next = fmin(y + 1, camera_bottom);
+        double covered = 0;
+        while (covered < height) {
+            double reach = covered;
+            for (int i = 0; i < count; ++i) {
+                const SmartStageBand *band = &bands[i];
+                double a = band->scroll_y * y, b = band->scroll_y * next;
+                if (band->top + fmax(a, b) <= covered)
+                    reach = fmax(reach, band->bottom + fmin(a, b));
+            }
+            if (reach <= covered) return 0;
+            covered = reach;
+        }
+        if (next >= camera_bottom) break;
+    }
+    return 1;
+}
+
 /* A floor moving with the fighters can expose more of the stage than the
  * distant skyline. Camera_Set moves the centre inward as the view widens,
  * so the two outer edges stay at the original world bounds. */
@@ -850,7 +952,12 @@ int Stage_Activate(Stage *st)
         int width = (int)fmin(g_androidWideWidth, capacity);
         if (g_androidAdaptScreen == FORMAT_SMART && width > base) {
             int available = SmartStageWidth(st, base, width);
-            width = available > base ? available : SmartStageBackdrop(st, base, width);
+            if (available <= base) {
+                available = SmartStageBackdrop(st, base, width);
+                if (available <= base && SmartStageAnimationsCover(st, base, width))
+                    available = width;
+            }
+            width = available;
         }
         if (!Game_SetResolution(width, g_game->game_height)) return 0;
         /* game_coord describes the viewport. Stage and character unit

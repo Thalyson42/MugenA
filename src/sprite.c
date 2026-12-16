@@ -106,6 +106,22 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
             transparent += indices[i] == 0;
         spr->mostly_opaque = transparent <= tolerance;
     }
+    /* Record rows with no transparent pixels before software or GPU storage. */
+    if (format == SPRITE_FORMAT_RAW && bpp == 8 && w >= 320 && h > 0 && h <= 65535 &&
+        (size_t)w <= size / (size_t)h) {
+        const unsigned char *row = data;
+        int start = -1, band = 0;
+        for (int y = 0; y <= h && band < SPRITE_OPAQUE_BANDS; ++y) {
+            if (y < h && !memchr(row + (size_t)y * w, 0, w)) {
+                if (start < 0) start = y;
+            } else if (start >= 0) {
+                spr->opaque_rows[band][0] = start;
+                spr->opaque_rows[band][1] = y;
+                ++band;
+                start = -1;
+            }
+        }
+    }
 #endif
 
     if (!(flags & SPRITE_INIT_NO_TEXTURE) && gl && format == SPRITE_FORMAT_RAW) {
