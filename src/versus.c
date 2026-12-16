@@ -16,6 +16,9 @@
 #include "mugen.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 /* ---- font references and the game resolution ---- */
 
@@ -396,6 +399,13 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
         return 1;
     }
     MotifUI_Versus();
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_onlineQuickVs && MotifUI_SelectionEnabled() &&
+        g_onlineStage >= 0 && g_onlineStage < g->stage_count) {
+        MotifUI_Row(3, 517, 529, .43f);
+        MotifUI_Text(g->select_screen[g_onlineStage].name, 640, 550, 211, 23, 0);
+    }
+#endif
     for (side = 0; side < 2; side++) {
         const SelectCell *cell = state->cells[side][0];
         /* MUGEN-UNLEASHED (P16): the portrait of a 3 or 4 character team too (was 1 or 2) */

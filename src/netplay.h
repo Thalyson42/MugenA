@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 4
+#define NP_PROTO_VERSION 5
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 256
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
@@ -88,6 +88,7 @@ typedef struct NpPick {
     uint32_t fighter; /* local roster key, never a peer-supplied file path */
     uint8_t palette;  /* 0 browsing, 1..12 preview or locked */
     uint8_t locked;
+    uint32_t vote;    /* normalized local stage key, zero until confirmed */
 } NpPick;
 
 typedef struct NpSession {
@@ -133,6 +134,7 @@ void Np_GuestStart(NpSession *s, const NpMatchConfig *local_defaults, NpProbeFn 
 /* Bind the loaded fight and start the wait for the peer’s first input. */
 void Np_Attach(NpSession *s, RbSession *rb, uint32_t now_ms);
 /* Pump the network: receive, resend, send this tick's inputs. Call once per frame (and while waiting in menus). */
+uint32_t Np_StageWinner(const NpSession *s, uint32_t seed);
 void Np_CommitSelection(NpSession *s, uint32_t now);
 void Np_Update(NpSession *s, uint32_t now_ms);
 int Np_BeginRematch(NpSession *s, uint32_t now);

@@ -35,6 +35,7 @@ int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local, Np
 int Online_Poll(void);
 NpSession *Online_Selection(void);
 extern int g_onlineFighters[2];
+extern int g_onlineStage; /* local stage index preserved for rematches */
 int Online_Ready(OnlineMatchInfo *out);     /* 1 once both sides agreed: start the match with these values */
 void Online_Cancel(void);                   /* leaves the session, closes the socket */
 

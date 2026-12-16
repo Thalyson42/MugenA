@@ -344,13 +344,13 @@ static void TestSelection(void)
     Run(&h, &g, 140);
     CHECK(h.np.state == NP_SELECT && g.np.state == NP_SELECT, "selection did not open");
     CHECK(!strcmp(c.stage, g.np.cfg.stage), "guest did not receive stage");
-    h.np.picks[0] = (NpPick){123, 4, 1};
-    g.np.picks[1] = (NpPick){456, 12, 0};
+    h.np.picks[0] = (NpPick){123, 4, 1, 0};
+    g.np.picks[1] = (NpPick){456, 12, 0, 0};
     Run(&h, &g, 1100); /* longer than the inactivity timeout */
     Np_CommitSelection(&h.np, now_ms);
     CHECK(h.np.state == NP_SELECT && g.np.state == NP_SELECT, "one lock started the match");
     CHECK(h.np.picks[1].palette == 12 && g.np.picks[0].fighter == 123, "remote preview missing");
-    h.np.picks[0] = (NpPick){456, 1, 0};
+    h.np.picks[0] = (NpPick){456, 1, 0, 0};
     Run(&h, &g, 90);
     CHECK(!g.np.picks[0].locked && g.np.picks[0].fighter == 456, "undo lost");
     g.np.picks[1].locked = 1;
@@ -359,6 +359,17 @@ static void TestSelection(void)
     Np_CommitSelection(&h.np, now_ms);
     CHECK(h.np.state == NP_SELECT, "stale vote accepted");
     Run(&h, &g, 100);
+    Np_CommitSelection(&h.np, now_ms);
+    CHECK(h.np.state == NP_SELECT, "fighters alone started match");
+    h.np.picks[0].vote = 91;
+    Run(&h, &g, 90);
+    Np_CommitSelection(&h.np, now_ms);
+    CHECK(h.np.state == NP_SELECT && g.np.picks[0].vote == 91, "one stage vote");
+    g.np.picks[1].vote = 91;
+    CHECK(Np_StageWinner(&g.np, 0) == 91 && Np_StageWinner(&g.np, ~0u) == 91, "same stage");
+    g.np.picks[1].vote = 32;
+    Run(&h, &g, 90);
+    CHECK(Np_StageWinner(&h.np, 0) == 91 && Np_StageWinner(&h.np, ~0u) == 32, "stage draw");
     h.np.cfg.pal[1] = 12;
     Np_CommitSelection(&h.np, now_ms);
     Run(&h, &g, 300);

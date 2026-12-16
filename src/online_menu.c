@@ -1,5 +1,5 @@
 /* LAN lobby, independent character selection and rematch. The host supplies
- * stage and round rules. Only local roster entries can enter quick VS. */
+ * the initial stage cursor and round rules. Only local roster entries can enter quick VS. */
 #include "mugen.h"
 #include "online.h"
 #include "motif_ui.h"
@@ -11,6 +11,7 @@
 
 int g_onlineQuickVs;
 int g_onlineFighters[2];
+int g_onlineStage = -1;
 
 #define ONLINE_PORT_DEFAULT 7777
 #define ONLINE_LOGICAL_WIDTH 320
@@ -126,12 +127,66 @@ static uint32_t CharHash(int index)
     return ok ? (h ? h : 1) : 0;
 }
 
+/* Only resolve peer votes against local entries. Keep the relative DEF
+ * path in CONFIG for QuickVs, regardless of select.def ordering. */
+static const char *StageName(int i)
+{
+    const char *path = g_game->select_screen[i].path;
+    if (_strnicmp(path, "stages/", 7) && _strnicmp(path, "stages\\", 7)) return NULL;
+    path += 7;
+    size_t n = strlen(path);
+    if (n <= 4 || n >= sizeof(((NpMatchConfig *)0)->stage) || _stricmp(path+n-4, ".def") ||
+        strstr(path, "..") || strchr(path, ':') || *path == '/' || *path == '\\') return NULL;
+    return path;
+}
+
+static uint32_t StageKey(const char *path)
+{
+    uint32_t h = 2166136261u;
+    for (; *path; ++path) {
+        unsigned char c = *path == '\\' ? '/' : tolower((unsigned char)*path);
+        h = Fnv(h, &c, 1);
+    }
+    return h ? h : 1;
+}
+
+static int FindStage(uint32_t key)
+{
+    for (int i = 0; i < g_game->stage_count; i++) {
+        const char *name = StageName(i);
+        if (name && StageKey(name) == key) return i;
+    }
+    return -1;
+}
+
+static int StepStage(int i, int dir)
+{
+    int count = g_game->stage_count;
+    do {
+        i += dir;
+        if (i >= count) i = -1;
+        if (i < -1) i = count - 1;
+    } while (i >= 0 && !StageName(i));
+    return i;
+}
+
+static int RandomStage(void)
+{
+    int count = 0;
+    for (int i = 0; i < g_game->stage_count; i++) if (StageName(i)) count++;
+    if (!count) return -1;
+    int choice = Random_Next() % count;
+    for (int i = 0; i < g_game->stage_count; i++)
+        if (StageName(i) && choice-- == 0) return i;
+    return -1;
+}
+
 static uint32_t StageHash(const char *stage)
 {
     char path[160];
     int ok = 1;
     uint32_t h;
-    snprintf(path, sizeof(path), "stages/%s%s", stage, strstr(stage, ".def") ? "" : ".def");
+    snprintf(path, sizeof(path), "stages/%s", stage);
     h = FnvFile(2166136261u, path, &ok);
     return ok ? (h ? h : 1) : 0;
 }
@@ -222,8 +277,9 @@ static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *loca
     local->hash_shared = SharedHash();
     local->logical_width = ONLINE_LOGICAL_WIDTH;
     const NpSession *np = Online_Selection();
-    if (!np->picks[1].locked || strstr(host->stage, "..") || strchr(host->stage, ':') ||
-        host->stage[0] == '/' || host->stage[0] == '\\' || !host->stage[0]) return 0;
+    uint32_t winner = Np_StageWinner(np, host->seed);
+    int stage = FindStage(winner);
+    if (stage < 0 || StageKey(host->stage) != winner) return 0;
     for (int i = 0; i < 2; i++) {
         unsigned key;
         if (sscanf(host->char_name[i], "%8x", &key) != 1) return 0;
@@ -233,7 +289,8 @@ static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *loca
         g_onlineFighters[i] = index;
         local->hash_char[i] = CharHash(index);
     }
-    local->hash_stage = StageHash(host->stage);
+    g_onlineStage = stage;
+    local->hash_stage = StageHash(StageName(stage));
     return local->hash_char[0] && local->hash_char[1] && local->hash_stage && local->hash_shared;
 }
 
@@ -242,8 +299,7 @@ static int StartHost(OnlineSetup *s)
     NpMatchConfig c;
     FillCommon(&c, s->rounds);
     snprintf(c.stage, sizeof(c.stage), "%s", s->stage);
-    c.hash_stage = StageHash(s->stage);
-    if (!g_game->char_count || !c.hash_stage || !c.hash_shared) return -10;
+    if (!g_game->char_count || !c.hash_shared) return -10;
     c.seed = ((uint32_t)Timer_GetTicks() * 2654435761u) ^ (uint32_t)rand() ^ 0x5bd1e995u;
     return Online_LanHost((uint16_t)s->port, &c);
 }
@@ -269,7 +325,7 @@ static void ArmMatch(const OnlineMatchInfo *m)
     memset(cl->player, 0, sizeof(cl->player));
     snprintf(cl->player[0], sizeof(cl->player[0]), "%s", m->char_name[0]);
     snprintf(cl->player[1], sizeof(cl->player[1]), "%s", m->char_name[1]);
-    snprintf(cl->stage, sizeof(cl->stage), "%s", m->stage);
+    snprintf(cl->stage, sizeof(cl->stage), "%s", StageName(g_onlineStage));
     cl->rounds = m->rounds ? m->rounds : 2;
     g = g_game;
     for (i = 0; i < 4; i++) g->override_color[i] = -1;
@@ -441,10 +497,15 @@ static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
     p->cursor = start >= 0 && start < count && g_selectCells[start].char_index >= 0 ?
                 start : g_game->char_info[side && g_game->char_count > 1].cell;
     p->remote = p->stage = -1;
-    char path[160];
-    snprintf(path, sizeof(path), "stages/%s%s", np->cfg.stage, strstr(np->cfg.stage, ".def") ? "" : ".def");
-    for (int i = 0; i < g_game->stage_count; ++i)
-        if (!_stricmp(path, g_game->select_screen[i].path)) { p->stage = i; break; }
+    char initial[sizeof(np->cfg.stage) + 4];
+    size_t len = strlen(np->cfg.stage);
+    snprintf(initial, sizeof(initial), "%s%s", np->cfg.stage,
+             len >= 4 && !_stricmp(np->cfg.stage + len - 4, ".def") ? "" : ".def");
+    p->stage = FindStage(StageKey(initial));
+    if (StepStage(-1, 1) < 0) {
+        p->error = 1;
+        Np_Close(np);
+    }
     p->view.stage = p->stage;
     p->view.stage_select_shown = 1;
     return 1;
@@ -462,6 +523,12 @@ static int OfferFighters(NpSession *np)
         np->cfg.hash_char[i] = CharHash(index);
         if (!np->cfg.hash_char[i]) return 0;
     }
+    int stage = FindStage(Np_StageWinner(np, np->cfg.seed));
+    if (stage < 0) return 0;
+    g_onlineStage = stage;
+    snprintf(np->cfg.stage, sizeof(np->cfg.stage), "%s", StageName(stage));
+    np->cfg.hash_stage = StageHash(np->cfg.stage);
+    if (!np->cfg.hash_stage) return 0;
     Np_CommitSelection(np, (uint32_t)timeGetTime());
     return 1;
 }
@@ -493,15 +560,23 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         }
         in = 0;
     } else if (in & SCREEN_IN_BACK) {
-        if (!me->palette) p->view.exit_choice = 1;
+        if (!me->palette || me->vote) p->view.exit_choice = 1;
         else if (!me->locked) me->palette = 0;
-        else if (!other->locked) {
+        else {
             me->locked = 0;
             np->lock_tx = 0;
         }
         in = 0;
     }
-    if (!me->palette) {
+    if (me->locked && other->locked && !me->vote) {
+        int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
+        if (dir) p->stage = StepStage(p->stage, dir);
+        if (in & SCREEN_IN_CONFIRM) {
+            if (p->stage < 0) p->stage = RandomStage();
+            if (p->stage >= 0) me->vote = StageKey(StageName(p->stage));
+        }
+        p->view.stage = p->stage;
+    } else if (!me->palette) {
         int col = p->cursor % g_selectColumns, row = p->cursor / g_selectColumns;
         Charsel_MoveCursor(in, side, &col, &row, side);
         int cell = row * g_selectColumns + col;
@@ -528,7 +603,7 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
     int remote_cell = p->remote < 0 ? -1 : g_game->char_info[p->remote].cell;
     Select_OnlineBox(&p->view, side, p->cursor, p->preview, me->palette, me->locked);
     Select_OnlineBox(&p->view, 1-side, remote_cell, remote_cell, other->palette, other->locked);
-    if (np->is_host && me->locked && other->locked && np->lock_tx &&
+    if (np->is_host && me->vote && other->vote && np->lock_tx &&
         np->pick_ack >= np->lock_tx && !OfferFighters(np)) {
         p->error = 1;
         Np_Close(np);
@@ -549,19 +624,22 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         np->state == NP_DISCONNECTED ? "DISCONNECTED - B EXIT" :
         np->state != NP_SELECT ? "CHECKING MATCH" :
         other.fighter && p->remote < 0 ? "OPPONENT CHARACTER MISSING" :
+        me.vote ? "VOTED - WAITING" :
+        me.locked && other.locked ? "SELECT STAGE" :
         me.locked ? "READY - WAITING" : me.palette ? "SELECT COLOR" :
         other.locked ? "OPPONENT READY" : "SELECT FIGHTER";
     snprintf(label, sizeof(label), "P%d  %s", side + 1, status);
     if (MotifUI_SelectionEnabled()) {
         MotifUI_Row(3, 448, 583, .67f);
         MotifUI_Text(label, 640, 615, 328, 23, side + 1);
-        if (p->stage < 0) {
-            MotifUI_Row(3, 440, 633, .70f);
-            MotifUI_Text(np->cfg.stage, 640, 666, 315, 24, 0);
-        }
     } else {
-        Font_Printf(g_game->font_medium, g_targetWidth/2, g_targetHeight-12,
-                    FONT_ALIGN_CENTER, 0, 256, 220, 128, "%s  %d", label, me.palette);
+        if (me.locked && other.locked)
+            Font_Printf(g_game->font_medium, g_targetWidth/2, g_targetHeight-12,
+                        FONT_ALIGN_CENTER, 0, 256, 220, 128, "%s  %s", label,
+                        p->stage < 0 ? "RANDOM" : g_game->select_screen[p->stage].name);
+        else
+            Font_Printf(g_game->font_medium, g_targetWidth/2, g_targetHeight-12,
+                        FONT_ALIGN_CENTER, 0, 256, 220, 128, "%s  %d", label, me.palette);
     }
     return 1;
 }

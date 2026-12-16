@@ -118,6 +118,14 @@ void Gameflow_Run(void)
         case 10:
             g = g_game;
             *state = 11;
+#if defined(MUGEN_PLATFORM_ANDROID)
+            /* Both peers already committed the match. Never re-enter team
+             * setup on a local skip of the online versus presentation. */
+            if (g_onlineQuickVs) {
+                Versus_Run();
+                break;
+            }
+#endif
             if (g->quick_vs == 0 && (g->demo_mode == 0 || g->demo_vsscreen_enabled != 0)) {
                 *state = Versus_Run();
             }

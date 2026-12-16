@@ -10,7 +10,7 @@ Branch: `feature/smart-fit`. Escopo: partida privada 1v1. Times online, ranking 
 | Sessao online: handshake, compatibilidade, comandos por quadro, checkpoints, ping, desconexao (`src/netplay.[ch]`) | Implementado e testado em host |
 | Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real) |
 | Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). **Nao cobre afterimages, grupos de paleta, paletas proprias de explods e Lua** |
-| Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção interativa aguarda teste em aparelhos. |
+| Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção de lutadores foi validada em aparelhos. A votação de cenário aguarda teste em aparelhos. |
 | Largura logica fixa para "Fit device" | Tela de luta fixa em 1280x720 no Android, validacao em dois aparelhos pendente |
 | Tela "Online" simples (`src/online_menu.c`), sem tema | Implementada (design fica para depois). Aberta por `menu.itemname.online` no menu principal do Android, separada de Watch. Criar partida LAN / Entrar por IP / Voltar, A confirma, B volta, mostra estado, ping e tipo de conexao |
 | EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
@@ -26,11 +26,13 @@ Branch: `feature/smart-fit`. Escopo: partida privada 1v1. Times online, ranking 
    stage = kfm
    rounds = 2
    ```
-   O anfitrião usa `StartStage` se não configurar o cenário. As entradas antigas `p1` e `p2` são ignoradas.
+   O valor de `stage` do anfitrião ou, na ausência dele, `StartStage`, sugere a posição inicial do cursor. Se o cenário não constar da lista, o cursor começa em **Random**. As entradas antigas `p1` e `p2` são ignoradas.
 3. Anfitriao: Online -> "Criar partida LAN". Convidado: Online -> "Entrar por IP". O anfitriao e o P1, o convidado o P2.
 4. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Enquanto o adversário ainda escolhe, **B** desfaz a confirmação, volta à grade e depois pede confirmação para sair. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
-   A ordem do `select.def` pode variar. Os personagens escolhidos precisam existir nos dois elencos, com os mesmos caminhos relativos e arquivos compatíveis. A tela exibe as escolhas recebidas. O anfitrião define o cenário e o número de rounds. A configuração final só é enviada após as duas confirmações e o reconhecimento da escolha do anfitrião.
-5. Com os dois aparelhos atualizados, o resultado abre a tela de revanche por até 30 segundos. **A** aceita e **B** encerra a sessão para os dois. Se ambos aceitarem, a luta recomeça com os mesmos lados, personagens, cores, cenário e regras. Cada revanche usa um novo identificador de sessão e uma nova semente compartilhada, mantendo a conexão UDP aberta. Se o prazo expirar sem acordo, ambos voltam ao título.
+   A ordem do `select.def` pode variar. Os personagens escolhidos precisam existir nos dois elencos, com os mesmos caminhos relativos e arquivos compatíveis. A tela exibe as escolhas recebidas. O anfitrião define o número de rounds.
+5. Depois de confirmar os dois lutadores, cada jogador usa **esquerda/direita** para escolher um cenário e **A** para votar. Antes de votar, **B** volta à escolha de cor. O voto é definitivo. **Random** sorteia um cenário local ao confirmar. Votos iguais escolhem esse cenário. Quando os votos diferem, a semente da partida desempata com uma chance de 50% para cada lado. A tela VS do Espelho mostra o vencedor.
+   A votação usa os arquivos DEF registrados no `select.def` em `stages/` com caminho relativo de até 63 bytes incluindo a extensão. O vencedor deve existir nas duas listas e ter o mesmo conteúdo no DEF. O teste não compara SFF nem música. Se falhar, volte com **B** e confira os arquivos.
+6. Com os dois aparelhos atualizados, o resultado abre a tela de revanche por até 30 segundos. **A** aceita e **B** encerra a sessão para os dois. Se ambos aceitarem, a luta recomeça com os mesmos lados, personagens, cores, cenário e regras. Cada revanche usa um novo identificador de sessão e uma nova semente compartilhada, mantendo a conexão UDP aberta. Se o prazo expirar sem acordo, ambos voltam ao título.
 
 O Android usa as permissões `INTERNET` e `ACCESS_NETWORK_STATE` declaradas no `AndroidManifest.xml`.
 
@@ -107,7 +109,7 @@ Pendências para depois da seleção online. O modo atual ainda usa delay fixo e
 
 ## Próximas validações
 
-Testar a seleção e a revanche em dois aparelhos. Integrar o tema ao lobby LAN e avaliar EOS para conexões pela internet.
+Testar votos iguais, diferentes, Random, DEF divergente e revanche em dois aparelhos. Integrar o tema ao lobby LAN e avaliar EOS para conexões pela internet.
 
 ### EOS: o que eu preciso que voce configure/forneca
 
@@ -149,6 +151,6 @@ os totais de correções e quadros refeitos, a maior correção e as esperas da 
 
 ### Investigando uma dessincronização
 
-O protocolo 4 exige atualizar os dois aparelhos. O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
+O protocolo 5 exige atualizar os dois aparelhos. O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
 
 O número em DESYNC identifica o checkpoint divergente. Guarde o mugen.log dos dois aparelhos antes de abrir o jogo novamente. Compare as linhas "Online trace" do mesmo quadro nos dois arquivos. O log mostra até 16 quadros terminando no checkpoint, com hash, RNG, round, fase, tempo da fase, transição e dados de cada jogador (máscara de comandos em hexadecimal, estado, tempo no estado, vida, energia e último identificador de golpe do adversário principal).

@@ -283,10 +283,18 @@ static void OfferConfig(NpSession *s, uint32_t now)
     Queue(s, T_CONFIG, cb, n, now);
 }
 
+/* A random cursor resolves locally before voting. Use the shared match
+ * seed for the tie break without advancing the simulation RNG. */
+uint32_t Np_StageWinner(const NpSession *s, uint32_t seed)
+{
+    if (!s->picks[0].vote || !s->picks[1].vote) return 0;
+    return s->picks[seed >> 31].vote;
+}
+
 void Np_CommitSelection(NpSession *s, uint32_t now)
 {
     if (s->is_host && s->state == NP_SELECT && s->picks[0].locked && s->picks[1].locked &&
-        s->lock_tx && s->pick_ack >= s->lock_tx)
+        Np_StageWinner(s, s->cfg.seed) && s->lock_tx && s->pick_ack >= s->lock_tx)
         OfferConfig(s, now);
 }
 
@@ -299,11 +307,12 @@ static void SendPick(NpSession *s, uint32_t now)
     p += Header(s, b, T_PICK);
     P32(&p, ++s->pick_tx);
     P32(&p, s->pick_rx);
-    if (!pick.locked) s->lock_tx = 0;
+    if (!pick.vote) s->lock_tx = 0;
     else if (!s->lock_tx) s->lock_tx = s->pick_tx;
     P32(&p, pick.fighter);
     P8(&p, pick.palette);
     P8(&p, pick.locked);
+    P32(&p, pick.vote);
     if (s->is_host) {
         memcpy(p, s->cfg.stage, sizeof(s->cfg.stage));
         p += sizeof(s->cfg.stage);
@@ -352,13 +361,15 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         int first = !s->is_host && !s->session_id && s->state == NP_CONNECTING;
         if (!s->selection || proto != NP_PROTO_VERSION || !sid ||
             (!first && (s->state != NP_SELECT || sid != s->session_id)) ||
-            len != HDR + 14 + (s->is_host ? 0 : (int)sizeof(s->cfg.stage))) return;
+            len != HDR + 18 + (s->is_host ? 0 : (int)sizeof(s->cfg.stage))) return;
         uint32_t seq = G32(&p);
         uint32_t ack = G32(&p);
         NpPick pick;
         pick.fighter = G32(&p);
         pick.palette = G8(&p);
         pick.locked = G8(&p);
+        pick.vote = G32(&p);
+        if (pick.vote && !pick.locked) return;
         if (ack > s->pick_tx || seq <= s->pick_rx || pick.palette > 12 || pick.locked > 1 ||
             (pick.locked && (!pick.fighter || !pick.palette))) return;
         if (first) {
@@ -375,7 +386,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         return;
     }
     if (type == T_CONFIG && s->selection) {
-        if (s->is_host || !s->session_id || sid != s->session_id || !s->picks[1].locked || !s->picks[0].locked) return;
+        if (s->is_host || !s->session_id || sid != s->session_id || !s->picks[1].vote || !s->picks[0].vote) return;
         if (s->state == NP_SELECT) s->state = NP_CONNECTING;
     }
     if (s->state == NP_REMATCH && !s->is_host && s->accepted &&
