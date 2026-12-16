@@ -12,6 +12,7 @@ int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_DEVICE;
 int g_androidWideWidth, g_glProjection, g_renderTargetSprite;
 SpriteSet *g_renderTarget;
 static SpriteSet buffer;
+static int target_width, target_height;
 static Renderer renderer;
 const Renderer *g_renderer = &renderer;
 static void clear(unsigned int color) {}
@@ -21,7 +22,12 @@ void Error_Printf(const char *fmt, ...) { abort(); }
 void Bgm_Stop(void) {}
 int Bgm_Load(const BgmInfo *info) { abort(); }
 int SpriteSet_Free(SpriteSet *set) { return 1; }
-SpriteSet *Screen_Create(int depth, int w, int h) { return &buffer; }
+SpriteSet *Screen_Create(int depth, int w, int h)
+{
+    target_width = w;
+    target_height = h;
+    return &buffer;
+}
 int Gfx_SetRenderTarget(SpriteSet *target, int index) { g_renderTarget = target; return 1; }
 
 int main(void)
@@ -46,8 +52,8 @@ int main(void)
     stage->zoffset = 190;
     stage->startzoom = stage->zoomout = 1;
     game.camera_zoom = game.stage_scale = 1;
-    const int heights[] = {540, 720, 900};
-    for (int i = 0; i < 3; i++) {
+    const int heights[] = {540, 720, 900, 1080};
+    for (unsigned i = 0; i < sizeof(heights) / sizeof(heights[0]); ++i) {
         int h = heights[i], base = h * 16 / 9, wide = h * 20 / 9;
         game.game_height = h;
         game.game_width = base;
@@ -56,6 +62,7 @@ int main(void)
         stage->boundright = 150;
         CHECK(Stage_Activate(stage));
         CHECK(game.game_coord[0] == wide && game.game_coord[1] == h);
+        CHECK(target_width == wide && target_height == h);
         Coord world;
         Coord_ScreenToGame(&world, wide / 2 + 64, 0, 0, 1, 0, 0);
         CHECK(world.x == 64 && g_gameCoord[0] == base);
@@ -186,6 +193,7 @@ int main(void)
         g_androidWideWidth = 0;
         CHECK(Stage_Activate(stage));
         CHECK(game.game_coord[0] == base && game.game_coord[1] == h);
+        CHECK(target_width == base && target_height == h);
     }
     /* The sewer has two animated layers whose opaque rows overlap,
      * even though neither one covers the full height on its own. */

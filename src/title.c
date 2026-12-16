@@ -1464,25 +1464,25 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             }
             if (r != g_androidVideoRenderer) {
                 g_androidVideoRenderer = r;
-                g_androidVideoDirty = 1;
+                g_androidVideoDirty |= VIDEO_DIRTY_RENDERER;
             }
         } else if (item == 1) {
             int r = g_androidVideoRes;
             if (r < 0) {
                 if (left || right) {
-                    r = 1;      /* a size the menu does not offer: the first move picks the middle preset */
+                    r = VIDEO_RES_720P;      /* start at the default preset for custom sizes */
                 }
             } else {
                 if (left && r > 0) {
                     r--;
                 }
-                if (right && r < 2) {
+                if (right && r < VIDEO_RES_COUNT - 1) {
                     r++;
                 }
             }
             if (r != g_androidVideoRes) {
                 g_androidVideoRes = r;
-                g_androidVideoDirty = 1;
+                g_androidVideoDirty |= VIDEO_DIRTY_RESOLUTION;
             }
         } else if (item == 2 && (left || right)) {
             g_androidAdaptScreen = (g_androidAdaptScreen + (right ? 1 : -1) + FORMAT_COUNT) % FORMAT_COUNT;
@@ -1726,7 +1726,7 @@ static int Options_TabValue(const OptionLink *row, int side, char text[64])
             Options_VideoResolution(g_androidVideoRes, &w, &h);
             snprintf(text, 64, "%ix%i", w, h);
         }
-        return g_androidVideoRes < 0 ? 0 : g_androidVideoRes * 10;
+        return g_androidVideoRes < 0 ? 0 : g_androidVideoRes * 20 / (VIDEO_RES_COUNT - 1);
     }
     return -1;
 }
@@ -1773,8 +1773,17 @@ static void Options_DrawTabs(OptionsState *st)
             "Adapt to stage art and soften the edges", "Classic 4:3 fight view",
             "Widescreen 16:9 fight view", "Fill the screen by stretching the image"
         };
-        MotifUI_Text(g_androidVideoDirty ? "Restart for renderer or resolution" : tips[g_androidAdaptScreen],
-                     640, 600, 495, 23, 0);
+        char resolution_tip[80];
+        const char *tip = tips[g_androidAdaptScreen];
+        if (ui->row == 1) {
+            snprintf(resolution_tip, sizeof(resolution_tip), "Active base %dx%d%s",
+                     g_game->game_width, g_game->game_height,
+                     Options_VideoResolutionPending() ? " - restart to apply" : "");
+            tip = resolution_tip;
+        } else if (g_androidVideoDirty & VIDEO_DIRTY_RENDERER) {
+            tip = "Restart for renderer";
+        }
+        MotifUI_Text(tip, 640, 600, 495, 23, 0);
     }
     if (ui->entered && ui->tab == TAB_INPUT && !ui->controller && s_android_pads == 0)
         MotifUI_Text("Connect a gamepad for joystick config", 640, 593, 465, 24, 0);
@@ -1997,7 +2006,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     if (menu == OPTIONS_MENU_VIDEO) {
         /* the note sits in the blank row before "Return to Options" */
-        Font_DrawText(g_androidVideoDirty ? "Restart for renderer or resolution" : "Screen format applies live", font, box_x + box_w / 2, 3 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+        Font_DrawText((g_androidVideoDirty || Options_VideoResolutionPending()) ? "Restart for renderer or resolution" : "Screen format applies live", font, box_x + box_w / 2, 3 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
     }
 #endif
 

@@ -538,10 +538,11 @@ int Config_Load(void)
 /* MUGEN-UNLEASHED (D-070): the Video Config menu of the Options screen. Same keys and presets as the app's Video screen (VideoCfg.kt). */
 int g_androidAdaptScreen, g_androidFormatDirty;
 int g_androidVideoRenderer;
-int g_androidVideoRes = 1;
+int g_androidVideoRes = VIDEO_RES_720P;
 int g_androidVideoDirty;
-static const int s_androidResW[3] = { 960, 1280, 1600 };
-static const int s_androidResH[3] = { 540, 720, 900 };
+static const int s_androidRes[VIDEO_RES_COUNT][2] = {
+    {960, 540}, {1280, 720}, {1600, 900}, {1920, 1080}
+};
 
 const char *Options_FormatName(int format)
 {
@@ -558,11 +559,17 @@ const char *Options_VideoRendererName(int renderer)
 
 void Options_VideoResolution(int res, int *w, int *h)
 {
-    if (res < 0 || res > 2) {
-        res = 1;
-    }
-    *w = s_androidResW[res];
-    *h = s_androidResH[res];
+    if ((unsigned)res >= VIDEO_RES_COUNT) res = VIDEO_RES_720P;
+    *w = s_androidRes[res][0];
+    *h = s_androidRes[res][1];
+}
+
+int Options_VideoResolutionPending(void)
+{
+    if (g_androidVideoRes < 0) return 0;
+    int w, h;
+    Options_VideoResolution(g_androidVideoRes, &w, &h);
+    return w != g_game->game_width || h != g_game->game_height;
 }
 
 /* Reads the renderer and the game size from an open mugen.cfg (the file's values, not the running ones). */
@@ -585,8 +592,8 @@ static void Options_VideoReadIni(Ini *ini)
         Ini_GetInt(ini, "gamewidth", &w);
         Ini_GetInt(ini, "gameheight", &h);
     }
-    for (i = 0; i < 3; i++) {
-        if (w == s_androidResW[i] && h == s_androidResH[i]) {
+    for (i = 0; i < VIDEO_RES_COUNT; i++) {
+        if (w == s_androidRes[i][0] && h == s_androidRes[i][1]) {
             g_androidVideoRes = i;
         }
     }
@@ -609,43 +616,55 @@ void Options_VideoRead(void)
     }
 }
 
-/* Options_Save: writes the video choices, but only after the user changed them (an unknown value of the file is left alone). */
-static void Options_VideoWrite(Ini *ini)
+/* Add missing keys to the editable source, immediately after the group
+ * header. Ini_SetValuef only replaces existing keys. */
+static void Options_VideoSet(Ini *ini, const char *key, const char *value)
 {
-    int w, h;
-
-    if (g_androidFormatDirty && Ini_SelectGroup(ini, "Video") >= 0) {
-        if (Ini_FindKeyLine(ini, "AdaptScreen") >= 0) {
-            if (Ini_SetValuef(ini, "AdaptScreen", "%d", g_androidAdaptScreen) != 1)
-                Error_Fatal("Unable to save screen format");
-        } else {
-            /* Older configs lack this key. Insert directly after the original
-             * section header in the editable source used by Ini_Save. */
-            char **header = &ini->src->src_lines[ini->src->line_map[ini->group_line - 1]];
-            size_t size = strlen(*header) + 32;
-            char *updated = malloc(size);
-            if (!updated) Error_Fatal("Unable to save screen format");
-            snprintf(updated, size, "%s\nAdaptScreen = %d", *header, g_androidAdaptScreen);
-            free(*header);
-            *header = updated;
-        }
-        g_androidFormatDirty = 0;
-    }
-    if (!g_androidVideoDirty) {
+    if (Ini_FindKeyLine(ini, key) >= 0) {
+        if (Ini_SetValuef(ini, key, "%s", value) != 1)
+            Error_Fatal("Unable to save %s", key);
         return;
     }
-    Options_VideoResolution(g_androidVideoRes, &w, &h);
+    char **header = &ini->src->src_lines[ini->src->line_map[ini->group_line - 1]];
+    size_t size = strlen(*header) + strlen(key) + strlen(value) + 5;
+    char *updated = malloc(size);
+    if (!updated) Error_Fatal("Unable to save %s", key);
+    snprintf(updated, size, "%s\n%s = %s", *header, key, value);
+    free(*header);
+    *header = updated;
+}
+
+/* Options_Save: write only the choices the user changed. */
+static void Options_VideoWrite(Ini *ini)
+{
     if (Ini_SelectGroup(ini, "Video") != -1) {
-        Ini_SetValuef(ini, "RenderMode", "%s", Options_VideoRendererName(g_androidVideoRenderer));
-        Ini_SetValuef(ini, "Width", "%i", w);
-        Ini_SetValuef(ini, "Height", "%i", h);
+        if (g_androidFormatDirty) {
+            char value[16];
+            snprintf(value, sizeof(value), "%d", g_androidAdaptScreen);
+            Options_VideoSet(ini, "AdaptScreen", value);
+            g_androidFormatDirty = 0;
+        }
+        if (g_androidVideoDirty & VIDEO_DIRTY_RENDERER)
+            Options_VideoSet(ini, "RenderMode", Options_VideoRendererName(g_androidVideoRenderer));
     }
-    if (Ini_SelectGroup(ini, "Config") != -1) {
-        Ini_SetValuef(ini, "GameWidth", "%i", w);
-        Ini_SetValuef(ini, "GameHeight", "%i", h);
+    if (g_androidVideoDirty & VIDEO_DIRTY_RESOLUTION) {
+        int w, h;
+        char width[16], height[16];
+        Options_VideoResolution(g_androidVideoRes, &w, &h);
+        snprintf(width, sizeof(width), "%d", w);
+        snprintf(height, sizeof(height), "%d", h);
+        if (Ini_SelectGroup(ini, "Video") != -1) {
+            /* These optional window settings follow the internal resolution. */
+            Ini_SetValuef(ini, "Width", "%i", w);
+            Ini_SetValuef(ini, "Height", "%i", h);
+        }
+        if (Ini_SelectGroup(ini, "Config") != -1) {
+            Options_VideoSet(ini, "GameWidth", width);
+            Options_VideoSet(ini, "GameHeight", height);
+        }
+        Log_Printf("android: resolution %ix%i saved (applies at the next start).\n", w, h);
     }
     g_androidVideoDirty = 0;
-    Log_Printf("android: video config saved: %s %ix%i (applies at the next start).\n", Options_VideoRendererName(g_androidVideoRenderer), w, h);
 }
 #endif
 
@@ -665,8 +684,8 @@ void Options_SetDefaults(void)
     g_androidAdaptScreen = FORMAT_SMART;
     g_androidFormatDirty = 1;
     g_androidVideoRenderer = 0;     /* System, 1280x720 (written to the file by "Save") */
-    g_androidVideoRes = 1;
-    g_androidVideoDirty = 1;
+    g_androidVideoRes = VIDEO_RES_720P;
+    g_androidVideoDirty = VIDEO_DIRTY_RENDERER | VIDEO_DIRTY_RESOLUTION;
 #endif
 }
 

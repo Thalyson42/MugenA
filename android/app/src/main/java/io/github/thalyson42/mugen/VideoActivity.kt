@@ -22,7 +22,8 @@ class VideoActivity : Activity() {
     private val presets = arrayOf(
         Preset("960 x 540 (mais leve)", 960, 540),
         Preset("1280 x 720 (padrão)", 1280, 720),
-        Preset("1600 x 900 (mais pesado)", 1600, 900),
+        Preset("1600 x 900 (900p)", 1600, 900),
+        Preset("1920 x 1080 (1080p)", 1920, 1080),
     )
 
     private lateinit var cfg: File
@@ -59,7 +60,7 @@ class VideoActivity : Activity() {
         }
 
         col.addView(TextView(this).apply { textSize = 18f; this.text = "Resolução interna do jogo"; setPadding(0, 32, 0, 8) })
-        col.addView(TextView(this).apply { textSize = 14f; this.text = "Higher resolutions render more pixels and can improve sharpness." })
+        col.addView(TextView(this).apply { textSize = 14f; this.text = "Uma resolução maior renderiza mais pixels. A nitidez também depende da tela e dos sprites." })
         val curW = VideoCfg.get(text, "Config", "GameWidth")?.toIntOrNull()
         val curH = VideoCfg.get(text, "Config", "GameHeight")?.toIntOrNull()
         val resGroup = RadioGroup(this)

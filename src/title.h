@@ -227,11 +227,14 @@ extern int g_androidDisplayWidth;
 const char *Options_FormatName(int format);
 extern int g_androidWideWidth; /* active output width, zero for original framing */
 extern int g_androidVideoRenderer;      /* 0 System, 1 GLES, 2 Vulkan */
-extern int g_androidVideoRes;           /* 0 960x540, 1 1280x720, 2 1600x900, -1 another size set in the file */
+enum { VIDEO_RES_540P, VIDEO_RES_720P, VIDEO_RES_900P, VIDEO_RES_1080P, VIDEO_RES_COUNT };
+enum { VIDEO_DIRTY_RENDERER = 1, VIDEO_DIRTY_RESOLUTION = 2 };
+extern int g_androidVideoRes;           /* preset index, or -1 for a custom size */
 extern int g_androidVideoDirty;
 void Options_VideoRead(void);
 const char *Options_VideoRendererName(int renderer);
 void Options_VideoResolution(int res, int *w, int *h);
+int Options_VideoResolutionPending(void);
 #endif
 
 #endif /* MUGEN_TITLE_H */
