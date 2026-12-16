@@ -113,6 +113,28 @@ int main(void)
         backing.mostly_opaque = 1;
         CHECK(Stage_Activate(stage) && game.game_coord[0] == base * 390 / 320);
         CHECK(bg.smartfit_backdrop == &layer);
+        /* With a floor spanning both original camera edges, the skyline
+         * can be continued behind the real extra scenery. */
+        BgElem pair[] = {layer, {.enabled=1, .visible=1, .mask=1, .sprite=1,
+            .scalestart_x=1, .scalestart_y=1, .delta_x=-1, .delta_y=-1, .start_x=5}};
+        pair[0].delta_x = -.16f;
+        Sprite art_pair[] = {backing, {.x=384, .w=768, .h=240}};
+        KeyedArraySlot slots[] = {slot, slot};
+        layers.data = (unsigned char *)pair;
+        images.data = (unsigned char *)art_pair;
+        layers.slots = images.slots = slots;
+        layers.capacity = images.capacity = 2;
+        layers.last = images.last = 1;
+        stage->boundleft = -219;
+        stage->boundright = 229;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == wide);
+        CHECK(bg.smartfit_backdrop == pair);
+        art_pair[1].w--;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == base * 390 / 320);
+        layers.data = (unsigned char *)&layer;
+        images.data = (unsigned char *)&backing;
+        layers.capacity = images.capacity = 1;
+        layers.last = images.last = 0;
         ctrl.ids[0] = 0;
         CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
         CHECK(bg.smartfit_backdrop == NULL);

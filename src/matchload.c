@@ -696,6 +696,49 @@ static int SmartStageWidth(const Stage *stage, int base, int requested)
     return covered ? (int)fmax(base, floor(limit)) : base;
 }
 
+static int SmartStageControlled(const Bg *bg, const BgElem *e)
+{
+    for (int j = 0; j < bg->ctrl_count; ++j) {
+        const BgCtrl *ctrl = &bg->ctrls[j];
+        if (ctrl->ids[0] == -1) return 1;
+        for (int k = 0; k < BGCTRL_MAX_IDS && ctrl->ids[k] != -1; ++k)
+            if (ctrl->ids[k] == e->id) return 1;
+    }
+    return 0;
+}
+
+/* A floor moving with the fighters can expose more of the stage than the
+ * distant skyline. Camera_Set moves the centre inward as the view widens,
+ * so the two outer edges stay at the original world bounds. */
+static int SmartStageHasWideFloor(const Stage *stage, int first)
+{
+    const Bg *bg = stage->bg;
+    const KeyedArray *layers = bg->elems;
+    double half = stage->unit * .5 / stage->zoomout;
+    for (int i = first; i <= layers->last && i < layers->capacity; ++i) {
+        if (!layers->slots[i].used) continue;
+        const BgElem *e = (const BgElem *)(layers->data + i * layers->elem_size);
+        if (e->layer || !e->visible || !e->enabled || e->type != BG_TYPE_NORMAL ||
+            e->delta_x != -1 || e->delta_y != -1 || e->window || e->positionlink ||
+            e->velocity_x || e->velocity_y || e->sinx_amp || e->siny_amp ||
+            e->scaledelta_x || e->scaledelta_y || e->tile_x || e->tile_y ||
+            (e->trans != -1 && e->trans != TRANS_NONE) || SmartStageControlled(bg, e))
+            continue;
+        const KeyedArray *sprites = bg->sprites->sprites;
+        if ((unsigned)e->sprite >= (unsigned)sprites->capacity || !sprites->slots[e->sprite].used)
+            continue;
+        const Sprite *spr = (const Sprite *)(sprites->data + e->sprite * sprites->elem_size);
+        double left = (e->start_x - spr->x * e->scalestart_x) * stage->xscale;
+        double right = left + spr->w * e->scalestart_x * stage->xscale;
+        double top = (e->start_y - spr->y * e->scalestart_y) * stage->yscale;
+        double bottom = top + spr->h * e->scalestart_y * stage->yscale;
+        if (left <= stage->boundleft - half && right >= stage->boundright + half &&
+            top <= stage->zoffset && bottom >= stage->height)
+            return 1;
+    }
+    return 0;
+}
+
 /* If the normal rules fell back to base, look for a masked, nearly opaque
  * backing image that can extend into the added margins. Use only the first
  * drawn layer so foreground tiles and decorative overlays never repeat. */
@@ -718,14 +761,7 @@ static int SmartStageBackdrop(Stage *stage, int base, int requested)
             e->scalestart_x <= 0 || e->scalestart_y <= 0)
             return base;
 
-        /* Controllers on other elements, such as cars in the backdrop,
-         * don't make this sprite move or disappear. */
-        for (int j = 0; j < bg->ctrl_count; ++j) {
-            const BgCtrl *ctrl = &bg->ctrls[j];
-            if (ctrl->ids[0] == -1) return base;
-            for (int k = 0; k < BGCTRL_MAX_IDS && ctrl->ids[k] != -1; ++k)
-                if (ctrl->ids[k] == e->id) return base;
-        }
+        if (SmartStageControlled(bg, e)) return base;
 
         const KeyedArray *sprites = bg->sprites->sprites;
         if ((unsigned)e->sprite >= (unsigned)sprites->capacity || !sprites->slots[e->sprite].used)
@@ -744,6 +780,15 @@ static int SmartStageBackdrop(Stage *stage, int base, int requested)
             top + art_height < height * .875)
             return base;
 
+        /* Bg_DrawSmartFitSides supplies one reflected copy per edge.
+         * Check its reach even at the extremes of the camera travel. */
+        if (requested > art_width && SmartStageHasWideFloor(stage, i + 1)) {
+            double pan = e->delta_x * base / stage->unit;
+            double max_left = left + fmax(stage->boundleft * pan, stage->boundright * pan);
+            double min_right = left + art_width + fmin(stage->boundleft * pan, stage->boundright * pan);
+            double reach = art_width + fmin(-max_left, min_right);
+            art_width = fmax(art_width, 2 * reach);
+        }
         int width = (int)floor(fmin(art_width, requested));
         if (width > base) bg->smartfit_backdrop = e;
         return width;

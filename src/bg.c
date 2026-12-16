@@ -1134,10 +1134,20 @@ static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, const DrawParams *dp)
     if (base < 1 || g_targetWidth <= base || dp->scale_x <= 0 || dp->scale_y <= 0)
         return;
 
+    /* Large, slower scenery layers (and matching light overlays) may end
+     * before the floor. Only reflect them horizontally at their own edge. */
+    int distant = e == bg->smartfit_backdrop;
+    if (!distant && (e->layer || !e->mask || e->tile_x || e->tile_y || e->window ||
+        e->positionlink || e->velocity_x || e->velocity_y || e->vel_x || e->vel_y ||
+        e->sinx_amp || e->siny_amp || fabs(e->delta_x) >= 1 ||
+        e->width * dp->scale_x <= base || e->height * dp->scale_y < g_targetHeight))
+        return;
+
     const Sprite *spr = Bg_SpriteAt(bg->sprites, e->sprite);
     float axis_x = spr->x * dp->scale_x, axis_y = spr->y * dp->scale_y;
     float left = dp->x - axis_x, top = dp->y - axis_y;
     float width = spr->w * dp->scale_x, height = spr->h * dp->scale_y;
+    if (!distant && left <= 0 && left + width >= g_targetWidth) return;
     int x1 = g_clipX1, y1 = g_clipY1, x2 = g_clipX2, y2 = g_clipY2;
     int centre_left = g_targetWidth / 2 - base / 2;
     int centre_right = centre_left + base;
@@ -1150,7 +1160,7 @@ static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, const DrawParams *dp)
             float tile_x = left + col * width;
             if (tile_x + width <= from || tile_x >= to) continue;
             for (int row = -1; row <= 1; ++row) {
-                if (!col && !row) continue;
+                if ((!col && !row) || (!distant && row)) continue;
                 float tile_y = top + row * height;
                 if (tile_y + height <= y1 || tile_y >= y2) continue;
                 DrawParams mirror = *dp;
@@ -1222,7 +1232,7 @@ void BgElem_Draw(BgElem *e, Bg *bg)
     switch (e->type) {
     case BG_TYPE_NORMAL:
 #ifdef MUGEN_PLATFORM_ANDROID
-        if (e == bg->smartfit_backdrop && bg == g_game->stage_bg && g_game->screen_kind == 4)
+        if (bg->smartfit_backdrop && bg == g_game->stage_bg && g_game->screen_kind == 4)
             Bg_DrawSmartFitSides(bg, e, &dp);
 #endif
         if (e->tile_x == 0 && e->tile_y == 0) {
