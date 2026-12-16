@@ -48,6 +48,9 @@ typedef struct Sprite {
     int pal_index;          /* 0x30 slot in SpriteSet.palettes, -1 for none */
     float scale_x;          /* 0x34 >1 when the texture was downscaled */
     float scale_y;          /* 0x38 */
+#ifdef MUGEN_PLATFORM_ANDROID
+    int mostly_opaque;      /* almost all indices are nonzero before texture upload */
+#endif
 } Sprite;
 MUGEN_ASSERT_OFFSET(Sprite, ncolors, 0x14);
 MUGEN_ASSERT_OFFSET(Sprite, pal_index, 0x30);

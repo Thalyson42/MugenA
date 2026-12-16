@@ -695,6 +695,61 @@ static int SmartStageWidth(const Stage *stage, int base, int requested)
     }
     return covered ? (int)fmax(base, floor(limit)) : base;
 }
+
+/* If the normal rules fell back to base, look for a masked, nearly opaque
+ * backing image that can extend into the added margins. Use only the first
+ * drawn layer so foreground tiles and decorative overlays never repeat. */
+static int SmartStageBackdrop(Stage *stage, int base, int requested)
+{
+    Bg *bg = stage->bg;
+    if (!bg || !bg->elems || !bg->sprites || !bg->sprites->sprites || stage->hires ||
+        stage->zoomout < 1 || stage->xscale <= 0 || stage->yscale <= 0 || g_stage3d.model)
+        return base;
+
+    const KeyedArray *layers = bg->elems;
+    for (int i = layers->first; i >= 0 && i <= layers->last && i < layers->capacity; ++i) {
+        if (!layers->slots[i].used) continue;
+        const BgElem *e = (const BgElem *)(layers->data + i * layers->elem_size);
+        if (e->layer || !e->visible || !e->enabled || e->type == BG_TYPE_DUMMY || e->type == BG_TYPE_H)
+            continue;
+        if (e->type != BG_TYPE_NORMAL || !e->mask || (e->trans != -1 && e->trans != TRANS_NONE) ||
+            e->tile_x || e->tile_y || e->window || e->positionlink || e->scaledelta_x || e->scaledelta_y ||
+            e->velocity_x || e->velocity_y || e->sinx_amp || e->siny_amp ||
+            e->scalestart_x <= 0 || e->scalestart_y <= 0)
+            return base;
+
+        /* Controllers on other elements, such as cars in the backdrop,
+         * don't make this sprite move or disappear. */
+        for (int j = 0; j < bg->ctrl_count; ++j) {
+            const BgCtrl *ctrl = &bg->ctrls[j];
+            if (ctrl->ids[0] == -1) return base;
+            for (int k = 0; k < BGCTRL_MAX_IDS && ctrl->ids[k] != -1; ++k)
+                if (ctrl->ids[k] == e->id) return base;
+        }
+
+        const KeyedArray *sprites = bg->sprites->sprites;
+        if ((unsigned)e->sprite >= (unsigned)sprites->capacity || !sprites->slots[e->sprite].used)
+            return base;
+        const Sprite *spr = (const Sprite *)(sprites->data + e->sprite * sprites->elem_size);
+        double scale_x = base * stage->xscale / stage->unit;
+        double scale_y = base * stage->yscale / stage->unit;
+        double art_width = spr->w * e->scalestart_x * scale_x;
+        double art_height = spr->h * e->scalestart_y * scale_y;
+        double left = (e->start_x - spr->x * e->scalestart_x) * scale_x;
+        double top = (e->start_y - spr->y * e->scalestart_y) * scale_y;
+        int height = g_game->game_height;
+        if (!spr->mostly_opaque || !isfinite(art_width) || !isfinite(art_height) ||
+            art_width <= base || art_height < height || left > -base / 2.0 ||
+            left + art_width < base / 2.0 || top > height / 8.0 ||
+            top + art_height < height * .875)
+            return base;
+
+        int width = (int)floor(fmin(art_width, requested));
+        if (width > base) bg->smartfit_backdrop = e;
+        return width;
+    }
+    return base;
+}
 #endif
 
 /*
@@ -715,6 +770,7 @@ int Stage_Activate(Stage *st)
         return 0;
     }
 #ifdef MUGEN_PLATFORM_ANDROID
+    if (st->bg) st->bg->smartfit_backdrop = NULL;
     if (g_onlineQuickVs) {
         /* Identical pixel rounding and camera edges on both peers, even
          * when their local output resolutions and StageFit settings differ. */
@@ -732,8 +788,10 @@ int Stage_Activate(Stage *st)
         double travel = fmax(0, (double)st->boundright - st->boundleft);
         double capacity = base + travel * base / st->unit * st->zoomout;
         int width = (int)fmin(g_androidWideWidth, capacity);
-        if (g_androidAdaptScreen == FORMAT_SMART && width > base)
-            width = SmartStageWidth(st, base, width);
+        if (g_androidAdaptScreen == FORMAT_SMART && width > base) {
+            int available = SmartStageWidth(st, base, width);
+            width = available > base ? available : SmartStageBackdrop(st, base, width);
+        }
         if (!Game_SetResolution(width, g_game->game_height)) return 0;
         /* game_coord describes the viewport. Stage and character unit
          * conversions use the configured render scale in g_gameCoord[0]. */

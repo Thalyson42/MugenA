@@ -170,6 +170,9 @@ typedef struct Bg {
     int clear_color[3];         /* 0x4C "bgclearcolor" (r = -1: none; magenta with "debugbg") */
     int clear_cur[3];           /* 0x58 clear_color as of the last Bg_Tick / Bg_Reset (Bg_Draw) */
     int legacy;                 /* 0x64 Bg_SetLegacy */
+#ifdef MUGEN_PLATFORM_ANDROID
+    const BgElem *smartfit_backdrop;
+#endif
 } Bg;
 MUGEN_ASSERT_OFFSET(Bg, ticks, 0x2C);
 MUGEN_ASSERT_OFFSET(Bg, elems, 0x40);

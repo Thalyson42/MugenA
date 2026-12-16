@@ -5,6 +5,7 @@
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
 static GameVars game;
+Stage3D g_stage3d;
 GameVars *g_game = &game;
 double g_gameCoord[4], g_glNear, g_glFar, g_glZScale;
 int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_DEVICE;
@@ -79,11 +80,11 @@ int main(void)
         game.stage_fit = 0;
         g_androidAdaptScreen = FORMAT_SMART;
         CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
-        BgElem layer = {.enabled=1, .visible=1, .tile_x=1, .width=320, .scalestart_x=1};
+        BgElem layer = {.enabled=1, .visible=1, .tile_x=1, .width=320, .scalestart_x=1, .scalestart_y=1};
         KeyedArraySlot slot = {.used=1};
         KeyedArray layers = {.capacity=1, .slots=&slot, .data=(unsigned char *)&layer, .elem_size=sizeof(layer)};
         Bg bg = {.elems=&layers};
-        stage->xscale = 1;
+        stage->xscale = stage->yscale = 1;
         stage->bg = &bg;
         CHECK(Stage_Activate(stage) && game.game_coord[0] == wide);
         layer.window = 1;
@@ -91,7 +92,7 @@ int main(void)
         /* A finite layer must cover the entire camera travel, even when
          * the stage bounds alone permit a much wider viewport. */
         Sprite backing = {.x=180, .w=360};
-        KeyedArray images = {.capacity=1, .data=(unsigned char *)&backing, .elem_size=sizeof(backing)};
+        KeyedArray images = {.capacity=1, .slots=&slot, .data=(unsigned char *)&backing, .elem_size=sizeof(backing)};
         SpriteSet set = {.sprites=&images};
         bg.sprites = &set;
         layer.window = layer.tile_x = 0;
@@ -99,6 +100,30 @@ int main(void)
         CHECK(Stage_Activate(stage) && game.game_coord[0] == base * 360 / 320);
         layer.delta_x = 1;
         CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
+        /* A static masked city backdrop can supply the new margins,
+         * even with a controller for a separate decoration. */
+        BgCtrl ctrl = {.ids={1,-1}};
+        bg.ctrls = &ctrl;
+        bg.ctrl_count = 1;
+        layer.mask = 1;
+        layer.trans = -1;
+        layer.id = 0;
+        backing.w = 390;
+        backing.h = 331;
+        backing.mostly_opaque = 1;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == base * 390 / 320);
+        CHECK(bg.smartfit_backdrop == &layer);
+        ctrl.ids[0] = 0;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
+        CHECK(bg.smartfit_backdrop == NULL);
+        ctrl.ids[0] = 1;
+        backing.mostly_opaque = 0;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
+        backing.mostly_opaque = 1;
+        CHECK(Stage_Activate(stage) && bg.smartfit_backdrop == &layer);
+        g_onlineQuickVs = 1;
+        CHECK(Stage_Activate(stage) && bg.smartfit_backdrop == NULL);
+        g_onlineQuickVs = 0;
         stage->bg = NULL;
         for (int mode=0; mode<FORMAT_COUNT; ++mode) {
             g_androidAdaptScreen = mode;

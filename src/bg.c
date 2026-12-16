@@ -1125,6 +1125,51 @@ int BgElem_InitParallax(int tile, BgElem *e, Bg *bg, float width_top, float widt
     return 1;
 }
 
+#ifdef MUGEN_PLATFORM_ANDROID
+/* Paint continuations of the backdrop only in the added side bands. The
+ * normal draw still owns the original frame and all foreground layers. */
+static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, const DrawParams *dp)
+{
+    int base = Ftol(g_gameCoord[0]);
+    if (base < 1 || g_targetWidth <= base || dp->scale_x <= 0 || dp->scale_y <= 0)
+        return;
+
+    const Sprite *spr = Bg_SpriteAt(bg->sprites, e->sprite);
+    float axis_x = spr->x * dp->scale_x, axis_y = spr->y * dp->scale_y;
+    float left = dp->x - axis_x, top = dp->y - axis_y;
+    float width = spr->w * dp->scale_x, height = spr->h * dp->scale_y;
+    int x1 = g_clipX1, y1 = g_clipY1, x2 = g_clipX2, y2 = g_clipY2;
+    int centre_left = g_targetWidth / 2 - base / 2;
+    int centre_right = centre_left + base;
+    for (int side = 0; side < 2; ++side) {
+        int from = side && centre_right > x1 ? centre_right : x1;
+        int to = !side && centre_left < x2 ? centre_left : x2;
+        if (from >= to) continue;
+        Gfx_SetClipRect(from, y1, to, y2);
+        for (int col = -1; col <= 1; ++col) {
+            float tile_x = left + col * width;
+            if (tile_x + width <= from || tile_x >= to) continue;
+            for (int row = -1; row <= 1; ++row) {
+                if (!col && !row) continue;
+                float tile_y = top + row * height;
+                if (tile_y + height <= y1 || tile_y >= y2) continue;
+                DrawParams mirror = *dp;
+                if (col) {
+                    mirror.x = tile_x + width - axis_x - 1;
+                    mirror.flip |= DRAW_FLIP_H;
+                }
+                if (row) {
+                    mirror.y = tile_y + height - axis_y - 1;
+                    mirror.flip |= DRAW_FLIP_V;
+                }
+                Sprite_Draw(bg->sprites, e->sprite, &mirror);
+            }
+        }
+    }
+    Gfx_SetClipRect(x1, y1, x2, y2);
+}
+#endif
+
 /*
  * 0x00473220: draws one element at its Bg_SetCamera place, scaled by its
  * Bg_SetScale scale, inside its window (the clip rectangle is restored
@@ -1176,6 +1221,10 @@ void BgElem_Draw(BgElem *e, Bg *bg)
     dp.masked = e->type == BG_TYPE_ANIM ? 1 : e->mask;
     switch (e->type) {
     case BG_TYPE_NORMAL:
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (e == bg->smartfit_backdrop && bg == g_game->stage_bg && g_game->screen_kind == 4)
+            Bg_DrawSmartFitSides(bg, e, &dp);
+#endif
         if (e->tile_x == 0 && e->tile_y == 0) {
             Sprite_Draw(bg->sprites, e->sprite, &dp);
         } else {

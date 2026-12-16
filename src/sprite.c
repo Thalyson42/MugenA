@@ -94,6 +94,19 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
         format = SPRITE_FORMAT_RAW;
     }
     spr->format = format;
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* Keep the opacity result across both software and GPU sprite storage.
+     * Only images large enough to serve as a stage backdrop are candidates. */
+    if (format == SPRITE_FORMAT_RAW && bpp == 8 && w >= 320 && h >= 240 &&
+        (size_t)w <= size / (size_t)h) {
+        size_t count = (size_t)w * h;
+        size_t transparent = 0, tolerance = count / 100;
+        const unsigned char *indices = data;
+        for (size_t i = 0; i < count && transparent <= tolerance; ++i)
+            transparent += indices[i] == 0;
+        spr->mostly_opaque = transparent <= tolerance;
+    }
+#endif
 
     if (!(flags & SPRITE_INIT_NO_TEXTURE) && gl && format == SPRITE_FORMAT_RAW) {
         void *upload = data;
