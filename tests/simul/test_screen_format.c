@@ -146,6 +146,30 @@ int main(void)
         g_onlineQuickVs = 1;
         CHECK(Stage_Activate(stage) && bg.smartfit_backdrop == NULL);
         g_onlineQuickVs = 0;
+
+        /* Legacy Hires renders 1280-pixel sprites at half scale. A delta
+         * of 2 then tracks the camera, so widening keeps the world edges. */
+        game.stage_fit = 1;
+        stage->hires = 1;
+        stage->xscale = stage->yscale = .5f;
+        stage->zoomin = 1;
+        stage->boundleft = -150;
+        stage->boundright = 150;
+        bg.ctrl_count = 0;
+        layer.mask = 0;
+        layer.delta_x = -2;
+        layer.width = 1280;
+        backing.w = 1280;
+        backing.x = 650;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == wide);
+        CHECK(bg.smartfit_backdrop == NULL);
+        Camera_Set(10000, 0);
+        CHECK(game.screen_right == g_gameCoord[0] * 310 / 320);
+        Camera_Set(0, 0);
+        backing.x = 700;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == h * 4 / 3);
+        stage->hires = 0;
+        game.stage_fit = 0;
         stage->bg = NULL;
         for (int mode=0; mode<FORMAT_COUNT; ++mode) {
             g_androidAdaptScreen = mode;

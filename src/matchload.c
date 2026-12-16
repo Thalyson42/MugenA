@@ -659,9 +659,11 @@ int Stage_Load(Stage *st)
 static int SmartStageWidth(const Stage *stage, int base, int requested)
 {
     const Bg *bg = stage->bg;
-    if (!bg || !bg->elems || stage->xscale <= 0 || stage->hires) return base;
+    if (!bg || !bg->elems || stage->xscale <= 0) return base;
     const KeyedArray *layers = bg->elems;
     double scale = base * stage->xscale / stage->unit;
+    double camera_scale = (stage->hires ? .5 : 1) / stage->xscale;
+    int fixed_zoom = stage->zoomout == 1 && stage->zoomin == 1 && stage->startzoom == 1;
     double limit = requested;
     int covered = 0;
     for (int i = layers->first; i <= layers->last && i < layers->capacity; ++i) {
@@ -687,10 +689,23 @@ static int SmartStageWidth(const Stage *stage, int base, int requested)
         double zoom = fmin(1, 1 + (stage->zoomout - 1) * e->zoomdelta);
         double left = e->start_x - axis * e->scalestart_x;
         double right = left + width * e->scalestart_x;
-        double pan = e->delta_x / stage->xscale;
+        double pan = e->delta_x * camera_scale;
         left += fmax(stage->boundleft * pan, stage->boundright * pan);
         right += fmin(stage->boundleft * pan, stage->boundright * pan);
-        limit = fmin(limit, 2 * fmin(-left, right) * scale * zoom);
+
+        double reach = fmin(-left, right) * scale;
+        double rate = fabs(pan) * stage->xscale;
+        if (fixed_zoom && rate <= 1) {
+            /* A wider view moves both camera centres inward by half the
+             * added width. The layer then moves inward by the same amount
+             * multiplied by its horizontal scroll rate. A layer scrolling
+             * with the camera keeps the same outer world edges at any width. */
+            if (2 * reach < base) return base;
+            if (rate < 1)
+                limit = fmin(limit, base + (2 * reach - base) / (1 - rate));
+        } else {
+            limit = fmin(limit, 2 * reach * zoom);
+        }
         covered = 1;
     }
     return covered ? (int)fmax(base, floor(limit)) : base;
