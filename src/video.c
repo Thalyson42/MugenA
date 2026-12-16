@@ -95,7 +95,7 @@ int Video_PreInit(void)
 }
 
 /*
- * 0x00462920: always returns 1. g_unusedSurface1, g_unusedSurface2 and g_sinTable are
+ * 0x00462920: always returns 1. g_unusedSurface2 and g_sinTable are
  * freed but not cleared.
  */
 int Video_Deinit(void)
@@ -103,8 +103,9 @@ int Video_Deinit(void)
     if (g_renderer->deinit != NULL) {
         g_renderer->deinit();
     }
-    if (g_unusedSurface1 != NULL) {
-        SDL_FreeSurface(g_unusedSurface1);
+    if (g_presentSurface != NULL) {
+        SDL_FreeSurface(g_presentSurface);
+        g_presentSurface = NULL;
     }
     if (g_unusedSurface2 != NULL) {
         SDL_FreeSurface(g_unusedSurface2);
@@ -152,19 +153,19 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
         height = game_height;
     }
 #ifdef MUGEN_PLATFORM_ANDROID
-    if (g_androidWideWidth > 0) {
-        width = g_androidWideWidth;
+    if (g_androidDisplayWidth > 0) {
+        width = g_androidDisplayWidth;
         height = game_height;
     }
 #endif
-    if (g_unusedSurface1 != NULL) {
-        SDL_FreeSurface(g_unusedSurface1);
+    if (g_presentSurface != NULL) {
+        SDL_FreeSurface(g_presentSurface);
+        g_presentSurface = NULL;
     }
     if (g_unusedSurface2 != NULL) {
         SDL_FreeSurface(g_unusedSurface2);
     }
     g_unusedSurface2 = NULL;
-    g_unusedSurface1 = NULL;
     g_screenSurface = NULL;
     g_unused504230 = 0;
     g_unused504234 = 0;

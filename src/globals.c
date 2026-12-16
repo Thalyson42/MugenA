@@ -150,7 +150,7 @@ Ini * g_selectIni; /* 0x00504090 */
 Log * g_log; /* 0x00504094 */
 void * g_richEditLib; /* 0x00504098 */
 int g_screenshotNumber; /* 0x0050409c */
-int g_androidWideWidth;
+int g_androidWideWidth, g_androidDisplayWidth;
 double g_gameCoord[4]; /* 0x005040a0 */
 int g_sysElemSerial; /* 0x005040c0 */
 int * g_gameflowState; /* 0x005040c4 */
@@ -194,7 +194,7 @@ int g_unused504234; /* 0x00504234 */
 int g_glProjection; /* 0x00504238 */
 int * g_sinTable; /* 0x0050423c */
 SDL_Surface * g_screenSurface; /* 0x00504240 */
-SDL_Surface * g_unusedSurface1; /* 0x00504244 */
+SDL_Surface * g_presentSurface; /* 0x00504244 */
 SDL_Surface * g_unusedSurface2; /* 0x00504248 */
 int g_unused50424C; /* 0x0050424c */
 unsigned int g_videoFlags; /* 0x00504250 */

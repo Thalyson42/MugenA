@@ -1,11 +1,13 @@
 /* Real stage activation, world projection and motif target restoration. */
 #include "mugen.h"
+#include "screen_format.h"
 #include <stdlib.h>
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
 static GameVars game;
 GameVars *g_game = &game;
 double g_gameCoord[4], g_glNear, g_glFar, g_glZScale;
+int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_DEVICE;
 int g_androidWideWidth, g_glProjection, g_renderTargetSprite;
 SpriteSet *g_renderTarget;
 static SpriteSet buffer;
@@ -23,6 +25,18 @@ int Gfx_SetRenderTarget(SpriteSet *target, int index) { g_renderTarget = target;
 
 int main(void)
 {
+    Sprite art = {.w=320, .h=240};
+    DrawParams frame = {.scale_x=3, .scale_y=3, .scale2_x=1, .scale2_y=1,
+                        .width_ratio=1, .top_stretch=1, .bottom_stretch=1};
+    DrawParams draw = frame;
+    CHECK(Screen_CoverBackdrop(&draw, &frame, &art, 1600, 720));
+    CHECK(draw.x == 0 && draw.y == -240 && draw.scale_x == 5 && draw.scale_y == 5);
+    CHECK(frame.scale_x == 3 && frame.y == 0);
+    art.h = 120;
+    CHECK(!Screen_CoverBackdrop(&draw, &frame, &art, 1600, 720));
+    art.h = 240;
+    frame.angle = 45;
+    CHECK(!Screen_CoverBackdrop(&draw, &frame, &art, 1600, 720));
     Stage *stage = &game.stage;
     game.motif_coord[0] = 1280;
     stage->loaded = 1;
@@ -63,6 +77,41 @@ int main(void)
         CHECK(Stage_Activate(stage));
         CHECK(g_gameCoord[0] == h * 4 / 3 && game.game_coord[0] == wide);
         game.stage_fit = 0;
+        g_androidAdaptScreen = FORMAT_SMART;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
+        BgElem layer = {.enabled=1, .visible=1, .tile_x=1, .width=320, .scalestart_x=1};
+        KeyedArraySlot slot = {.used=1};
+        KeyedArray layers = {.capacity=1, .slots=&slot, .data=(unsigned char *)&layer, .elem_size=sizeof(layer)};
+        Bg bg = {.elems=&layers};
+        stage->xscale = 1;
+        stage->bg = &bg;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == wide);
+        layer.window = 1;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
+        /* A finite layer must cover the entire camera travel, even when
+         * the stage bounds alone permit a much wider viewport. */
+        Sprite backing = {.x=180, .w=360};
+        KeyedArray images = {.capacity=1, .data=(unsigned char *)&backing, .elem_size=sizeof(backing)};
+        SpriteSet set = {.sprites=&images};
+        bg.sprites = &set;
+        layer.window = layer.tile_x = 0;
+        layer.width = backing.w;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == base * 360 / 320);
+        layer.delta_x = 1;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
+        stage->bg = NULL;
+        for (int mode=0; mode<FORMAT_COUNT; ++mode) {
+            g_androidAdaptScreen = mode;
+            g_onlineQuickVs = 1;
+            CHECK(Stage_Activate(stage));
+            CHECK(game.game_coord[0] == 1280 && game.game_coord[1] == 720 && g_gameCoord[0] == 1280);
+            g_onlineQuickVs = 0;
+        }
+        g_androidAdaptScreen = FORMAT_4_3;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == h * 4 / 3);
+        g_androidAdaptScreen = FORMAT_16_9;
+        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
+        g_androidAdaptScreen = FORMAT_DEVICE;
         g_androidWideWidth = 0;
         CHECK(Stage_Activate(stage));
         CHECK(game.game_coord[0] == base && game.game_coord[1] == h);

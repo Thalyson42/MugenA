@@ -1485,7 +1485,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
                 g_androidVideoDirty = 1;
             }
         } else if (item == 2 && (left || right)) {
-            g_androidAdaptScreen = !g_androidAdaptScreen;
+            g_androidAdaptScreen = (g_androidAdaptScreen + (right ? 1 : -1) + FORMAT_COUNT) % FORMAT_COUNT;
             g_androidFormatDirty = 1;
         }
         if (key == SDLK_ESCAPE || g_quitRequested) {
@@ -1717,8 +1717,8 @@ static int Options_TabValue(const OptionLink *row, int side, char text[64])
             return g_androidVideoRenderer * 10;
         }
         if (i == 2) {
-            strcpy(text, g_androidAdaptScreen ? "Fit device" : "Original");
-            return g_androidAdaptScreen ? 20 : 0;
+            strcpy(text, Options_FormatName(g_androidAdaptScreen));
+            return g_androidAdaptScreen * 20 / (FORMAT_COUNT - 1);
         }
         if (g_androidVideoRes < 0) strcpy(text, "Custom");
         else {
@@ -1767,8 +1767,15 @@ static void Options_DrawTabs(OptionsState *st)
             if (focused) MotifUI_Meter(level);
         }
     }
-    if (ui->entered && ui->tab == TAB_VIDEO)
-        MotifUI_Text("Restart to apply", 640, 600, 384, 25, 0);
+    if (ui->entered && ui->tab == TAB_VIDEO) {
+        static const char *const tips[FORMAT_COUNT] = {
+            "Use the original game and stage settings", "Show more of the stage where possible",
+            "Adapt to stage art and soften the edges", "Classic 4:3 fight view",
+            "Widescreen 16:9 fight view", "Fill the screen by stretching the image"
+        };
+        MotifUI_Text(g_androidVideoDirty ? "Restart for renderer or resolution" : tips[g_androidAdaptScreen],
+                     640, 600, 495, 23, 0);
+    }
     if (ui->entered && ui->tab == TAB_INPUT && !ui->controller && s_android_pads == 0)
         MotifUI_Text("Connect a gamepad for joystick config", 640, 593, 465, 24, 0);
     if (st->prompt) {
@@ -1959,7 +1966,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                         sprintf(text, "%ix%i", w, h);
                     }
                 } else if (i == 2) {
-                    strcpy(text, g_androidAdaptScreen ? "Fit device" : "Original");
+                    strcpy(text, Options_FormatName(g_androidAdaptScreen));
                 }
 #endif
             } else if (menu == OPTIONS_MENU_TEAM) {
@@ -1990,7 +1997,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     if (menu == OPTIONS_MENU_VIDEO) {
         /* the note sits in the blank row before "Return to Options" */
-        Font_DrawText("Restart the app to apply", font, box_x + box_w / 2, 3 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+        Font_DrawText(g_androidVideoDirty ? "Restart for renderer or resolution" : "Screen format applies live", font, box_x + box_w / 2, 3 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
     }
 #endif
 

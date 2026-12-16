@@ -11,7 +11,7 @@ Branch: `feature/online-rollback-1v1`. Escopo: partida privada 1v1. Times online
 | Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real) |
 | Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). **Nao cobre afterimages, grupos de paleta, paletas proprias de explods e Lua** |
 | Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado; **nunca rodou em aparelho** |
-| Largura logica fixa para "Fit device" | **Nao implementado** (a largura 320 so e comparada no handshake) |
+| Largura logica fixa para "Fit device" | Tela de luta fixa em 1280x720 no Android, validacao em dois aparelhos pendente |
 | Tela "Online" simples (`src/online_menu.c`), sem tema | Implementada (design fica para depois). Aberta por `menu.itemname.online` no menu principal do Android, separada de Watch. Criar partida LAN / Entrar por IP / Voltar, A confirma, B volta, mostra estado, ping e tipo de conexao |
 | EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
 | Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilacao validada so pelo CI do GitHub (NDK), **nada foi executado em aparelho**. Sem APK nesta etapa. |
@@ -90,7 +90,7 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 ## Fit device
 
-`g_androidAdaptScreen` ("Fit device", `src/title.c`) pode alterar a largura visivel e, com isso, os limites de combate. Online: fixar a largura logica (`NpMatchConfig.logical_width`, hoje o valor e apenas comparado no handshake) em um valor igual nos dois lados e deixar so HUD e apresentacao se adaptarem. **Falta ligar isso ao motor.**
+No Android, Stage_Activate usa 1280x720 durante a luta online (g_onlineQuickVs). A apresentacao local pode preencher as bordas ou esticar a imagem sem alterar a camera. O handshake continua comparando NpMatchConfig.logical_width.
 
 ## O que falta para jogar online em dois celulares
 

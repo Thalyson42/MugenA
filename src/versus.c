@@ -88,6 +88,15 @@ int Game_SetResolution(int width, int height)
     }
     Log_Printf("Setting game resolution %ix%i...", width, height);
     g = g_game;
+    /* Keep the active target usable if the new allocation fails. */
+    SpriteSet *replacement = NULL;
+    if (!g->safe_mode_opengl) {
+        replacement = Screen_Create(g->depth, width, height);
+        if (!replacement) {
+            Error_Printf("Can't allocate screen buffer.\n");
+            return 0;
+        }
+    }
     g->game_coord[0] = (double)width;
     g->game_coord[1] = (double)height;
     g->game_coord[2] = (double)((width - 1) / 2);
@@ -103,18 +112,7 @@ int Game_SetResolution(int width, int height)
         SpriteSet_Free(screen);
         g = g_game;
     }
-    g->screen = NULL;
-    if (g->safe_mode_opengl == 0) {
-        int h = Ftol(g->game_coord[1]);
-        int w = Ftol(g->game_coord[0]);
-        SpriteSet *screen = Screen_Create(g->depth, w, h);
-        g_game->screen = screen;
-        if (screen == NULL) {
-            Error_Printf("Can't allocate screen buffer.\n");
-            return 0;
-        }
-    }
-    g = g_game;
+    g->screen = replacement;
     Gfx_SetRenderTarget(g->screen, 0);
     g_gfxClear(0);
     g = g_game;

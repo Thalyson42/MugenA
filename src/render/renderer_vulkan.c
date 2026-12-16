@@ -56,6 +56,7 @@ static void MUGEN_CDECL Vk_Present(SpriteSet *set, int sprite, float x, float y,
     if (surface == NULL) {
         return;
     }
+    surface = Gfx_FitSurface(surface, NULL, x, y, w, h);
     Mugen_WatchdogBeat();
     Mugen_PerfFrame();
     Mugen_PerfEnter(MUGEN_PERF_UPDATE);

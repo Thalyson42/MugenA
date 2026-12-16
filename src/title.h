@@ -216,11 +216,15 @@ typedef void (MUGEN_CDECL *GfxLineFn)(float x1, float y1, float x2, float y2, un
 /* g_gfxPutPixel: one pixel. */
 typedef void (MUGEN_CDECL *GfxPixelFn)(int x, int y, unsigned int color);
 
-#endif /* MUGEN_TITLE_H */
-
 #if defined(MUGEN_PLATFORM_ANDROID)
 /* MUGEN-UNLEASHED (D-070): what Options > Video Config shows; written to mugen.cfg by Options_Save when changed (config.c). */
+/* Persisted AdaptScreen values. Keep 0 and 1 compatible with older installs. */
+enum {
+    FORMAT_ORIGINAL, FORMAT_DEVICE, FORMAT_SMART, FORMAT_4_3, FORMAT_16_9, FORMAT_STRETCH, FORMAT_COUNT
+};
 extern int g_androidAdaptScreen, g_androidFormatDirty;
+extern int g_androidDisplayWidth;
+const char *Options_FormatName(int format);
 extern int g_androidWideWidth; /* active output width, zero for original framing */
 extern int g_androidVideoRenderer;      /* 0 System, 1 GLES, 2 Vulkan */
 extern int g_androidVideoRes;           /* 0 960x540, 1 1280x720, 2 1600x900, -1 another size set in the file */
@@ -229,3 +233,5 @@ void Options_VideoRead(void);
 const char *Options_VideoRendererName(int renderer);
 void Options_VideoResolution(int res, int *w, int *h);
 #endif
+
+#endif /* MUGEN_TITLE_H */

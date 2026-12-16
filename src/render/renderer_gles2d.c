@@ -686,6 +686,32 @@ static void Gles_Swap(void)
  * g_gfxPresent: clears the real window, draws the screen buffer (a texture target) over the game-size view (letterboxed
  * by the GL layer), lets g_gfxPrePresent draw over it, then flips.
  */
+/* Sample narrow strips away from HUD text. Only the margins pay for the
+ * blur, with no readback or extra render target on either GPU backend. */
+static void Gles_Edge(unsigned tex, float x, float y, float w, float h, int vertical, int far_edge)
+{
+    if (w <= 0 || h <= 0) return;
+    GlesSprite q = {
+        .tex = tex, .linear = 1, .v = {x,y, x+w,y, x,y+h, x+w,y+h},
+        .mul = {.35f,.42f,.55f}, .colorbal = .65f, .srcmul = 1.f/9,
+        .blend = GLES_BLEND_CONST, .blend_dst = 1
+    };
+    for (int j = -1; j <= 1; ++j) {
+        for (int i = -1; i <= 1; ++i) {
+            for (int k = 0; k < 4; ++k) {
+                int along = vertical ? k/2 : k%2;
+                int across = vertical ? k%2 : k/2;
+                float u = (far_edge ? .98f : .08f) - .06f * across;
+                float v = .16f + .68f * along;
+                q.tc[k*3] = (vertical ? u : v) + i * .013f;
+                q.tc[k*3+1] = (vertical ? v : u) + j * .016f;
+                q.tc[k*3+2] = 1;
+            }
+            s_gpu->DrawSprite(&q);
+        }
+    }
+}
+
 static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
 {
     SpriteSet *target = g_renderTarget;
@@ -708,7 +734,14 @@ static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float 
         Gfx_SetRenderTarget(NULL, 0);
         s_gpu->SetTarget(0, g_videoWidth, g_videoHeight);
         s_gpu->ClearWindow();
-        s_gpu->Blit(((GlTex *)spr->pixels)->id, x, y, w, h);
+        unsigned tex = ((GlTex *)spr->pixels)->id;
+        if (g_androidAdaptScreen == FORMAT_SMART) {
+            Gles_Edge(tex, 0, 0, x, h, 1, 0);
+            Gles_Edge(tex, x+w, 0, g_videoWidth-x-w, h, 1, 1);
+            Gles_Edge(tex, 0, 0, w, y, 0, 0);
+            Gles_Edge(tex, 0, y+h, w, g_videoHeight-y-h, 0, 1);
+        }
+        s_gpu->Blit(tex, x, y, w, h);
     }
     /* Keep the window pass open across the blit and the overlay. Rebinding
      * the texture between them makes Vulkan start a new, cleared window pass. */

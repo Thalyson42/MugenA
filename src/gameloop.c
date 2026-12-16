@@ -619,6 +619,24 @@ int Game_Draw(ScreenLoop *screen)
 
 /* ------------------------------------------------------------------ the common screen loop */
 
+#ifdef MUGEN_PLATFORM_ANDROID
+static void Screen_ApplyFormat(void)
+{
+    GameVars *g = g_game;
+    int was_wide = MotifUI_WideMenu();
+    int fit = g_androidAdaptScreen == FORMAT_DEVICE || g_androidAdaptScreen == FORMAT_SMART;
+    g_androidWideWidth = fit && g_androidDisplayWidth > g->game_width ? g_androidDisplayWidth : 0;
+    if (!was_wide && !MotifUI_WideMenu()) return;
+    int width = MotifUI_WideMenu() ? g_androidWideWidth : g->game_width;
+    if (width != g_targetWidth) {
+        double scale = g->motif_scale;
+        if (!Game_SetResolution(width, g_targetHeight)) return;
+        g->motif_scale = scale;
+        Gfx_SetClipRect(0, 0, g_targetWidth, g_targetHeight);
+    }
+}
+#endif
+
 /*
  * 0x0040E110: prepares a screen: the motif's coordinate space, empty input
  * queues, the key maps of both players for the menus, an empty system
@@ -671,16 +689,7 @@ int Screen_Init(ScreenLoop *screen)
         System_UnloadMotif();
     }
 #ifdef MUGEN_PLATFORM_ANDROID
-    /* Check after reload so an unavailable interface falls back to the
-     * original motif canvas. Widen only the target, never its artwork scale. */
-    if (MotifUI_WideMenu() && g_androidWideWidth > g_targetWidth) {
-        int width = g_targetWidth, height = g_targetHeight;
-        double scale = g->motif_scale;
-        if (!Game_SetResolution(g_androidWideWidth, height))
-            Game_SetResolution(width, height);
-        g->motif_scale = scale;
-        Gfx_SetClipRect(0, 0, g_targetWidth, g_targetHeight);
-    }
+    Screen_ApplyFormat();
 #endif
     return 1;
 }
@@ -951,6 +960,9 @@ int Screen_Run(ScreenLoop *screen)
 
     g_game->screen_kind = screen->kind;
     Screen_Init(screen);
+#ifdef MUGEN_PLATFORM_ANDROID
+    int applied_format = g_androidAdaptScreen;
+#endif
     if (screen->inner == 0) {
         Game_LoopInit(screen);
     }
@@ -1000,6 +1012,12 @@ int Screen_Run(ScreenLoop *screen)
         if (screen->update != NULL && g_game->console_open == 0 && !ONLINE_ACTIVE()) {
             screen->update(screen, screen->state);
         }
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (screen->kind == 3 && applied_format != g_androidAdaptScreen) {
+            Screen_ApplyFormat();
+            applied_format = g_androidAdaptScreen;
+        }
+#endif
         Screen_Tick(screen);
         if (screen->inner == 0) {
 #ifdef MUGEN_PLATFORM_ANDROID

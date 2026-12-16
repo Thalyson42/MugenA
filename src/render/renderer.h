@@ -155,6 +155,9 @@ struct SDL_Surface;
 int Soft_TargetCreate(struct Sprite *spr, int depth, int w, int h);
 int Soft_TargetBind(void *texture);
 struct SDL_Surface *Gfx_PresentBegin(struct SpriteSet *set, int sprite);
+#ifdef MUGEN_PLATFORM_ANDROID
+struct SDL_Surface *Gfx_FitSurface(struct SDL_Surface *src, struct SDL_Surface *dst, int x, int y, int w, int h);
+#endif
 void Gfx_PresentEnd(void);
 
 /* Video_OnResize of each renderer (video.c). */

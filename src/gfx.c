@@ -324,28 +324,80 @@ void Gfx_PresentEnd(void)
     }
 }
 
-/*
- * 0x0046BCF0: g_gfxPresent of the System renderer: shows the screen buffer
- * (sprite `sprite` of set) at (x, y), then flips the video surface when
- * double buffered. w and h are only used by the OpenGL renderer's version.
- */
+
+#ifdef MUGEN_PLATFORM_ANDROID
+/* A low-cost ambient border for the CPU renderer. Average several edge
+ * pixels per band so that small sprites and text are never repeated. */
+static void Gfx_Edge(SDL_Surface *src, SDL_Surface *dst, SDL_Rect edge, int vertical, int far_edge)
+{
+    if (!edge.w || !edge.h) return;
+    int length = vertical ? edge.h : edge.w;
+    int bytes = src->format->BytesPerPixel;
+    for (int i = 0; i < length; i += 8) {
+        int r = 0, g = 0, b = 0;
+        for (int k = 0; k < 8; ++k) {
+            double u = (far_edge ? .98 : .02) + (far_edge ? -1 : 1) * k * .008;
+            double v = .16 + .68 * (i+k) / length;
+            int x = (int)((vertical ? u : v) * src->w);
+            int y = (int)((vertical ? v : u) * src->h);
+            Uint32 pixel = 0;
+            Uint8 red, green, blue;
+            memcpy(&pixel, (Uint8 *)src->pixels + y*src->pitch + x*bytes, bytes);
+            SDL_GetRGB(pixel, src->format, &red, &green, &blue);
+            r += red; g += green; b += blue;
+        }
+        SDL_Rect strip = edge;
+        if (vertical) { strip.y += i; strip.h = 8; }
+        else { strip.x += i; strip.w = 8; }
+        SDL_FillRect(dst, &strip, SDL_MapRGB(dst->format, r/24, g/20, b/16));
+    }
+}
+
+SDL_Surface *Gfx_FitSurface(SDL_Surface *src, SDL_Surface *dst, int x, int y, int w, int h)
+{
+    if (!w || !h) { w = src->w; h = src->h; }
+    if (!dst) {
+        if (src->w == g_videoWidth && src->h == g_videoHeight && !x && !y && w == src->w && h == src->h)
+            return src;
+        SDL_PixelFormat *p = src->format;
+        if (g_presentSurface && (g_presentSurface->w != g_videoWidth || g_presentSurface->h != g_videoHeight)) {
+            SDL_FreeSurface(g_presentSurface);
+            g_presentSurface = NULL;
+        }
+        if (!g_presentSurface)
+            g_presentSurface = SDL_CreateRGBSurface(SDL_SWSURFACE, g_videoWidth, g_videoHeight,
+                p->BitsPerPixel, p->Rmask, p->Gmask, p->Bmask, p->Amask);
+        dst = g_presentSurface;
+        if (!dst) return src;
+    }
+    SDL_Rect area = {x, y, w, h};
+    if (w < dst->w || h < dst->h) {
+        SDL_FillRect(dst, NULL, 0);
+        if (g_androidAdaptScreen == FORMAT_SMART && x >= 0 && y >= 0 &&
+            x+w <= dst->w && y+h <= dst->h && src->w >= 8 && src->h >= 8 && w >= 8 && h >= 8) {
+            Gfx_Edge(src, dst, (SDL_Rect){0,0,x,h}, 1, 0);
+            Gfx_Edge(src, dst, (SDL_Rect){x+w,0,dst->w-x-w,h}, 1, 1);
+            Gfx_Edge(src, dst, (SDL_Rect){0,0,w,y}, 0, 0);
+            Gfx_Edge(src, dst, (SDL_Rect){0,y+h,w,dst->h-y-h}, 0, 1);
+        }
+    }
+    if ((w == src->w && h == src->h) || SDL_SoftStretch(src, NULL, dst, &area) < 0)
+        SDL_UpperBlit(src, NULL, dst, &area);
+    return dst;
+}
+#endif
+
+/* 0x0046BCF0: present the System renderer buffer and update the SDL window. */
 void Gfx_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
 {
     SDL_Surface *surface = Gfx_PresentBegin(set, sprite);
-    SDL_Rect dst;
-
-    if (surface == NULL) {
-        return;
-    }
-    dst.x = (Sint16)(int)x;
-    dst.y = (Sint16)(int)y;
-    dst.w = 0;
-    dst.h = 0;
+    if (!surface) return;
 #ifdef MUGEN_PLATFORM_ANDROID
-    if (g_androidWideWidth && surface->w < g_screenSurface->w)
-        SDL_FillRect(g_screenSurface, NULL, 0);
-#endif
+    Gfx_FitSurface(surface, g_screenSurface, x, y, w, h);
+#else
+    SDL_Rect dst = {(Sint16)(int)x, (Sint16)(int)y, 0, 0};
     SDL_UpperBlit(surface, NULL, g_screenSurface, &dst);
+#endif
     SDL_UpdateRect(g_screenSurface, 0, 0, 0, 0);
 #if defined(MUGEN_PLATFORM_ANDROID) && defined(MUGEN_ANDROID_DIAG)
     Gfx_AndroidDebugFrame(surface, g_screenSurface);

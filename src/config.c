@@ -233,18 +233,16 @@ int Config_Load(void)
     Ini_GetInt(ini, "vretrace", &g_game->vretrace);
     Ini_GetInt(ini, "keepaspect", &g_game->keep_aspect);
 #ifdef MUGEN_PLATFORM_ANDROID
-    int adapt = 0;
-    g_androidWideWidth = 0;
-    Ini_GetInt(ini, "AdaptScreen", &adapt);
-    if (adapt && g->game_width > 0 && g->game_height > 0) {
-        const SDL_VideoInfo *display = SDL_GetVideoInfo();
-        if (display && display->current_w > 0 && display->current_h > 0) {
-            int w = display->current_w, h = display->current_h;
-            /* Android may report its natural portrait orientation. */
-            int wide = (int)fmin(4096, floor(g->game_height *
-                (double)(w > h ? w : h) / (w > h ? h : w) + .5));
-            if (wide > g->game_width) g_androidWideWidth = wide;
-        }
+    g_androidAdaptScreen = FORMAT_SMART;
+    Ini_GetInt(ini, "AdaptScreen", &g_androidAdaptScreen);
+    if ((unsigned)g_androidAdaptScreen >= FORMAT_COUNT) g_androidAdaptScreen = FORMAT_ORIGINAL;
+    /* Keep the physical output stable while switching the game's viewport. */
+    const SDL_VideoInfo *display = SDL_GetVideoInfo();
+    g_androidDisplayWidth = g->game_width;
+    if (display && display->current_w > 0 && display->current_h > 0) {
+        int w = display->current_w, h = display->current_h;
+        double aspect = (double)(w > h ? w : h) / (w > h ? h : w);
+        g_androidDisplayWidth = (int)fmin(4096, floor(g->game_height * aspect + .5));
     }
 #endif
     Ini_GetInt(ini, "filterindexed", &g_game->filter_indexed);
@@ -545,6 +543,14 @@ int g_androidVideoDirty;
 static const int s_androidResW[3] = { 960, 1280, 1600 };
 static const int s_androidResH[3] = { 540, 720, 900 };
 
+const char *Options_FormatName(int format)
+{
+    static const char *const names[FORMAT_COUNT] = {
+        "Original", "Fit device", "Smart Fit", "4:3", "16:9", "Stretch"
+    };
+    return names[(unsigned)format < FORMAT_COUNT ? format : FORMAT_ORIGINAL];
+}
+
 const char *Options_VideoRendererName(int renderer)
 {
     return renderer == 2 ? "Vulkan" : renderer == 1 ? "GLES" : "System";
@@ -565,10 +571,7 @@ static void Options_VideoReadIni(Ini *ini)
     const char *value;
     int w = 0, h = 0, i;
 
-    g_androidAdaptScreen = 0;
     g_androidFormatDirty = 0;
-    if (Ini_SelectGroup(ini, "Video") >= 0)
-        Ini_GetInt(ini, "AdaptScreen", &g_androidAdaptScreen);
     g_androidVideoRenderer = 0;
     if (Ini_SelectGroup(ini, "Video") != -1 && (value = Ini_GetValue(ini, "RenderMode")) != NULL) {
         if (_stricmp(value, "gles") == 0) {
@@ -659,7 +662,7 @@ void Options_SetDefaults(void)
     g->wav_volume_pct = (int)(g->wav_volume + 0.5);
     g->bgm_volume_pct = (int)(g->bgm_volume + 0.5);
 #if defined(MUGEN_PLATFORM_ANDROID)
-    g_androidAdaptScreen = 0;
+    g_androidAdaptScreen = FORMAT_SMART;
     g_androidFormatDirty = 1;
     g_androidVideoRenderer = 0;     /* System, 1280x720 (written to the file by "Save") */
     g_androidVideoRes = 1;

@@ -16,6 +16,9 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 /* Timer_GetTicks as the original inlines it (Timer_Count included). */
 static int Ml_TimerTicks(void)
@@ -650,6 +653,50 @@ int Stage_Load(Stage *st)
     return 1;
 }
 
+#ifdef MUGEN_PLATFORM_ANDROID
+/* Check the backing art once, before the round. Changing the camera bounds
+ * in response to a moving player or an attack would change the simulation. */
+static int SmartStageWidth(const Stage *stage, int base, int requested)
+{
+    const Bg *bg = stage->bg;
+    if (!bg || !bg->elems || stage->xscale <= 0 || stage->hires) return base;
+    const KeyedArray *layers = bg->elems;
+    double scale = base * stage->xscale / stage->unit;
+    double limit = requested;
+    int covered = 0;
+    for (int i = layers->first; i <= layers->last && i < layers->capacity; ++i) {
+        if (i < 0 || !layers->slots[i].used) continue;
+        const BgElem *e = (const BgElem *)(layers->data + i * layers->elem_size);
+        if (e->layer || !e->visible || !e->enabled || e->type == BG_TYPE_DUMMY || e->type == BG_TYPE_H) continue;
+        if (e->mask && e->type != BG_TYPE_PARALLAX) continue;
+        if (e->window || e->positionlink || e->scaledelta_x || e->scalestart_x <= 0) return base;
+        if (e->tile_x == 1 && e->tilespacing_x <= 0 && e->width + e->tilespacing_x > 0) {
+            covered = 1;
+            continue;
+        }
+        if (e->type == BG_TYPE_ANIM || e->velocity_x || e->sinx_amp || bg->ctrl_count) return base;
+        const KeyedArray *sprites = bg->sprites ? bg->sprites->sprites : NULL;
+        if (!sprites || (unsigned)e->sprite >= (unsigned)sprites->capacity) return base;
+        const Sprite *sprite = (const Sprite *)(sprites->data + e->sprite * sprites->elem_size);
+        double width = e->width, axis = sprite->x;
+        if (e->type == BG_TYPE_PARALLAX) {
+            if (!e->centered) return base;
+            width = fmin(e->width_top, e->width_bottom);
+            axis = width * .5;
+        }
+        double zoom = fmin(1, 1 + (stage->zoomout - 1) * e->zoomdelta);
+        double left = e->start_x - axis * e->scalestart_x;
+        double right = left + width * e->scalestart_x;
+        double pan = e->delta_x / stage->xscale;
+        left += fmax(stage->boundleft * pan, stage->boundright * pan);
+        right += fmin(stage->boundleft * pan, stage->boundright * pan);
+        limit = fmin(limit, 2 * fmin(-left, right) * scale * zoom);
+        covered = 1;
+    }
+    return covered ? (int)fmax(base, floor(limit)) : base;
+}
+#endif
+
 /*
  * 0x00423580: makes the loaded stage the one of the match: its coordinate
  * space, the 3D projection, the screen offset of its zoffset, its
@@ -668,7 +715,15 @@ int Stage_Activate(Stage *st)
         return 0;
     }
 #ifdef MUGEN_PLATFORM_ANDROID
-    if (g_androidWideWidth > 0) {
+    if (g_onlineQuickVs) {
+        /* Identical pixel rounding and camera edges on both peers, even
+         * when their local output resolutions and StageFit settings differ. */
+        if (!Game_SetResolution(1280, 720)) return 0;
+    } else if (g_androidAdaptScreen == FORMAT_4_3 || g_androidAdaptScreen == FORMAT_16_9) {
+        int h = g_game->game_height;
+        int w = (int)floor(h * (g_androidAdaptScreen == FORMAT_4_3 ? 4.0 / 3 : 16.0 / 9) + .5);
+        if (!Game_SetResolution(w, h)) return 0;
+    } else if (g_androidWideWidth > 0 && st->unit > 0) {
         int base = g_game->game_width;
         if (g_game->stage_fit && st->height > 0)
             base = (int)fmax(1, fmin(base, floor(g_game->game_height * st->unit / st->height + .5)));
@@ -677,6 +732,8 @@ int Stage_Activate(Stage *st)
         double travel = fmax(0, (double)st->boundright - st->boundleft);
         double capacity = base + travel * base / st->unit * st->zoomout;
         int width = (int)fmin(g_androidWideWidth, capacity);
+        if (g_androidAdaptScreen == FORMAT_SMART && width > base)
+            width = SmartStageWidth(st, base, width);
         if (!Game_SetResolution(width, g_game->game_height)) return 0;
         /* game_coord describes the viewport. Stage and character unit
          * conversions use the configured render scale in g_gameCoord[0]. */

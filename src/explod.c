@@ -16,6 +16,9 @@
  * float to int conversions truncate like __ftol2.
  */
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "screen_format.h"
+#endif
 
 /* x * scale rounded as the original does: through float, floor(x + 0.5), float again, then __ftol2. */
 static int Ex_Round(double x)
@@ -518,6 +521,24 @@ void SysDraw_MakeParams(DrawParams *dp, const SysDrawItem *e)
     DrawParams_SetBlend(e->trans, dp, e->alpha_src, e->alpha_dst);
 }
 
+#ifdef MUGEN_PLATFORM_ANDROID
+/* Only change the draw, never the Explod state or rollback snapshot. */
+static void Explod_FitBackground(const SysDrawItem *e, DrawParams *dp)
+{
+    const AnimState *anim = e->anim;
+    if (g_androidAdaptScreen != FORMAT_SMART || g_game->screen_kind != 4 ||
+        !e->owner_id || e->space != 1 || e->window_y2 != -1 || e->layer != 0 ||
+        !anim || (!g_game->assert_nobg && anim->layer >= 0)) return;
+    const KeyedArray *sprites = anim->sprites ? anim->sprites->sprites : NULL;
+    if (!sprites || (unsigned)anim->sprite >= (unsigned)sprites->capacity) return;
+    const Sprite *sprite = (const Sprite *)(sprites->data + anim->sprite * sprites->elem_size);
+    DrawParams frame = anim->dp;
+    DrawParams_ScalePos(dp, &frame);
+    DrawParams_Combine(dp, &frame);
+    Screen_CoverBackdrop(dp, &frame, sprite, g_game->game_coord[0], g_game->game_coord[1]);
+}
+#endif
+
 /*
  * 0x004101F0: draws an item with its window as the clip rectangle, its PalFX
  * combined with the current one and its palette remapping.
@@ -547,6 +568,9 @@ void SysDraw_Update(SysDrawItem *e)
     g_palFxCur = &e->palfx_own;
     switch (e->kind) {
     case SYSDRAW_ANIM:
+#ifdef MUGEN_PLATFORM_ANDROID
+        Explod_FitBackground(e, &dp);
+#endif
         Anim_Draw(e->anim, &dp, 1.0f, 1.0f);
         break;
     case SYSDRAW_SPRITE:

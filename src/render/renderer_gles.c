@@ -41,6 +41,7 @@ static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float 
     if (surface == NULL) {
         return;
     }
+    surface = Gfx_FitSurface(surface, NULL, x, y, w, h);
     Mugen_WatchdogBeat();
     Mugen_PerfFrame();
     Mugen_PerfEnter(MUGEN_PERF_UPDATE);
