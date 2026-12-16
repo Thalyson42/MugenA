@@ -127,26 +127,50 @@ int Game_SetResolution(int width, int height)
  * space: with fit, GameWidth wide with the space's aspect ratio (at most
  * 4096 high, narrower then); else the [Config] resolution.
  */
+static void Gfx_CoordSpaceSize(int width, int height, int fit, int *w, int *h)
+{
+    if (!fit) return;
+    float ratio = (float)((double)width / height);
+    *h = Ftol(floor((float)((double)*w / ratio) + 0.5));
+    if (*h > 4096) {
+        *h = 4096;
+        *w = Ftol(floor((float)(ratio * 4096.0) + 0.5));
+    }
+}
+
 void Gfx_SetCoordSpace(int width, int height, int fit)
 {
-    if (fit) {
-        int w = g_game->game_width;
-        int h;
-        float ratio = (float)((double)width / (double)height);
-        float t = (float)((double)w / ratio);
-        t = (float)floor(t + 0.5);
-        h = Ftol(t);
-        if (h > 0x1000) {
-            h = 0x1000;
-            t = (float)(ratio * 4096.0);
-            t = (float)floor(t + 0.5);
-            w = Ftol(t);
-        }
-        Game_SetResolution(w, h);
-        return;
-    }
-    Game_SetResolution(0, 0);
+    int w = g_game->game_width, h = g_game->game_height;
+    Gfx_CoordSpaceSize(width, height, fit, &w, &h);
+    Game_SetResolution(w, h);
 }
+
+#ifdef MUGEN_PLATFORM_ANDROID
+/* Same screen and renderer, with a new render target and layout scale. */
+int Screen_ApplyMenuVideo(int base_width, int base_height)
+{
+    GameVars *g = g_game;
+    int width = base_width, height = base_height;
+    int old_wide = g_androidWideWidth;
+    int fit = g_androidAdaptScreen == FORMAT_DEVICE || g_androidAdaptScreen == FORMAT_SMART;
+    g_androidWideWidth = 0;
+    if (fit && g_videoWidth > 0 && g_videoHeight > 0) {
+        int wide = (int)fmin(4096, floor((double)base_height * g_videoWidth / g_videoHeight + .5));
+        if (wide > base_width) g_androidWideWidth = wide;
+    }
+    Gfx_CoordSpaceSize(Ftol(g->motif_coord[0]), Ftol(g->motif_coord[1]), g->system_fit, &width, &height);
+    double motif_scale = width / g->motif_coord[0];
+    if (MotifUI_WideMenu()) width = g_androidWideWidth;
+    if (!Game_SetResolution(width, height)) {
+        g_androidWideWidth = old_wide;
+        return 0;
+    }
+    g->game_width = base_width;
+    g->game_height = base_height;
+    g->motif_scale = motif_scale;
+    return 1;
+}
+#endif
 
 /* ---- common parts of the screens ---- */
 

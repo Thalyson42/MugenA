@@ -10,6 +10,8 @@ GameVars *g_game = &game;
 double g_gameCoord[4], g_glNear, g_glFar, g_glZScale;
 int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_DEVICE;
 int g_androidWideWidth, g_glProjection, g_renderTargetSprite;
+int g_videoWidth = 2400, g_videoHeight = 1080;
+static int wide_menu, reject_target;
 SpriteSet *g_renderTarget;
 static SpriteSet buffer;
 static int target_width, target_height;
@@ -18,12 +20,14 @@ const Renderer *g_renderer = &renderer;
 static void clear(unsigned int color) {}
 GfxClearFn g_gfxClear = clear;
 void Log_Printf(const char *fmt, ...) {}
-void Error_Printf(const char *fmt, ...) { abort(); }
+void Error_Printf(const char *fmt, ...) { CHECK(reject_target); }
+int MotifUI_WideMenu(void) { return wide_menu && g_androidWideWidth > 0; }
 void Bgm_Stop(void) {}
 int Bgm_Load(const BgmInfo *info) { abort(); }
 int SpriteSet_Free(SpriteSet *set) { return 1; }
 SpriteSet *Screen_Create(int depth, int w, int h)
 {
+    if (reject_target) return NULL;
     target_width = w;
     target_height = h;
     return &buffer;
@@ -240,5 +244,30 @@ int main(void)
     CHECK(!sewer.smartfit_backdrop);
     tiles[2].opaque_rows[2][0] = 430;
     CHECK(Stage_Activate(stage) && game.game_coord[0] == 960);
+
+    /* The output stays 20:9 while the menu reallocates its render target. */
+    game.motif_coord[1] = 720;
+    game.system_fit = 1;
+    wide_menu = 1;
+    CHECK(Screen_ApplyMenuVideo(960, 540));
+    CHECK(target_width == 1200 && target_height == 540 && game.motif_scale == .75);
+    CHECK(Screen_ApplyMenuVideo(1920, 1080));
+    CHECK(target_width == 2400 && target_height == 1080 && game.motif_scale == 1.5);
+    CHECK(g_videoWidth == 2400 && g_videoHeight == 1080);
+    CHECK(game.game_width == 1920 && game.game_height == 1080 && g_androidWideWidth == 2400);
+
+    reject_target = 1;
+    CHECK(!Screen_ApplyMenuVideo(1600, 900));
+    CHECK(game.game_width == 1920 && game.game_height == 1080 && g_androidWideWidth == 2400);
+    CHECK(game.game_coord[0] == 2400 && game.game_coord[1] == 1080 && g_renderTarget == game.screen);
+    reject_target = 0;
+
+    g_androidAdaptScreen = FORMAT_ORIGINAL;
+    CHECK(Screen_ApplyMenuVideo(1920, 1080));
+    CHECK(target_width == 1920 && target_height == 1080 && game.motif_scale == 1.5);
+    CHECK(g_videoWidth == 2400 && g_videoHeight == 1080 && !g_androidWideWidth);
+    wide_menu = 0;
+    CHECK(Screen_ApplyMenuVideo(960, 540));
+    CHECK(target_width == 960 && target_height == 540 && game.motif_scale == .75);
     return 0;
 }

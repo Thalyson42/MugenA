@@ -236,14 +236,6 @@ int Config_Load(void)
     g_androidAdaptScreen = FORMAT_SMART;
     Ini_GetInt(ini, "AdaptScreen", &g_androidAdaptScreen);
     if ((unsigned)g_androidAdaptScreen >= FORMAT_COUNT) g_androidAdaptScreen = FORMAT_ORIGINAL;
-    /* Keep the physical output stable while switching the game's viewport. */
-    const SDL_VideoInfo *display = SDL_GetVideoInfo();
-    g_androidDisplayWidth = g->game_width;
-    if (display && display->current_w > 0 && display->current_h > 0) {
-        int w = display->current_w, h = display->current_h;
-        double aspect = (double)(w > h ? w : h) / (w > h ? h : w);
-        g_androidDisplayWidth = (int)fmin(4096, floor(g->game_height * aspect + .5));
-    }
 #endif
     Ini_GetInt(ini, "filterindexed", &g_game->filter_indexed);
     Ini_GetInt(ini, "fullscreen", &g_game->fullscreen);
@@ -539,7 +531,7 @@ int Config_Load(void)
 int g_androidAdaptScreen, g_androidFormatDirty;
 int g_androidVideoRenderer;
 int g_androidVideoRes = VIDEO_RES_720P;
-int g_androidVideoDirty;
+int g_androidVideoDirty, g_androidVideoResizeFailed;
 static const int s_androidRes[VIDEO_RES_COUNT][2] = {
     {960, 540}, {1280, 720}, {1600, 900}, {1920, 1080}
 };
@@ -562,14 +554,6 @@ void Options_VideoResolution(int res, int *w, int *h)
     if ((unsigned)res >= VIDEO_RES_COUNT) res = VIDEO_RES_720P;
     *w = s_androidRes[res][0];
     *h = s_androidRes[res][1];
-}
-
-int Options_VideoResolutionPending(void)
-{
-    if (g_androidVideoRes < 0) return 0;
-    int w, h;
-    Options_VideoResolution(g_androidVideoRes, &w, &h);
-    return w != g_game->game_width || h != g_game->game_height;
 }
 
 /* Reads the renderer and the game size from an open mugen.cfg (the file's values, not the running ones). */
@@ -598,6 +582,7 @@ static void Options_VideoReadIni(Ini *ini)
         }
     }
     g_androidVideoDirty = 0;
+    g_androidVideoResizeFailed = 0;
 }
 
 /* Opens the Video Config menu: shows what the file says. */
@@ -662,7 +647,7 @@ static void Options_VideoWrite(Ini *ini)
             Options_VideoSet(ini, "GameWidth", width);
             Options_VideoSet(ini, "GameHeight", height);
         }
-        Log_Printf("android: resolution %ix%i saved (applies at the next start).\n", w, h);
+        Log_Printf("android: resolution %ix%i saved.\n", w, h);
     }
     g_androidVideoDirty = 0;
 }

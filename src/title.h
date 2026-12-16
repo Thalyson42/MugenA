@@ -223,18 +223,17 @@ enum {
     FORMAT_ORIGINAL, FORMAT_DEVICE, FORMAT_SMART, FORMAT_4_3, FORMAT_16_9, FORMAT_STRETCH, FORMAT_COUNT
 };
 extern int g_androidAdaptScreen, g_androidFormatDirty;
-extern int g_androidDisplayWidth;
 const char *Options_FormatName(int format);
 extern int g_androidWideWidth; /* active output width, zero for original framing */
 extern int g_androidVideoRenderer;      /* 0 System, 1 GLES, 2 Vulkan */
 enum { VIDEO_RES_540P, VIDEO_RES_720P, VIDEO_RES_900P, VIDEO_RES_1080P, VIDEO_RES_COUNT };
 enum { VIDEO_DIRTY_RENDERER = 1, VIDEO_DIRTY_RESOLUTION = 2 };
 extern int g_androidVideoRes;           /* preset index, or -1 for a custom size */
-extern int g_androidVideoDirty;
+extern int g_androidVideoDirty, g_androidVideoResizeFailed;
 void Options_VideoRead(void);
 const char *Options_VideoRendererName(int renderer);
 void Options_VideoResolution(int res, int *w, int *h);
-int Options_VideoResolutionPending(void);
+int Screen_ApplyMenuVideo(int base_width, int base_height);
 #endif
 
 #endif /* MUGEN_TITLE_H */

@@ -153,9 +153,13 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
         height = game_height;
     }
 #ifdef MUGEN_PLATFORM_ANDROID
-    if (g_androidDisplayWidth > 0) {
-        width = g_androidDisplayWidth;
-        height = game_height;
+    /* Present at the display size even if the game starts at a low preset.
+     * This avoids scaling through the old preset after a live change. */
+    const SDL_VideoInfo *display = SDL_GetVideoInfo();
+    if (display && display->current_w > 0 && display->current_h > 0) {
+        int w = display->current_w, h = display->current_h;
+        width = w > h ? w : h;
+        height = w < h ? w : h;
     }
 #endif
     if (g_presentSurface != NULL) {

@@ -619,24 +619,6 @@ int Game_Draw(ScreenLoop *screen)
 
 /* ------------------------------------------------------------------ the common screen loop */
 
-#ifdef MUGEN_PLATFORM_ANDROID
-static void Screen_ApplyFormat(void)
-{
-    GameVars *g = g_game;
-    int was_wide = MotifUI_WideMenu();
-    int fit = g_androidAdaptScreen == FORMAT_DEVICE || g_androidAdaptScreen == FORMAT_SMART;
-    g_androidWideWidth = fit && g_androidDisplayWidth > g->game_width ? g_androidDisplayWidth : 0;
-    if (!was_wide && !MotifUI_WideMenu()) return;
-    int width = MotifUI_WideMenu() ? g_androidWideWidth : g->game_width;
-    if (width != g_targetWidth) {
-        double scale = g->motif_scale;
-        if (!Game_SetResolution(width, g_targetHeight)) return;
-        g->motif_scale = scale;
-        Gfx_SetClipRect(0, 0, g_targetWidth, g_targetHeight);
-    }
-}
-#endif
-
 /*
  * 0x0040E110: prepares a screen: the motif's coordinate space, empty input
  * queues, the key maps of both players for the menus, an empty system
@@ -689,7 +671,7 @@ int Screen_Init(ScreenLoop *screen)
         System_UnloadMotif();
     }
 #ifdef MUGEN_PLATFORM_ANDROID
-    Screen_ApplyFormat();
+    Screen_ApplyMenuVideo(g->game_width, g->game_height);
 #endif
     return 1;
 }
@@ -960,9 +942,6 @@ int Screen_Run(ScreenLoop *screen)
 
     g_game->screen_kind = screen->kind;
     Screen_Init(screen);
-#ifdef MUGEN_PLATFORM_ANDROID
-    int applied_format = g_androidAdaptScreen;
-#endif
     if (screen->inner == 0) {
         Game_LoopInit(screen);
     }
@@ -1009,13 +988,33 @@ int Screen_Run(ScreenLoop *screen)
         if (screen->inner == 0 && !ONLINE_ACTIVE()) {
             Game_ReadInput(screen);
         }
+#ifdef MUGEN_PLATFORM_ANDROID
+        int old_format = g_androidAdaptScreen;
+        int old_res = g_androidVideoRes;
+        int old_dirty = g_androidVideoDirty;
+        int old_format_dirty = g_androidFormatDirty;
+#endif
         if (screen->update != NULL && g_game->console_open == 0 && !ONLINE_ACTIVE()) {
             screen->update(screen, screen->state);
         }
 #ifdef MUGEN_PLATFORM_ANDROID
-        if (screen->kind == 3 && applied_format != g_androidAdaptScreen) {
-            Screen_ApplyFormat();
-            applied_format = g_androidAdaptScreen;
+        if (screen->kind == 3) {
+            int width = g_game->game_width, height = g_game->game_height;
+            int requested = (g_androidVideoDirty & VIDEO_DIRTY_RESOLUTION) && g_androidVideoRes >= 0;
+            if (requested) Options_VideoResolution(g_androidVideoRes, &width, &height);
+            if (old_format != g_androidAdaptScreen || width != g_game->game_width || height != g_game->game_height) {
+                if (Screen_ApplyMenuVideo(width, height)) {
+                    screen->scale = (float)g_game->motif_scale;
+                    g_androidVideoResizeFailed = 0;
+                } else {
+                    g_androidAdaptScreen = old_format;
+                    g_androidFormatDirty = old_format_dirty;
+                    g_androidVideoRes = old_res;
+                    g_androidVideoDirty = (g_androidVideoDirty & ~VIDEO_DIRTY_RESOLUTION) |
+                                          (old_dirty & VIDEO_DIRTY_RESOLUTION);
+                    g_androidVideoResizeFailed = 1;
+                }
+            }
         }
 #endif
         Screen_Tick(screen);

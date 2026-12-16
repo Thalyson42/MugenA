@@ -1451,8 +1451,8 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         break;
 
     case OPTIONS_MENU_VIDEO: {
-        /* MUGEN-UNLEASHED (D-070): left/right change the renderer or the resolution; they are saved with the other options when
-         * the Options screen is left (D-071) and apply at the next start of the app. */
+        /* Screen_Run applies the resolution and format changes before drawing.
+         * Options_End saves them together with the renderer preference. */
         int item = cursor[side];
         if (item == 0) {
             int r = g_androidVideoRenderer;
@@ -1776,14 +1776,13 @@ static void Options_DrawTabs(OptionsState *st)
         char resolution_tip[80];
         const char *tip = tips[g_androidAdaptScreen];
         if (ui->row == 1) {
-            snprintf(resolution_tip, sizeof(resolution_tip), "Active base %dx%d%s",
-                     g_game->game_width, g_game->game_height,
-                     Options_VideoResolutionPending() ? " - restart to apply" : "");
+            snprintf(resolution_tip, sizeof(resolution_tip), "Active base %dx%d",
+                     g_game->game_width, g_game->game_height);
             tip = resolution_tip;
         } else if (g_androidVideoDirty & VIDEO_DIRTY_RENDERER) {
             tip = "Restart for renderer";
         }
-        MotifUI_Text(tip, 640, 600, 495, 23, 0);
+        MotifUI_Text(g_androidVideoResizeFailed ? "Could not resize the screen" : tip, 640, 600, 495, 23, 0);
     }
     if (ui->entered && ui->tab == TAB_INPUT && !ui->controller && s_android_pads == 0)
         MotifUI_Text("Connect a gamepad for joystick config", 640, 593, 465, 24, 0);
@@ -1833,6 +1832,9 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
         Options_DrawTabs(st);
         return 1;
     }
+#endif
+#ifdef MUGEN_PLATFORM_ANDROID
+    box_x = (g_targetWidth - box_w) / 2;
 #endif
     /* the panel */
     {
@@ -2006,7 +2008,11 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     if (menu == OPTIONS_MENU_VIDEO) {
         /* the note sits in the blank row before "Return to Options" */
-        Font_DrawText((g_androidVideoDirty || Options_VideoResolutionPending()) ? "Restart for renderer or resolution" : "Screen format applies live", font, box_x + box_w / 2, 3 * row_h + box_y + line_h, FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
+        const char *note = "Resolution and format apply live";
+        if (g_androidVideoDirty & VIDEO_DIRTY_RENDERER) note = "Restart for renderer";
+        if (g_androidVideoResizeFailed) note = "Could not resize the screen";
+        Font_DrawText(note, font, box_x + box_w / 2, 3 * row_h + box_y + line_h,
+                      FONT_ALIGN_CENTER, 0, 0xB0, 0xB0, 0x80);
     }
 #endif
 
