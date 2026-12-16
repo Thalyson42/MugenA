@@ -3,6 +3,8 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,6 +76,37 @@ static int Open(NpUdp **out, uint16_t port, int host, NpTransport *tr)
     tr->connection_type = NULL;
     *out = u;
     return 0;
+}
+
+/* Android API 24+. Pick a local Wi-Fi/hotspot or wired interface.
+ * Do not advertise a mobile data or VPN address as the LAN game host. */
+int NpUdp_LocalIPv4(char address[16])
+{
+    struct ifaddrs *list = NULL;
+    int best = 0;
+    address[0] = 0;
+    if (getifaddrs(&list) != 0) return 0;
+    for (struct ifaddrs *it = list; it; it = it->ifa_next) {
+        if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET ||
+            !(it->ifa_flags & IFF_UP) || (it->ifa_flags & IFF_LOOPBACK)) continue;
+        const char *name = it->ifa_name;
+        int rank = !strncmp(name, "ap", 2) || !strncmp(name, "swlan", 5) ? 3 :
+                   !strncmp(name, "wl", 2) ? 2 :
+                   !strncmp(name, "eth", 3) || !strncmp(name, "en", 2) ? 1 : 0;
+        if (rank <= best) continue;
+        struct sockaddr_in *a = (struct sockaddr_in *)it->ifa_addr;
+        if (inet_ntop(AF_INET, &a->sin_addr, address, 16)) best = rank;
+    }
+    freeifaddrs(list);
+    return best != 0;
+}
+
+int NpUdp_ParseIPv4(const char *address, uint8_t octets[4])
+{
+    struct in_addr ip;
+    if (inet_pton(AF_INET, address, &ip) != 1) return 0;
+    memcpy(octets, &ip, 4);
+    return 1;
 }
 
 int NpUdp_Host(NpUdp **out, uint16_t port, NpTransport *tr)

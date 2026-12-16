@@ -390,6 +390,11 @@ static void selection(void)
             CHECK(!input.key && input.input == SCREEN_IN_BACK);
         else
             CHECK(input.key == 27 && !input.input);
+        if (kind == SCREEN_KIND_ONLINE) {
+            input.input = SCREEN_IN_C | SCREEN_IN_Z;
+            Screen_MenuInput(&input);
+            CHECK(input.input == (SCREEN_IN_C | SCREEN_IN_Z));
+        }
         input.input = SCREEN_IN_START | SCREEN_IN_CONFIRM | SCREEN_IN_LEFT;
         Screen_MenuInput(&input);
         CHECK(input.input == (SCREEN_IN_CONFIRM | SCREEN_IN_LEFT |

@@ -151,6 +151,8 @@ int Np_UnpackConfig(NpMatchConfig *c, const uint8_t *in, int len);
 /* UDP transport for LAN (net_udp.c). host: bind port, peer learned from the first datagram.
  * guest: peer = ip:port. Returns 0 on success. */
 typedef struct NpUdp NpUdp;
+int NpUdp_LocalIPv4(char address[16]);
+int NpUdp_ParseIPv4(const char *address, uint8_t octets[4]);
 int NpUdp_Host(NpUdp **out, uint16_t port, NpTransport *tr);
 int NpUdp_Join(NpUdp **out, const char *ip, uint16_t port, NpTransport *tr);
 uint16_t NpUdp_LocalPort(const NpUdp *u);

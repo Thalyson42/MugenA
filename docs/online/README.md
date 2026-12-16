@@ -12,7 +12,7 @@ Branch: `feature/smart-fit`. Escopo: partida privada 1v1. Times online, ranking 
 | Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). **Nao cobre afterimages, grupos de paleta, paletas proprias de explods e Lua** |
 | Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção de lutadores foi validada em aparelhos. A votação de cenário aguarda teste em aparelhos. |
 | Largura logica fixa para "Fit device" | Tela de luta fixa em 1280x720 no Android, validacao em dois aparelhos pendente |
-| Tela "Online" simples (`src/online_menu.c`), sem tema | Implementada (design fica para depois). Aberta por `menu.itemname.online` no menu principal do Android, separada de Watch. Criar partida LAN / Entrar por IP / Voltar, A confirma, B volta, mostra estado, ping e tipo de conexao |
+| Lobby LAN 1v1 (`src/online_menu.c`) | Espelho com fundo animado, endereço local, editor de IPv4 por controle e tela de espera. Outros motifs usam a apresentação em texto. |
 | EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
 | Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilação nativa ARM64 validada localmente. |
 
@@ -27,7 +27,8 @@ Branch: `feature/smart-fit`. Escopo: partida privada 1v1. Times online, ranking 
    rounds = 2
    ```
    O valor de `stage` do anfitrião ou, na ausência dele, `StartStage`, sugere a posição inicial do cursor. Se o cenário não constar da lista, o cursor começa em **Random**. As entradas antigas `p1` e `p2` são ignoradas.
-3. Anfitriao: Online -> "Criar partida LAN". Convidado: Online -> "Entrar por IP". O anfitriao e o P1, o convidado o P2.
+3. Conecte os dois aparelhos à mesma rede local. O P1 escolhe **Host Match** e informa ao P2 o IP e a porta mostrados. Se aparecer **Check WiFi IP** ou houver várias interfaces, confira o IPv4 da rede usada nas configurações do aparelho.
+   O P2 escolhe **Join by IP**. O editor começa com o IP de `online.cfg` se for válido. Esquerda/direita escolhem um dos quatro números, cima/baixo mudam uma unidade, **C** diminui dez e **Z** aumenta dez. **A** conecta e **B** volta. O último IP usado fica disponível nas tentativas dentro do lobby, sem gravar no arquivo. Sem configuração, ambos usam a porta UDP 7777.
 4. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Enquanto o adversário ainda escolhe, **B** desfaz a confirmação, volta à grade e depois pede confirmação para sair. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
    A ordem do `select.def` pode variar. Os personagens escolhidos precisam existir nos dois elencos, com os mesmos caminhos relativos e arquivos compatíveis. A tela exibe as escolhas recebidas. O anfitrião define o número de rounds.
 5. Depois de confirmar os dois lutadores, cada jogador usa **esquerda/direita** para escolher um cenário e **A** para votar. Antes de votar, **B** volta à escolha de cor. O voto é definitivo. **Random** sorteia um cenário local ao confirmar. Votos iguais escolhem esse cenário. Quando os votos diferem, a semente da partida desempata com uma chance de 50% para cada lado. A tela VS do Espelho mostra o vencedor.
@@ -107,9 +108,15 @@ Pendências para depois da seleção online. O modo atual ainda usa delay fixo e
 - [ ] Se a divergência persistir, avaliar restaurar o estado do host com serialização portátil, sem ponteiros, verificação de integridade e limites de tamanho.
 - [ ] Mostrar RESYNCING durante a recuperação, registrar as tentativas e desconectar se o limite de tempo ou de tentativas for atingido.
 
+### Resolução e câmera planejadas
+
+- [ ] Permitir resolução de renderização independente por aparelho, mantendo coordenadas, colisões e simulação idênticas. Comparar hashes entre 480p, 720p e 1080p.
+- [ ] Avaliar zoom adaptativo conforme a distância entre lutadores, quantidade de personagens e cobertura das camadas do cenário. Respeitar o zoom autoral e impedir bordas vazias. Testar AH2, SF3, Spidey e PrisonShip em 1v1 a 4v4.
+- [ ] Separar área visível competitiva igual para ambos de uma opção Smart Fit individual. Validar ataques especiais e evitar vantagem de visão lateral no competitivo.
+
 ## Próximas validações
 
-Testar votos iguais, diferentes, Random, DEF divergente e revanche em dois aparelhos. Integrar o tema ao lobby LAN e avaliar EOS para conexões pela internet.
+Validar o lobby em dois aparelhos com e sem `online.cfg`, incluindo cancelamento, IP incorreto e nova tentativa. Avaliar EOS para conexões pela internet.
 
 ### EOS: o que eu preciso que voce configure/forneca
 

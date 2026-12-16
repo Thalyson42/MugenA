@@ -428,6 +428,15 @@ static void TestUdp(void)
 {
     NpUdp *uh = NULL, *ug = NULL; NpTransport th, tg; NpSession nh, ng; NpMatchConfig c = BaseCfg();
     Peer ph, pg; int i;
+    char local[16];
+    uint8_t ip[4];
+    CHECK(NpUdp_ParseIPv4("192.168.0.255", ip) && ip[0] == 192 && ip[1] == 168 &&
+          ip[2] == 0 && ip[3] == 255, "editor octets");
+    CHECK(!NpUdp_ParseIPv4("10.0.0.256", ip) && !NpUdp_ParseIPv4("10.0.0", ip) &&
+          !NpUdp_ParseIPv4("", ip), "invalid editor address");
+    if (NpUdp_LocalIPv4(local))
+        CHECK(NpUdp_ParseIPv4(local, ip) && ip[0] != 127, "invalid LAN address");
+    else CHECK(!local[0], "unavailable LAN address");
     printf("real UDP loopback\n");
     Reference(c.delay, c.seed);
     if (NpUdp_Host(&uh, 0, &th) != 0) { CHECK(0, "bind"); return; }

@@ -31,6 +31,9 @@ typedef struct OnlineMenuState {
     int ready;          /* both sides agreed: start the match */
     int status;         /* last NpState */
     int rematch, accepted, peer, seconds, winner;
+    int editing, field;
+    uint8_t octets[4];
+    char local_ip[16], last_ip[16];
     OnlineSetup setup;
     OnlineMatchInfo info;
 } OnlineMenuState;
@@ -307,13 +310,12 @@ static int StartHost(OnlineSetup *s)
 static int StartJoin(OnlineSetup *s)
 {
     NpMatchConfig c;
-    if (!s->ip[0]) return -11;
     if (!g_game->char_count) return -10;
     FillCommon(&c, s->rounds);
     return Online_LanJoin(s->ip, (uint16_t)s->port, &c, GuestProbe, NULL);
 }
 
-/* Fills the quick-VS arguments from what both sides agreed on and arms the online session. */
+/* Fills the quick-VS arguments from what both sides agreed on for the negotiated online session. */
 static void ArmMatch(const OnlineMatchInfo *m)
 {
     CmdLineArgs *cl = g_cmdline;
@@ -338,15 +340,46 @@ static void ArmMatch(const OnlineMatchInfo *m)
 
 /* ---------------------------------------------------------------- screen */
 
-static void Line(int y, int sel, const char *fmt, const char *a)
+static void EditAddress(OnlineMenuState *st)
 {
-    int c = sel ? 0x100 : 0xA0;
-    Font_Printf(g_game->font_medium, 20, y, FONT_ALIGN_LEFT, 0, c, c, c, fmt, a);
+    const char *configured = st->last_ip[0] ? st->last_ip : st->setup.ip;
+    if (!NpUdp_ParseIPv4(configured, st->octets)) {
+        if (!NpUdp_ParseIPv4(st->local_ip, st->octets))
+            NpUdp_ParseIPv4("192.168.1.1", st->octets);
+        st->octets[3] = 1;
+    }
+    st->field = 3;
+    st->editing = 1;
+    st->status = NP_IDLE;
+}
+
+static void ConnectLobby(OnlineMenuState *st)
+{
+    int r;
+    if (st->sel == 0) {
+        r = StartHost(&st->setup);
+    } else {
+        uint8_t *ip = st->octets;
+        if (!ip[0] || ip[0] >= 224) { st->status = -2; return; }
+        snprintf(st->last_ip, sizeof(st->last_ip), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+        snprintf(st->setup.ip, sizeof(st->setup.ip), "%s", st->last_ip);
+        r = StartJoin(&st->setup);
+    }
+    if (r) {
+        Online_Cancel();
+        st->status = r;
+        return;
+    }
+    Online_Selection()->selection = 1;
+    st->editing = 0;
+    st->in_session = 1;
+    st->status = st->sel ? NP_CONNECTING : NP_HOST_WAITING;
 }
 
 static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st)
 {
-    if (st->rematch && g_motifOptions.enabled) {
+    if (!st->rematch) LoadSetup(&st->setup);
+    if (g_motifOptions.enabled) {
         screen->bg = MotifUI_Background(g_game->option_bg);
         screen->scale = (float)g_game->motif_scale;
     }
@@ -382,35 +415,42 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
         return 1;
     }
     if (st->in_session) {
-        st->status = Online_Poll();
-        if (st->status == NP_SELECT) { screen->done = 1; return 1; }
-        if (Online_Ready(&st->info)) {
-            st->ready = 1;
-            screen->done = 1;
-            return 1;
-        }
         if (in & SCREEN_IN_BACK) {
             Online_Cancel();
             st->in_session = 0;
+            st->status = NP_IDLE;
+            if (st->sel == 1) EditAddress(st);
+            return 1;
         }
+        st->status = Online_Poll();
+        if (st->status == NP_SELECT) screen->done = 1;
+        else if (Online_Ready(&st->info)) st->ready = screen->done = 1;
         return 1;
     }
-    if (in & SCREEN_IN_UP) st->sel = (st->sel + 2) % 3;
-    if (in & SCREEN_IN_DOWN) st->sel = (st->sel + 1) % 3;
+    if (st->editing) {
+        if (in & SCREEN_IN_BACK) { st->editing = 0; st->status = NP_IDLE; return 1; }
+        if (in & SCREEN_IN_LEFT) st->field = (st->field + 3) % 4;
+        if (in & SCREEN_IN_RIGHT) st->field = (st->field + 1) % 4;
+        int delta = !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN) +
+                    10 * (!!(in & SCREEN_IN_Z) - !!(in & SCREEN_IN_C));
+        if (delta) {
+            st->octets[st->field] = (uint8_t)(st->octets[st->field] + delta);
+            st->status = NP_IDLE;
+        }
+        if (in & SCREEN_IN_CONFIRM) ConnectLobby(st);
+        return 1;
+    }
+    if (in & (SCREEN_IN_UP | SCREEN_IN_DOWN)) {
+        st->sel = (st->sel + (in & SCREEN_IN_UP ? 2 : 1)) % 3;
+        st->status = NP_IDLE;
+    }
     if (in & SCREEN_IN_BACK) { screen->done = 1; return 1; }
     if (in & SCREEN_IN_CONFIRM) {
-        int r = 0;
-        LoadSetup(&st->setup);              /* re-read, so the file can be edited without restarting */
-        if (st->sel == 0) r = StartHost(&st->setup);
-        else if (st->sel == 1) r = StartJoin(&st->setup);
-        else { screen->done = 1; return 1; }
-        if (!r) Online_Selection()->selection = 1;
-        st->in_session = r == 0;
-        st->status = r == 0 ? NP_CONNECTING : NP_IDLE;
-        if (r != 0) {
-            Online_Cancel();
-            st->status = r;                /* shown as an error code in the list */
-        }
+        if (st->sel == 2) { screen->done = 1; return 1; }
+        LoadSetup(&st->setup);
+        NpUdp_LocalIPv4(st->local_ip);
+        if (st->sel == 1) EditAddress(st);
+        else ConnectLobby(st);
     }
     return 1;
 }
@@ -443,38 +483,73 @@ static void DrawRematch(const OnlineMenuState *st)
     }
 }
 
+/* The fallback uses the same positions without requiring Espelho assets. */
+static void LobbyText(const char *s, int x, int y, int width, int height, int bank)
+{
+    if (g_motifOptions.enabled) MotifUI_Text(s, x, y, width, height, bank);
+    else Font_DrawText(s, height < 32 ? g_game->font_small : g_game->font_medium,
+                       x * g_targetWidth / 1280, y * g_targetHeight / 720, FONT_ALIGN_CENTER,
+                       0, bank == 2 ? 90 : 256, bank == 1 ? 196 : 242, bank == 1 ? 66 : 256);
+}
+
+static void LobbyRow(const char *s, int y, int active)
+{
+    float k = active ? 1.f : .9f;
+    if (g_motifOptions.enabled) MotifUI_Row(active ? 2 : 3, 640 - 286*k, y - 50*k, k);
+    LobbyText(s, 640, y, 395, active ? 38 : 33, active ? 1 : 0);
+}
+
 static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
 {
-    int w = g_targetWidth, h = g_targetHeight;
-    int rtt, conn;
-    unsigned rb, rp;
-    int ds;
-    const char *ct[] = { "?", "direta", "relay" };
-
     (void)screen;
     if (g_game->skip_draw) return 1;
     if (st->rematch) { DrawRematch(st); return 1; }
-    g_gfxFillRect(0, 0, w - 1, h - 1, Video_MapRGB(0, 0, 0x30));
-    Font_DrawText("ONLINE (LAN)", g_game->font_medium, w / 2, 20, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
-    if (!st->in_session) {
-        Line(50, st->sel == 0, "%s", "Criar partida LAN");
-        Line(70, st->sel == 1, "%s", "Entrar por IP (online.cfg)");
-        Line(90, st->sel == 2, "%s", "Voltar");
-        if (st->status < 0) {
-            char m[64];
-            snprintf(m, sizeof(m), st->status == -1 ? "erro ao abrir a porta" : st->status == -2 ? "IP invalido em online.cfg" :
-                     st->status == -10 ? "personagem/cenario ausente neste aparelho" :
-                     st->status == -11 ? "falta 'ip =' em online.cfg" : "erro %d", -st->status);
-            Font_DrawText(m, g_game->font_small, 20, 120, FONT_ALIGN_LEFT, 0, 0xFF, 0x60, 0x60);
-        }
-        Font_DrawText("A confirma  B volta", g_game->font_small, w / 2, h - 10, FONT_ALIGN_CENTER, 0, 0xC0, 0xC0, 0xC0);
+    if (g_motifOptions.enabled) MotifUI_Art(1, 0, 0, 0);
+    else g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
+
+    char detail[80];
+    LobbyText("ONLINE", 640, 144, 406, 70, 1);
+    if (st->in_session) {
+        int host = st->sel == 0;
+        const char *status = st->status == NP_DISCONNECTED ? "CONNECTION LOST" :
+            st->status == NP_MISMATCH ? "VERSION MISMATCH" :
+            host ? "WAITING FOR P2" : "CONNECTING";
+        LobbyText(host ? "P1   HOST" : "P2   GUEST", 640, 220, 350, 31, 2);
+        LobbyRow(status, 320, 1);
+        const char *ip = host ? st->local_ip : st->setup.ip;
+        LobbyRow(*ip ? ip : "CHECK WIFI IP", 424, 0);
+        snprintf(detail, sizeof(detail), "PORT  %d", st->setup.port);
+        LobbyText(detail, 640, 508, 320, 27, 2);
+        LobbyText("B  BACK", 640, 595, 250, 30, 0);
         return 1;
     }
-    Font_DrawText(Online_StatusText(), g_game->font_medium, 20, 60, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x60);
-    Online_GetStats(&rtt, &rb, &rp, &conn, &ds);
-    if (rtt >= 0) Font_Printf(g_game->font_small, 20, 90, FONT_ALIGN_LEFT, 0, 0xC0, 0xC0, 0xC0, "ping %d ms  conexao %s",
-                              rtt, ct[conn < 0 || conn > 2 ? 0 : conn]);
-    Font_DrawText("B cancela", g_game->font_small, w / 2, h - 10, FONT_ALIGN_CENTER, 0, 0xC0, 0xC0, 0xC0);
+    if (st->editing) {
+        LobbyText("HOST IP", 640, 236, 356, 36, 2);
+        if (g_motifOptions.enabled) MotifUI_Row(3, 354, 302, 1);
+        for (int i = 0; i < 4; ++i) {
+            int x = 487 + i * 96;
+            int active = st->field == i;
+            char part[4];
+            snprintf(part, sizeof(part), "%u", st->octets[i]);
+            LobbyText(part, x, 350, 72, active ? 42 : 33, active ? 1 : 0);
+            if (i < 3) LobbyText(".", x + 48, 354, 24, 37, 2);
+        }
+        LobbyText("LEFT RIGHT   SELECT", 640, 435, 380, 26, 0);
+        LobbyText("UP DOWN   CHANGE BY 1", 640, 478, 410, 26, 0);
+        LobbyText("C  DOWN 10     Z  UP 10", 640, 521, 370, 27, 2);
+        snprintf(detail, sizeof(detail), "PORT  %d", st->setup.port);
+    } else {
+        LobbyText("LOCAL NETWORK", 640, 211, 382, 28, 2);
+        LobbyRow("HOST MATCH", 295, st->sel == 0);
+        LobbyRow("JOIN BY IP", 394, st->sel == 1);
+        LobbyRow("BACK", 493, st->sel == 2);
+        snprintf(detail, sizeof(detail), "1 VS 1     PORT  %d", st->setup.port);
+    }
+    const char *note = st->status == -1 ? "CANNOT OPEN PORT" :
+        st->status == -2 ? "INVALID HOST IP" : st->status < 0 ? "CHECK GAME FILES" : detail;
+    LobbyText(note, 640, 594, 440, 27, st->status < 0 ? 1 : 2);
+    if (g_motifOptions.enabled) MotifUI_MenuHints();
+    else LobbyText("A  CONFIRM     B  BACK", 640, 663, 420, 24, 0);
     return 1;
 }
 
