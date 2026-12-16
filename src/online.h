@@ -39,7 +39,7 @@ extern int g_onlineStage; /* local stage index preserved for rematches */
 int Online_Ready(OnlineMatchInfo *out);     /* 1 once both sides agreed: start the match with these values */
 void Online_Cancel(void);                   /* leaves the session, closes the socket */
 
-/* The menu calls this just before starting the match once Online_Ready() is 1: Screen_Run then runs it online. */
+/* Arm only after the VS presentation, immediately before entering the match loop. */
 void Online_Arm(void);
 int Online_Active(void);
 

@@ -334,7 +334,6 @@ static void ArmMatch(const OnlineMatchInfo *m)
     g->select_stage[0] = '\0';
     g->quick_vs = 1;
     g_onlineQuickVs = 1;
-    Online_Arm();
 }
 
 /* ---------------------------------------------------------------- screen */

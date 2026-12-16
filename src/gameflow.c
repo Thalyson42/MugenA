@@ -119,10 +119,11 @@ void Gameflow_Run(void)
             g = g_game;
             *state = 11;
 #if defined(MUGEN_PLATFORM_ANDROID)
-            /* Both peers already committed the match. Never re-enter team
-             * setup on a local skip of the online versus presentation. */
+            /* Rollback owns the frame counter only during the fight.
+             * Arming it before VS prevents the normal screen clock advancing. */
             if (g_onlineQuickVs) {
                 Versus_Run();
+                Online_Arm();
                 break;
             }
 #endif

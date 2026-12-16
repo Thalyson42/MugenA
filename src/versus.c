@@ -355,6 +355,13 @@ int Versus_Init(ScreenLoop *screen, void *state)
     Vs_FillCells(state, 0);
     screen->bg = g->versus_bg;
     screen->scale = (float)g->motif_scale;
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_onlineQuickVs) {
+        /* Present the loading art without starting VS music or a timed fade. */
+        Vs_StartFade(0, 0);
+        return 1;
+    }
+#endif
     screen->bgm = &g->vs_bgm;
     Vs_StartFade(g->vs_screen.fadein_time, 0);
     Log_Printf("Versus screen init\n");
@@ -400,6 +407,12 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
     }
     MotifUI_Versus();
 #ifdef MUGEN_PLATFORM_ANDROID
+    /* Screen_Run presents this frame before exiting. Leave it on screen
+     * while Match_LoadAssets runs, even when the first draw was skipped. */
+    if (g_onlineQuickVs) {
+        screen->fade_out = 1;
+        screen->fade_ticks = 0;
+    }
     if (g_onlineQuickVs && MotifUI_SelectionEnabled() &&
         g_onlineStage >= 0 && g_onlineStage < g->stage_count) {
         MotifUI_Row(3, 517, 529, .43f);
@@ -482,6 +495,19 @@ int Versus_Run(void)
     int next = 11;
     int done;
 
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_onlineQuickVs) {
+        /* Load directly in Match_Run instead of queuing and joining a
+         * precache worker for a single frame. Ignore local VS skip inputs. */
+        if (Versus_Setup(&screen)) {
+            screen.update = Screen_TickNop;
+            screen.tick = Screen_TickNop;
+            Screen_Run(&screen);
+            free(screen.state);
+        }
+        return 11;
+    }
+#endif
     if (g_game->precache_enabled) {
         int side;
         for (side = 0; side < 2; side++) {
