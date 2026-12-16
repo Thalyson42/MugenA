@@ -161,6 +161,12 @@ static void LogDesync(void)
     }
 }
 
+static int FightFinished(void *user)
+{
+    (void)user;
+    return g_game->match_has_result && s_on.screen->fade_out && s_on.screen->fade_ticks <= 0;
+}
+
 static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
 {
     GameVars *g = g_game;
@@ -233,6 +239,7 @@ int Online_MatchLoaded(ScreenLoop *screen)
         Log_Printf("Online: could not allocate rollback history (%zu bytes per snapshot).\n", s_on.state_cap);
         return 0;
     }
+    s_on.rb.finished = FightFinished;
     Np_Attach(&s_on.np, &s_on.rb, Now());
     s_on.rb_ready = 1;
     return 1;

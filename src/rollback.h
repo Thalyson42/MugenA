@@ -62,6 +62,9 @@ typedef struct RbStats {
 
 typedef struct RbSession {
     RbCallbacks cb;
+    /* Optional predicate on snapshot state. A late correction can undo
+     * a predicted ending, or move it earlier during replay. */
+    int (*finished)(void *user);
     int local;                  /* local player index (0 or 1) */
     int max_prediction;         /* frames the simulation may run ahead of the remote */
     int delay;                  /* local input delay in frames */

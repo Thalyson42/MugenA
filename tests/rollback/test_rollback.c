@@ -116,8 +116,44 @@ static Result Run(int latency, int jitter, int delay, int max_pred, int broken, 
     return r;
 }
 
+/* Model a victory skip at frame 2, including a wrong prediction. */
+static void SkipStep(void *user, const RbInput in[2], int replay)
+{
+    Toy *t = user;
+    (void)replay;
+    if (t->st.frame == 2 && in[1]) t->st.clock = -1;
+    t->st.frame++;
+}
+
+static int Skipped(void *user) { return ((Toy *)user)->st.clock == -1; }
+
+static void TestSkip(int predicted)
+{
+    Toy t;
+    RbSession s;
+    Toy_Init(&t);
+    RbCallbacks cb = Toy_Callbacks(&t);
+    cb.step = SkipStep;
+    if (Rb_Init(&s, &cb, 0, 8, 0) != RB_OK) exit(2);
+    s.finished = Skipped;
+    Rb_AddRemote(&s, 0, 0);
+    Rb_AddRemote(&s, 1, predicted);
+    for (int i = 0; i < 6; ++i) {
+        if (Rb_NeedsLocal(&s)) Rb_AddLocal(&s, 0);
+        Rb_Advance(&s);
+    }
+    CHECK(s.frame == (predicted ? 3 : 6), "skip prediction");
+    Rb_AddRemote(&s, 2, !predicted);
+    Rb_Advance(&s);
+    CHECK(s.frame == (predicted ? 4 : 3) && s.confirmed == 2, "corrected skip boundary");
+    CHECK(Skipped(&t) != predicted && s.stats.frames_replayed == 1, "skip replay");
+    Rb_Free(&s);
+}
+
 int main(void)
 {
+    TestSkip(0);
+    TestSkip(1);
     Result r;
     int lat;
 

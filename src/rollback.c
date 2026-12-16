@@ -166,6 +166,14 @@ int Rb_Advance(RbSession *s)
         s->cb.load(s->cb.user, SNAP(s, s->first_bad));
         for (f = s->first_bad; f < s->frame; f++) {
             Rb_RunFrame(s, f, 1);
+            if (s->finished && s->finished(s->cb.user)) {
+                /* Discard speculative frames after the corrected ending. */
+                for (int32_t i = f + 1; i < s->frame; ++i)
+                    s->hash_tag[i % RB_HASH_CAP] = -1;
+                s->frame = f + 1;
+                depth = s->frame - s->first_bad;
+                break;
+            }
         }
         s->stats.rollbacks++;
         s->stats.last_from = s->first_bad;
@@ -176,7 +184,10 @@ int Rb_Advance(RbSession *s)
         }
         s->first_bad = -1;
     }
-    if (s->frame - s->next_remote >= s->max_prediction || s->frame >= s->next_local) {
+    /* Process corrections first. While the last frame is speculative,
+     * keep receiving inputs without moving the confirmation target. */
+    if ((s->finished && s->finished(s->cb.user)) ||
+        s->frame - s->next_remote >= s->max_prediction || s->frame >= s->next_local) {
         s->stats.stalls++;
         Rb_UpdateConfirmed(s);
         return RB_STALL;

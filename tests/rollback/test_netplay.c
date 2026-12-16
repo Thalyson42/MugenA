@@ -279,6 +279,46 @@ static void FinishFight(Peer *p)
     CHECK(Np_BeginRematch(&p->np, now_ms), "rematch not available");
 }
 
+static int EndAt180(void *user)
+{
+    return ((Toy *)user)->st.frame >= 180;
+}
+
+/* One direction loses the last inputs. The peer already in the lobby
+ * can only resend its final input packet, never inputs for later frames. */
+static void TestUnevenFinish(int hostFirst)
+{
+    Peer h, g;
+    Peer *first = hostFirst ? &h : &g, *late = hostFirst ? &g : &h;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    c.delay = 2;
+    Reference(c.delay, c.seed);
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    Run(&h, &g, 130);
+    h.rb.finished = g.rb.finished = EndAt180;
+    for (int i = 0; i < 100 && first->rb.frame < 180; ++i) {
+        now_ms += TICK_MS;
+        PeerTick(late);
+        ch.blackhole = first->rb.frame >= 175;
+        PeerTick(first);
+        ch.blackhole = 0;
+    }
+    CHECK(first->rb.confirmed == 179 && late->rb.confirmed < 179, "uneven finish setup");
+    FinishFight(first);
+    ch.blackhole = 1;
+    Run(&h, &g, 15);
+    CHECK(late->rb.frame == 180 && late->rb.confirmed < 179, "predicted past match end");
+    ch.blackhole = 0;
+    Run(&h, &g, 25);
+    CHECK(late->rb.frame == 180 && late->rb.confirmed == 179 && late->first_div < 0,
+          "final retransmission did not confirm ending");
+    FinishFight(late);
+    Run(&h, &g, 15);
+    CHECK(h.np.peer_present && g.np.peer_present, "both peers must reach rematch");
+}
+
 static void TestRematch(void)
 {
     Peer h, g;
@@ -434,6 +474,8 @@ int main(void)
     TestSlowLoad();
     TestDesync();
     TestRematch();
+    TestUnevenFinish(0);
+    TestUnevenFinish(1);
     TestSelection();
     TestUdp();
     printf(failures ? "FAILED (%d)\n" : "OK\n", failures);
