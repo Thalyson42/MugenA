@@ -102,14 +102,14 @@ static void PeerTick(Peer *p)
         p->toy.st.rng_lo = p->np.cfg.seed;
         p->cb = Toy_Callbacks(&p->toy);
         if (Rb_Init(&p->rb, &p->cb, p->player, p->np.cfg.max_prediction, p->np.cfg.delay) != RB_OK) exit(2);
-        Np_Attach(&p->np, &p->rb);
+        Np_Attach(&p->np, &p->rb, now_ms);
         p->rb_ready = 1;
     }
     if (p->rb_ready && p->np.state == NP_PLAYING && Rb_NeedsLocal(&p->rb)) {
         Rb_AddLocal(&p->rb, Toy_Script(p->player, p->rb.next_local));
     }
     Np_Update(&p->np, now_ms);
-    if (p->rb_ready && p->np.state == NP_PLAYING) {
+    if (p->rb_ready && p->np.state == NP_PLAYING && p->np.peer_ts_valid) {
         int32_t f;
         Rb_Advance(&p->rb);
         for (f = p->checked + 1; f <= Rb_ConfirmedFrame(&p->rb); f++) {
@@ -204,6 +204,35 @@ static void TestDisconnect(void)
     Release(&h); Release(&g);
 }
 
+static void TestSlowLoad(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    Reference(c.delay, c.seed);
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    for (int i = 0; i < 20; ++i) {
+        now_ms += TICK_MS;
+        Np_Update(&h.np, now_ms);
+        Np_Update(&g.np, now_ms);
+    }
+    CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "handshake before loading");
+
+    /* The guest spends eight seconds loading assets and cannot poll. */
+    for (int i = 0; i < 500; ++i) {
+        now_ms += TICK_MS;
+        PeerTick(&h);
+    }
+    CHECK(h.rb_ready && h.rb.frame == 0 && h.np.state == NP_PLAYING,
+          "host left the session or simulated before the guest loaded");
+    Run(&h, &g, 120);
+    CHECK(h.rb.confirmed >= 100 && g.rb.confirmed >= 100, "match did not start after loading");
+    CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "load delay ended the match");
+    CHECK(h.first_div == -1 && g.first_div == -1, "slow load caused desync");
+    Release(&h); Release(&g);
+}
+
 static void TestHighLatency(void)
 {
     Peer h, g; Chan ch; NpMatchConfig c = BaseCfg(); int i, saw_stall = 0;
@@ -280,6 +309,7 @@ int main(void)
     TestMismatch("content missing on the guest", MutNone, NP_MM_MISSING, 0, 0);
     TestDisconnect();
     TestHighLatency();
+    TestSlowLoad();
     TestDesync();
     TestUdp();
     printf(failures ? "FAILED (%d)\n" : "OK\n", failures);

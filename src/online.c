@@ -22,10 +22,16 @@ static struct {
     RbInput cur[RB_PLAYERS];    /* commands of the frame being simulated */
     size_t state_cap;
     int local_side;             /* 0 host = P1, 1 guest = P2 */
+    int prepared;
+    unsigned int menu_frames;
+    unsigned long long menu_rng;
+    int previous_seed_arg;
+    int snapshot_error;
     char status[96];
 } s_on;
 
-static uint32_t Now(void) { return (uint32_t)Timer_GetTicks(); }
+/* Netplay deadlines and ping are in milliseconds. */
+static uint32_t Now(void) { return (uint32_t)timeGetTime(); }
 
 /* ---------------------------------------------------------------- menu phase */
 
@@ -75,7 +81,7 @@ int Online_Ready(OnlineMatchInfo *out)
 void Online_Cancel(void)
 {
     if (s_on.np_ready) Np_Close(&s_on.np);
-    if (s_on.rb_ready) Rb_Free(&s_on.rb);
+    Online_MatchEnded();
     if (s_on.udp) NpUdp_Close(s_on.udp);
     memset(&s_on, 0, sizeof(s_on));
 }
@@ -83,8 +89,16 @@ void Online_Cancel(void)
 /* ---------------------------------------------------------------- fight phase */
 
 static size_t CbSize(void *u) { (void)u; return s_on.state_cap; }
-static void CbSave(void *u, void *b) { (void)u; if (OnlineState_Save(b, s_on.state_cap) != ONLINE_STATE_OK) snprintf(s_on.status, sizeof(s_on.status), "Estado grande demais"); }
-static void CbLoad(void *u, const void *b) { (void)u; OnlineState_Load(b, s_on.state_cap); }
+static void CbSave(void *u, void *b)
+{
+    (void)u;
+    if (!s_on.snapshot_error) s_on.snapshot_error = OnlineState_Save(b, s_on.state_cap);
+}
+static void CbLoad(void *u, const void *b)
+{
+    (void)u;
+    if (!s_on.snapshot_error) s_on.snapshot_error = OnlineState_Load(b, s_on.state_cap);
+}
 static uint32_t CbHash(void *u) { (void)u; return OnlineState_Hash(); }
 
 static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
@@ -92,6 +106,7 @@ static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
     GameVars *g = g_game;
     ScreenLoop *sc = s_on.screen;
     (void)u;
+    if (s_on.snapshot_error) return;
     s_on.cur[0] = in[0];
     s_on.cur[1] = in[1];
     g->no_sounds = replay ? 1 : 0;      /* no sounds or other external effects while re-running frames */
@@ -102,10 +117,30 @@ static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
     }
     Game_Tick(sc);
     g = g_game;
+    if (!g->defocus_paused && !g->slow_counter) {
+        Combo_Tick(1);
+        Combo_Tick(2);
+    }
     g->frames++;
     sc->ticks++;
     sc->idle_ticks++;
     g->no_sounds = 0;
+}
+
+/* Run before Match_LoadAssets. Round_Reset enters the characters' state
+ * 5900, which can already consume randomness and depend on frame parity. */
+void Online_PrepareMatch(void)
+{
+    if (!s_on.active || s_on.prepared) return;
+    GameVars *g = g_game;
+    unsigned int seed = s_on.np.cfg.seed % 0x7ffffffeu + 1u;
+    s_on.menu_frames = g->frames;
+    s_on.menu_rng = g->session_rng;
+    s_on.previous_seed_arg = g->match_seed_arg;
+    s_on.prepared = 1;
+    g->frames = 0;
+    g->session_rng = seed;
+    g->match_seed_arg = (int)seed;
 }
 
 int Online_MatchLoaded(ScreenLoop *screen)
@@ -114,9 +149,12 @@ int Online_MatchLoaded(ScreenLoop *screen)
     GameVars *g = g_game;
     int i;
 
-    if (!s_on.active || !s_on.np_ready || s_on.np.state != NP_PLAYING) { s_on.active = 0; return 0; }
+    if (!s_on.prepared || !s_on.np_ready || s_on.np.state != NP_PLAYING || !g->match_loaded) {
+        Log_Printf("Online: could not start the match (network state %d, assets loaded %d).\n",
+                   s_on.np.state, g->match_loaded);
+        return 0;
+    }
     s_on.screen = screen;
-    Match_SeedRng(s_on.np.cfg.seed);
     for (i = 1; i <= 2; i++) {          /* start from an idle input on both sides */
         Player *p = g->players[i];
         if (p != NULL) { memset(p->input.keys, 0, sizeof(p->input.keys)); }
@@ -126,10 +164,10 @@ int Online_MatchLoaded(ScreenLoop *screen)
     cb.user = NULL; cb.state_size = CbSize; cb.save = CbSave; cb.load = CbLoad; cb.step = CbStep; cb.hash = CbHash;
     if (Rb_Init(&s_on.rb, &cb, s_on.local_side, s_on.np.cfg.max_prediction ? s_on.np.cfg.max_prediction : ONLINE_MAX_PREDICTION,
                 s_on.np.cfg.delay) != RB_OK) {
-        s_on.active = 0;
+        Log_Printf("Online: could not allocate rollback history (%zu bytes per snapshot).\n", s_on.state_cap);
         return 0;
     }
-    Np_Attach(&s_on.np, &s_on.rb);
+    Np_Attach(&s_on.np, &s_on.rb, Now());
     s_on.rb_ready = 1;
     return 1;
 }
@@ -142,16 +180,28 @@ void Online_Frame(ScreenLoop *screen)
         Rb_AddLocal(&s_on.rb, (RbInput)Input_HeldMask(g_game->input_keys[0]));
     }
     Np_Update(&s_on.np, Now());
-    if (s_on.np.state == NP_PLAYING) {
-        Rb_Advance(&s_on.rb);
-    } else {
-        screen->done = 1;               /* disconnected / desynchronised: leave, the status text says why */
+    if (s_on.np.state == NP_PLAYING && !s_on.snapshot_error) {
+        /* The first input packet confirms the peer finished loading. */
+        if (s_on.np.peer_ts_valid) Rb_Advance(&s_on.rb);
+        if (!s_on.snapshot_error) return;
     }
+    if (!screen->done) {
+        Log_Printf("Online: match stopped at frame %d (%s, reason %d, checkpoint %d, snapshot error %d).\n",
+                   s_on.rb.frame, Np_StateText(&s_on.np), s_on.np.disc_reason,
+                   s_on.np.desync_frame, s_on.snapshot_error);
+    }
+    screen->done = 1;
+}
+
+int Online_WaitingForPeer(void)
+{
+    return s_on.rb_ready && s_on.np.state == NP_PLAYING &&
+           !s_on.np.peer_ts_valid && !s_on.snapshot_error;
 }
 
 int Online_CanLeave(void)
 {
-    if (!s_on.active || !s_on.rb_ready || s_on.np.state != NP_PLAYING) return 1;
+    if (!s_on.active || !s_on.rb_ready || s_on.np.state != NP_PLAYING || s_on.snapshot_error) return 1;
     return s_on.rb.confirmed >= s_on.rb.frame - 1;
 }
 
@@ -185,7 +235,18 @@ int Online_Active(void) { return s_on.active; }
 void Online_MatchEnded(void)
 {
     s_on.active = 0;
-    if (s_on.rb_ready) { Rb_Free(&s_on.rb); s_on.rb_ready = 0; }
+    if (s_on.rb_ready) {
+        s_on.np.rb = NULL;
+        Rb_Free(&s_on.rb);
+        s_on.rb_ready = 0;
+    }
+    OnlineState_SetScreen(NULL);
+    if (s_on.prepared) {
+        g_game->frames += s_on.menu_frames;
+        g_game->session_rng = s_on.menu_rng;
+        g_game->match_seed_arg = s_on.previous_seed_arg;
+        s_on.prepared = 0;
+    }
 }
 
 void Online_GetStats(int *rtt, unsigned *rb, unsigned *rp, int *conn, int *desync)

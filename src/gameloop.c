@@ -609,6 +609,15 @@ int Game_Draw(ScreenLoop *screen)
             g = g_game;
         }
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (Online_Active()) {
+        if (!g->skip_draw && Online_WaitingForPeer()) {
+            Font_DrawText("Aguardando o outro jogador", g->font_medium, g_targetWidth / 2,
+                          g_targetHeight / 2, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+        }
+        return 1;  /* online combo state advances on simulated frames, including replay */
+    }
+#endif
     if (g->defocus_paused == 0 && g->slow_counter == 0) {
         /* team 1 is inlined as well */
         Combo_Tick(1);
@@ -942,6 +951,9 @@ int Screen_Run(ScreenLoop *screen)
 
     g_game->screen_kind = screen->kind;
     Screen_Init(screen);
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (screen->kind == 4) Online_PrepareMatch();
+#endif
     if (screen->inner == 0) {
         Game_LoopInit(screen);
     }

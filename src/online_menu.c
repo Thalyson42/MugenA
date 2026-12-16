@@ -124,8 +124,14 @@ static uint32_t SharedHash(void)
 
 static uint32_t RulesHash(int rounds)
 {
-    int v[3];
-    v[0] = rounds; v[1] = g_game->option_game_speed; v[2] = ONLINE_LOGICAL_WIDTH;
+    const GameVars *g = g_game;
+    const FightRound *round = &g->fight.round;
+    int v[] = {rounds, g->life, g->time, g->game_speed, g->option_game_speed, ONLINE_LOGICAL_WIDTH,
+               g->input_dir_mode, g->player_slots, g->player_projectile_max,
+               round->match_maxdrawgames, round->start_waittime, round->intro_time,
+               round->round_time, round->fight_time, round->ko_time, round->win_time,
+               round->ctrl_time, round->slow_time, round->over_waittime, round->over_hittime,
+               round->over_wintime, round->over_time, g->fight.time.frames_per_count};
     return Fnv(2166136261u, v, sizeof(v));
 }
 

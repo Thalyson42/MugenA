@@ -15,11 +15,12 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 1
+#define NP_PROTO_VERSION 2
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 256
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
 #define NP_RESEND_MS 100
+#define NP_LOAD_TIMEOUT_MS 60000        /* allow the other device to finish loading */
 #define NP_TIMEOUT_MS 3000              /* no packet at all: the peer is gone */
 #define NP_STALL_WARN_MS 500            /* waiting for the remote this long: show "waiting" */
 #define NP_STALL_ABORT_MS 8000          /* ... this long: give up */
@@ -109,8 +110,8 @@ void Np_Init(NpSession *s, const NpTransport *tr, int is_host);
 /* host: offer cfg (seed, delay... already filled); waits for a guest. guest: starts the handshake with local. */
 void Np_HostStart(NpSession *s, const NpMatchConfig *cfg, uint32_t session_id);
 void Np_GuestStart(NpSession *s, const NpMatchConfig *local_defaults, NpProbeFn probe, void *probe_user, uint32_t now_ms);
-/* Binds the rollback session that Np_Update feeds. Call before the state reaches NP_PLAYING. */
-void Np_Attach(NpSession *s, RbSession *rb);
+/* Bind the loaded fight and start the wait for the peer’s first input. */
+void Np_Attach(NpSession *s, RbSession *rb, uint32_t now_ms);
 /* Pump the network: receive, resend, send this tick's inputs. Call once per frame (and while waiting in menus). */
 void Np_Update(NpSession *s, uint32_t now_ms);
 void Np_Close(NpSession *s);

@@ -182,10 +182,11 @@ void Np_GuestStart(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, vo
     Queue(s, T_HELLO, pl, 4, now);
 }
 
-void Np_Attach(NpSession *s, RbSession *rb)
+void Np_Attach(NpSession *s, RbSession *rb, uint32_t now)
 {
     s->rb = rb;
     s->peer_ack = rb->delay;
+    s->last_recv_ms = now;
 }
 
 static void StartPlaying(NpSession *s)
@@ -307,7 +308,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         if (s->is_host && s->out_type == T_START) s->out_pending = 0;
         ts = G32(&p); echo = G32(&p); hold = G16(&p);
         start = (int32_t)G32(&p); ack = (int32_t)G32(&p); cpf = (int32_t)G32(&p); cph = G32(&p); cnt = G8(&p);
-        if (cnt > NP_MAX_REDUNDANCY || len < HDR + 26 + 2 * cnt) { s->stats.bad_packets++; return; }
+        if (cnt > NP_MAX_REDUNDANCY || len < HDR + 27 + 2 * cnt) { s->stats.bad_packets++; return; }
         s->peer_ts = ts; s->peer_ts_rx_ms = now; s->peer_ts_valid = 1;
         if (echo != 0) {
             int sample = (int)(now + 1 - echo) - (int)hold;
@@ -402,9 +403,19 @@ void Np_Update(NpSession *s, uint32_t now)
     }
     if (s->state == NP_HOST_WAITING) return;
     if (s->tr.connection_type) s->stats.connection = s->tr.connection_type(s->tr.user);
-    if (s->state == NP_CONNECTING && now - s->last_recv_ms > 5000) { Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT); return; }
+    /* A guest that already accepted CONFIG may be waiting on a START
+     * retransmission while the host loads. */
+    uint32_t connect_timeout = !s->is_host && s->in_seq_valid ? NP_LOAD_TIMEOUT_MS : 5000;
+    if (s->state == NP_CONNECTING && now - s->last_recv_ms > connect_timeout) {
+        Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
+        return;
+    }
     if (s->state != NP_PLAYING || s->rb == NULL) return;
-    if (now - s->last_recv_ms > NP_TIMEOUT_MS) { Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT); return; }
+    uint32_t input_timeout = s->peer_ts_valid ? NP_TIMEOUT_MS : NP_LOAD_TIMEOUT_MS;
+    if (now - s->last_recv_ms > input_timeout) {
+        Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
+        return;
+    }
     Checkpoints(s);
     if (s->state != NP_PLAYING) return;
     SendInputs(s, now);
