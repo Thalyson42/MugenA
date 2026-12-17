@@ -8,6 +8,16 @@
 
 #define CONFIG_PATH "data/mugen.cfg"
 
+#ifdef MUGEN_PLATFORM_ANDROID
+/* The caller has selected [Video]. */
+static void Config_ReadScreenFormat(Ini *ini)
+{
+    g_androidAdaptScreen = FORMAT_SMART;
+    Ini_GetInt(ini, "AdaptScreen", &g_androidAdaptScreen);
+    if ((unsigned)g_androidAdaptScreen >= FORMAT_COUNT) g_androidAdaptScreen = FORMAT_ORIGINAL;
+}
+#endif
+
 static const char *const ai_ramp_modes[3] = { "arcade", "team", "survival" };
 
 /* 0x0045FA30: reads a [P<n> Keys] / [P<n> Joystick] group into keys (missing keys keep their value). */
@@ -233,9 +243,7 @@ int Config_Load(void)
     Ini_GetInt(ini, "vretrace", &g_game->vretrace);
     Ini_GetInt(ini, "keepaspect", &g_game->keep_aspect);
 #ifdef MUGEN_PLATFORM_ANDROID
-    g_androidAdaptScreen = FORMAT_SMART;
-    Ini_GetInt(ini, "AdaptScreen", &g_androidAdaptScreen);
-    if ((unsigned)g_androidAdaptScreen >= FORMAT_COUNT) g_androidAdaptScreen = FORMAT_ORIGINAL;
+    Config_ReadScreenFormat(ini);
 #endif
     Ini_GetInt(ini, "filterindexed", &g_game->filter_indexed);
     Ini_GetInt(ini, "fullscreen", &g_game->fullscreen);
@@ -556,7 +564,7 @@ void Options_VideoResolution(int res, int *w, int *h)
     *h = s_androidRes[res][1];
 }
 
-/* Reads the renderer and the game size from an open mugen.cfg (the file's values, not the running ones). */
+/* Reads the video options from mugen.cfg. */
 static void Options_VideoReadIni(Ini *ini)
 {
     const char *value;
@@ -564,10 +572,12 @@ static void Options_VideoReadIni(Ini *ini)
 
     g_androidFormatDirty = 0;
     g_androidVideoRenderer = 0;
-    if (Ini_SelectGroup(ini, "Video") != -1 && (value = Ini_GetValue(ini, "RenderMode")) != NULL) {
-        if (_stricmp(value, "gles") == 0) {
+    if (Ini_SelectGroup(ini, "Video") != -1) {
+        Config_ReadScreenFormat(ini);
+        value = Ini_GetValue(ini, "RenderMode");
+        if (value && _stricmp(value, "gles") == 0) {
             g_androidVideoRenderer = 1;
-        } else if (_stricmp(value, "vulkan") == 0 || _stricmp(value, "vulkanscreen") == 0) {
+        } else if (value && (_stricmp(value, "vulkan") == 0 || _stricmp(value, "vulkanscreen") == 0)) {
             g_androidVideoRenderer = 2;
         }
     }

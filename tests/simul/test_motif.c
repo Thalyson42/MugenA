@@ -6,6 +6,7 @@
 #include "select_extras.h"
 #include <stdlib.h>
 #include <stdarg.h>
+#include <unistd.h>
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
@@ -20,7 +21,44 @@ unsigned char g_inputState[INPUT_CODE_COUNT];
 static int last_group, last_number;
 /* Parse the real screenpack DEF and geometry. Only sprite availability is simulated. */
 #undef fopen
-FILE *Mugen_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+static const char *config_fixture;
+FILE *Mugen_fopen(const char *path, const char *mode)
+{
+    if (config_fixture && !strcmp(path, "data/mugen.cfg")) path = config_fixture;
+    return fopen(path, mode);
+}
+void __wrap_Input_InitPads(void) {}
+int __wrap_Input_Remap(void) { return 1; }
+void Bgm_SetVolume(double volume) { abort(); }
+
+static void screen_format_persistence(void)
+{
+    char path[] = "/tmp/mugena-video-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    FILE *file = fdopen(fd, "w");
+    CHECK(file);
+    CHECK(fputs("[Video]\nRenderMode = System\n", file) >= 0);
+    CHECK(fclose(file) == 0);
+    config_fixture = path;
+
+    /* Smart Fit defaults, then the same option reload used at startup. */
+    Options_SetDefaults();
+    Options_Load();
+    CHECK(g_androidAdaptScreen == FORMAT_SMART);
+
+    for (int format = 0; format < FORMAT_COUNT; ++format) {
+        g_androidAdaptScreen = format;
+        g_androidFormatDirty = 1;
+        Options_Save();
+        Options_SetDefaults();
+        Options_Load();
+        CHECK(g_androidAdaptScreen == format);
+        CHECK(g_androidFormatDirty == 0);
+    }
+    config_fixture = NULL;
+    CHECK(unlink(path) == 0);
+}
 int unzClose(unzFile f) { abort(); }
 int unzCloseCurrentFile(unzFile f) { abort(); }
 char g_iniLang[3];
@@ -530,6 +568,7 @@ int main(void)
     hud();
     power();
     ui_extensions();
+    screen_format_persistence();
     puts("Selection, variations, voices, timeout, transition and power OK");
     return 0;
 }
