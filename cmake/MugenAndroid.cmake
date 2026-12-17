@@ -390,3 +390,16 @@ if(MUGEN_ANDROID_DIAG)
       target_link_options(mugen PRIVATE "-Wl,--wrap=${_w}")
   endforeach()
 endif()
+
+option(MUGEN_EOS "Android Internet rooms via Epic Online Services" OFF)
+if(MUGEN_EOS AND TARGET mugen_core)
+  set(_eos "${CMAKE_SOURCE_DIR}/android/eos")
+  target_sources(mugen_core PRIVATE src/net_eos.c)
+  target_compile_definitions(mugen_core PRIVATE MUGEN_EOS=1)
+  set_source_files_properties(src/net_eos.c PROPERTIES
+    INCLUDE_DIRECTORIES "${_eos};${_eos}/include"
+    COMPILE_DEFINITIONS "EOS_BUILD_PLATFORM_NAME=Android")
+  # The release AAR supplies the runtime copy. Link the same ABI without
+  # declaring a second packaged jniLibs target.
+  target_link_libraries(mugen PRIVATE "${_eos}/libEOSSDK.so")
+endif()

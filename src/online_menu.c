@@ -2,6 +2,9 @@
  * the initial stage cursor and round rules. Only local roster entries can enter quick VS. */
 #include "mugen.h"
 #include "online.h"
+#ifdef MUGEN_EOS
+#include "net_eos.h"
+#endif
 #include "motif_ui.h"
 #include "select_extras.h"
 #include <stdio.h>
@@ -32,6 +35,11 @@ typedef struct OnlineMenuState {
     int status;         /* last NpState */
     int rematch, accepted, peer, seconds, winner;
     int editing, field;
+#ifdef MUGEN_EOS
+    int network_menu, internet, connecting;
+    char code[ROOM_DIGITS+1];
+    uint32_t connected_at;
+#endif
     uint8_t octets[4];
     char local_ip[16], last_ip[16];
     OnlineSetup setup;
@@ -297,21 +305,27 @@ static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *loca
     return local->hash_char[0] && local->hash_char[1] && local->hash_stage && local->hash_shared;
 }
 
-static int StartHost(OnlineSetup *s)
+static int StartHost(OnlineSetup *s, const NpTransport *internet)
 {
     NpMatchConfig c;
     FillCommon(&c, s->rounds);
     snprintf(c.stage, sizeof(c.stage), "%s", s->stage);
     if (!g_game->char_count || !c.hash_shared) return -10;
     c.seed = ((uint32_t)Timer_GetTicks() * 2654435761u) ^ (uint32_t)rand() ^ 0x5bd1e995u;
+#ifdef MUGEN_EOS
+    if (internet) return Online_Internet(1, &c, NULL, internet);
+#endif
     return Online_LanHost((uint16_t)s->port, &c);
 }
 
-static int StartJoin(OnlineSetup *s)
+static int StartJoin(OnlineSetup *s, const NpTransport *internet)
 {
     NpMatchConfig c;
     if (!g_game->char_count) return -10;
     FillCommon(&c, s->rounds);
+#ifdef MUGEN_EOS
+    if (internet) return Online_Internet(0, &c, GuestProbe, internet);
+#endif
     return Online_LanJoin(s->ip, (uint16_t)s->port, &c, GuestProbe, NULL);
 }
 
@@ -357,13 +371,13 @@ static void ConnectLobby(OnlineMenuState *st)
 {
     int r;
     if (st->sel == 0) {
-        r = StartHost(&st->setup);
+        r = StartHost(&st->setup, NULL);
     } else {
         uint8_t *ip = st->octets;
         if (!ip[0] || ip[0] >= 224) { st->status = -2; return; }
         snprintf(st->last_ip, sizeof(st->last_ip), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
         snprintf(st->setup.ip, sizeof(st->setup.ip), "%s", st->last_ip);
-        r = StartJoin(&st->setup);
+        r = StartJoin(&st->setup, NULL);
     }
     if (r) {
         Online_Cancel();
@@ -378,6 +392,10 @@ static void ConnectLobby(OnlineMenuState *st)
 
 static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st)
 {
+#ifdef MUGEN_EOS
+    st->network_menu = 1;
+    strcpy(st->code, "00000000");
+#endif
     if (!st->rematch) LoadSetup(&st->setup);
     if (g_motifOptions.enabled) {
         screen->bg = MotifUI_Background(g_game->option_bg);
@@ -397,6 +415,62 @@ static int Menu_Tick(ScreenLoop *screen, void *st)
     return 1;
 }
 
+#ifdef MUGEN_EOS
+static void InternetUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
+{
+    if (in & SCREEN_IN_BACK) {
+        if (st->connecting || st->in_session) {
+            Online_Cancel();
+            st->connecting = st->in_session = 0;
+            st->editing = st->sel == 1;
+        } else if (st->editing) st->editing = 0;
+        else { st->network_menu = 1; st->sel = 1; }
+        st->status = NP_IDLE;
+        return;
+    }
+    if (st->connecting) {
+        NpTransport tr;
+        if (!EosRoom_Transport(&tr)) return;
+        st->connecting = 0;
+        st->status = st->sel ? StartJoin(&st->setup, &tr) : StartHost(&st->setup, &tr);
+        if (st->status < 0) { Online_Cancel(); return; }
+        Online_Selection()->selection = 1;
+        st->in_session = 1;
+        st->connected_at = timeGetTime();
+    }
+    if (st->in_session) {
+        if (st->status == NP_DISCONNECTED) return;
+        st->status = Online_Poll();
+        if (st->status == NP_SELECT) screen->done = 1;
+        if (st->status == NP_HOST_WAITING && (uint32_t)timeGetTime() - st->connected_at > 15000) {
+            Online_Cancel();
+            st->status = NP_DISCONNECTED;
+        }
+        return;
+    }
+    if (st->editing) {
+        if (in & SCREEN_IN_LEFT) st->field = (st->field + ROOM_DIGITS - 1) % ROOM_DIGITS;
+        if (in & SCREEN_IN_RIGHT) st->field = (st->field + 1) % ROOM_DIGITS;
+        int delta = !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN);
+        st->code[st->field] = '0' + (st->code[st->field] - '0' + delta + 10) % 10;
+    } else {
+        if (in & (SCREEN_IN_UP | SCREEN_IN_DOWN)) st->sel = (st->sel + (in & SCREEN_IN_UP ? 2 : 1)) % 3;
+        if (in & SCREEN_IN_CONFIRM) {
+            if (st->sel == 2) { st->network_menu = 1; st->sel = 1; return; }
+            if (st->sel == 1) { st->editing = 1; st->field = 0; return; }
+        }
+    }
+    if (in & SCREEN_IN_CONFIRM) {
+        Online_Cancel();
+        LoadSetup(&st->setup);
+        st->status = NP_IDLE;
+        st->editing = 0;
+        st->connecting = 1;
+        EosRoom_Start(!st->sel, st->code, timeGetTime());
+    }
+}
+#endif
+
 static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
 {
     unsigned in = screen->input;
@@ -414,6 +488,24 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
         }
         return 1;
     }
+#ifdef MUGEN_EOS
+    if (st->network_menu) {
+        if (in & (SCREEN_IN_UP | SCREEN_IN_DOWN)) st->sel = (st->sel + (in & SCREEN_IN_UP ? 2 : 1)) % 3;
+        if ((in & SCREEN_IN_BACK) || ((in & SCREEN_IN_CONFIRM) && st->sel == 2)) screen->done = 1;
+        else if (in & SCREEN_IN_CONFIRM) {
+            st->internet = st->sel;
+            st->sel = st->network_menu = st->status = 0;
+        }
+        return 1;
+    }
+    if (st->internet) { InternetUpdate(screen, st, in); return 1; }
+    if (!st->editing && !st->in_session &&
+        ((in & SCREEN_IN_BACK) || ((in & SCREEN_IN_CONFIRM) && st->sel == 2))) {
+        st->network_menu = 1;
+        st->sel = 0;
+        return 1;
+    }
+#endif
     if (st->in_session) {
         if (in & SCREEN_IN_BACK) {
             Online_Cancel();
@@ -509,6 +601,42 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
 
     char detail[80];
     LobbyText("ONLINE", 640, 144, 406, 70, 1);
+#ifdef MUGEN_EOS
+    if (st->network_menu) {
+        LobbyRow("LOCAL NETWORK", 295, st->sel == 0);
+        LobbyRow("INTERNET", 394, st->sel == 1);
+        LobbyRow("BACK", 493, st->sel == 2);
+        return 1;
+    }
+    if (st->internet) {
+        LobbyText("INTERNET", 640, 211, 382, 28, 2);
+        if (st->editing) {
+            LobbyText("ROOM CODE", 640, 278, 350, 32, 0);
+            if (g_motifOptions.enabled) MotifUI_Row(3, 354, 314, 1);
+            for (int i = 0; i < ROOM_DIGITS; i++) {
+                char digit[] = { st->code[i], 0 };
+                int active = st->field == i;
+                LobbyText(digit, 458 + i*52, 364, 44, active ? 48 : 34, active ? 1 : 0);
+            }
+            LobbyText("LEFT RIGHT   SELECT", 640, 455, 405, 26, 2);
+            LobbyText("UP DOWN   CHANGE", 640, 498, 405, 26, 2);
+            LobbyText("A  JOIN     B  BACK", 640, 586, 366, 30, 0);
+        } else if (st->connecting || st->in_session) {
+            const char *msg = st->status == NP_MISMATCH ? "VERSION MISMATCH" :
+                st->status == NP_DISCONNECTED ? "CONNECTION LOST" : EosRoom_Status();
+            LobbyRow(msg, 322, 1);
+            LobbyText("ROOM CODE", 640, 404, 315, 26, 2);
+            LobbyRow(st->code, 474, 0);
+            LobbyText("B  BACK", 640, 586, 250, 30, 0);
+        } else {
+            LobbyRow("HOST MATCH", 295, st->sel == 0);
+            LobbyRow("JOIN BY CODE", 394, st->sel == 1);
+            LobbyRow("BACK", 493, st->sel == 2);
+            LobbyText(st->status < 0 ? "CHECK GAME FILES" : "1 VS 1", 640, 586, 380, 28, 2);
+        }
+        return 1;
+    }
+#endif
     if (st->in_session) {
         int host = st->sel == 0;
         const char *status = st->status == NP_DISCONNECTED ? "CONNECTION LOST" :

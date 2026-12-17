@@ -17,6 +17,9 @@
 #include "mugen.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
+#ifdef MUGEN_EOS
+#include "net_eos.h"
+#endif
 #endif
 #include "motif_ui.h"
 #include "pausemenu.h"
@@ -1033,6 +1036,9 @@ int Screen_Run(ScreenLoop *screen)
                 }
             }
         }
+#endif
+#ifdef MUGEN_EOS
+        EosRoom_Tick((uint32_t)timeGetTime());
 #endif
         Screen_Tick(screen);
         if (screen->inner == 0) {

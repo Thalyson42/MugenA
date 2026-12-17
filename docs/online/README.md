@@ -1,6 +1,6 @@
 # Online 1v1 com rollback (primeira etapa)
 
-Branch: `feature/smart-fit`. Escopo: partida privada 1v1. Times online, ranking e matchmaking publico ficam para depois.
+Branch: `feature/smart-fit`. Escopo: partida 1v1 por IP ou código. Times online, ranking e matchmaking publico ficam para depois.
 
 ## Estado desta etapa
 
@@ -13,7 +13,7 @@ Branch: `feature/smart-fit`. Escopo: partida privada 1v1. Times online, ranking 
 | Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção de lutadores foi validada em aparelhos. A votação de cenário aguarda teste em aparelhos. |
 | Largura logica fixa para "Fit device" | Tela de luta fixa em 1280x720 no Android, validacao em dois aparelhos pendente |
 | Lobby LAN 1v1 (`src/online_menu.c`) | Espelho com fundo animado, endereço local, editor de IPv4 por controle e tela de espera. Outros motifs usam a apresentação em texto. |
-| EOS (Connect, Lobbies, P2P) | **Nao implementado**, depende de SDK e credenciais (lista abaixo) |
+| EOS (Connect, Lobbies, P2P) | Opcional, Android arm64. Login por Device ID, sala por código e P2P. Teste nos aparelhos pendente. |
 | Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilação nativa ARM64 validada localmente. |
 
 ### Como usar a tela Online (LAN)
@@ -116,26 +116,52 @@ Pendências para depois da seleção online. O modo atual ainda usa delay fixo e
 
 ## Próximas validações
 
-Validar o lobby em dois aparelhos com e sem `online.cfg`, incluindo cancelamento, IP incorreto e nova tentativa. Avaliar EOS para conexões pela internet.
+Validar o lobby em dois aparelhos com e sem `online.cfg`, incluindo cancelamento, IP incorreto e nova tentativa.
 
-### EOS: o que eu preciso que voce configure/forneca
+### Internet via Epic Online Services
 
-Nao consegui ler a documentacao oficial do SDK Android (a pagina e renderizada por JavaScript e a busca devolveu so metadados), entao **nenhuma chamada da API EOS foi escrita**: escreve-la sem os headers seria adivinhar. A interface que o EOS deve implementar ja existe: `NpTransport` (`send`/`recv`/`connection_type`) em `src/netplay.h`.
+A compilação padrão inclui só LAN. Com EOS, **Online** oferece **Local Network** e **Internet**.
+A Epic cuida do login por dispositivo, da descoberta e do transporte. O jogo continua usando
+a mesma seleção, votação, sessão de rollback e revanche. A conexão tenta P2P direto e admite
+relay automático. O HUD mostra DIRECT ou RELAY junto à latência. O SDK é atualizado pelo loop da tela, fora da simulação.
 
-No Developer Portal (https://dev.epicgames.com/portal):
+A sala tem duas vagas. O código de oito dígitos identifica um lobby pesquisável, sem senha.
+O app busca pelo ID exato e aceita pacotes de jogo somente do outro membro, no socket MugenA
+e canal zero. Compartilhe o código apenas com o adversário. Um terceiro que encontre a sala
+antes do convidado pode ocupar a vaga. B cancela a operação ou sai da sala.
 
-- Criar produto e sandbox; criar um **cliente** com politica de permissoes minimas (somente Connect, Lobbies e P2P; sem Ecom, Achievements etc.).
-- Anotar `ProductId`, `SandboxId`, `DeploymentId`, `ClientId` e `ClientSecret` do cliente. O `ClientSecret` fica fora do Git (arquivo local ignorado ou propriedade do Gradle), nunca no repositorio.
-- Habilitar Connect com login por **Device ID** (identifica o jogador sem conta Epic) e, se quiser nomes, decidir o provedor de identidade.
-- Baixar o SDK Android (arm64-v8a) e conferir no pacote a API minima exigida contra `minSdk = 24` do projeto.
-- Confirmar os termos de licenciamento: https://onlineservices.epicgames.com/licensing
+#### Compilar com o SDK Android 1.20.1.3
 
-Fluxo previsto: Connect -> Lobby privado (convite/permissoes) -> P2P (comandos como pacotes nao confiaveis sem ordenacao, configuracao e inicio como confiaveis; conexao direta preferencial com retransmissao automatica) -> mesma `NpSession`. Codigo curto so se houver mecanismo para localizar e entrar na sala preservando a privacidade do lobby.
+Use o cliente de jogo Peer2Peer, com Lobbies, do [Developer Portal](https://dev.epicgames.com/portal).
+As consultas de Connect exclusivas de servidor não são necessárias. Use o mesmo produto, sandbox
+e deployment nos dois aparelhos. O cliente distribuído no APK pode ser extraído. Nunca configure
+credenciais de servidor ou administrativas. Respeite a [licença do SDK](https://onlineservices.epicgames.com/licensing).
 
-## Roteiro de teste em dois celulares (quando o item 1-4 existir)
+No GitHub, em Settings → Secrets and variables → Actions, crie os secrets
+`EOS_PRODUCT_ID`, `EOS_SANDBOX_ID`, `EOS_DEPLOYMENT_ID`, `EOS_CLIENT_ID`, `EOS_CLIENT_SECRET`
+e `EOS_SDK_URL`. O último é um link HTTPS privado temporário de download direto do mesmo
+`eos sdk.zip` enviado para integração, sem página de login. O workflow verifica o SHA-256
+do ZIP. Não publique o SDK no repo. Se recompactar, atualize o hash depois de conferir a origem.
+Execute **Android → Run workflow** com a opção EOS em uma revisão confiável. Se a branch padrão
+ainda não oferecer a opção, uma tag nova `eos-test-*` na revisão desejada também dispara a build.
+PRs e pushes comuns mantêm LAN sem precisar dos secrets.
+
+Para compilar localmente, exporte as cinco variáveis de cliente acima de forma privada, sem URL.
+Na raiz do repo, execute:
+
+```sh
+python3 android/prepare_eos.py "/caminho/eos sdk.zip"
+cd android
+./gradlew assembleRelease -PmugenEos=1
+```
+
+O script prepara os headers, AAR e configuração em `android/eos/` (ignorada pelo Git).
+O AAR exige API 23, compatível com o mínimo 24 do MugenA. A compilação inclui apenas arm64-v8a.
+
+## Roteiro de teste em dois celulares
 
 1. **Mesmo Wi-Fi**: celular A "Create LAN Match", celular B "Join by IP" com o IP do A. Jogar 3 partidas completas.
-2. **Wi-Fi contra 4G/5G**: so apos o EOS; o UDP direto por IP nao atravessa NAT movel.
+2. **Wi-Fi contra 4G/5G**: com EOS, entre em Online → Internet → Host Match. Aguarde WAITING FOR P2. No outro aparelho escolha Join by Code. Use esquerda/direita para escolher o dígito, cima/baixo para alterar e A para entrar. Teste código errado, B, nova tentativa, luta e revanche. Inverta os papéis.
 3. Em cada partida, anotar: desyncs (estado "dessincronizado" e o intervalo de quadros do log), ping medio/maximo, quadros refeitos por segundo, `connection` (direta/retransmitida), se houve "aguardando o outro jogador" e quando.
 4. Repetir com personagens com projeteis e helpers e com troca de round no meio de rollback.
 

@@ -64,6 +64,7 @@ class MugenActivity : SDLActivity() {
         val gameFolder = GameFolder.current(this)
         KeyMap.refresh(gameFolder, true)
         MenuVideo.setGameFolder(gameFolder)
+        Internet.init(this)
         super.onCreate(savedInstanceState)
         // P11 (D-043): the screen stays on while playing; the picture may extend into the notch/cutout area (landscape)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

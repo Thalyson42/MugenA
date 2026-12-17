@@ -8,6 +8,7 @@ plugins {
 // P12 (D-064): -PmugenDiag=1 builds the diagnostic APK (watchdogs, performance meter, sprite recorder, "Diagnóstico"
 // screen, package suffix ".diag" so it installs next to the release app). Without it: the release build.
 // Side-by-side build for evaluating the glass HUD with real matches.
+val eos = providers.gradleProperty("mugenEos").orNull == "1"
 val hudTest = project.hasProperty("mugenHudTest")
 val mugenDiag = project.hasProperty("mugenDiag")
 val screenpackAssets = layout.buildDirectory.dir("generated/screenpack")
@@ -48,6 +49,8 @@ android {
     defaultConfig {
         applicationId = "io.github.thalyson42.mugen"
         minSdk = 24
+        externalNativeBuild { cmake { arguments += "-DMUGEN_EOS=" + (if (eos) "ON" else "OFF") } }
+        if (eos) resValue("string", "eos_login_protocol_scheme", file("../eos/scheme").readText().trim())
         targetSdk = 35
         // M12.2 (D-065): the release workflow passes the real version (-PmugenVersionName / -PmugenVersionCode); local and CI builds keep the defaults
         versionCode = (project.findProperty("mugenVersionCode") as String?)?.toIntOrNull() ?: 1
@@ -80,6 +83,7 @@ android {
     lint { checkReleaseBuilds = false }
 
     sourceSets {
+        getByName("main").java.srcDir(if (eos) "src/eos" else "src/lan")
         // P3b (D-015): the Java side of SDL2 (SDLActivity & co.), vendored unmodified except the marked HID line.
         getByName("main").java.srcDir("../../third_party/SDL2/android-project/app/src/main/java")
         // M12.3 (D-066): generated licenses.txt
@@ -90,6 +94,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = eos
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -161,3 +166,15 @@ val generateLicenses = tasks.register("generateLicenses") {
     }
 }
 tasks.named("preBuild") { dependsOn(generateLicenses, stageScreenpack) }
+
+if (eos) {
+    dependencies {
+        implementation(files("../eos/eos.aar"))
+        coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+        implementation("androidx.appcompat:appcompat:1.5.1")
+        implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+        implementation("androidx.security:security-crypto:1.0.0")
+        implementation("androidx.browser:browser:1.4.0")
+        implementation("androidx.webkit:webkit:1.7.0")
+    }
+}

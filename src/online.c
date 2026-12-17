@@ -1,6 +1,9 @@
 /* Online 1v1 glue, see online.h. */
 #include "mugen.h"
 #include "online.h"
+#ifdef MUGEN_EOS
+#include "net_eos.h"
+#endif
 #include "glass_hud.h"
 #include "online_state.h"
 #include "rollback.h"
@@ -51,29 +54,38 @@ static uint32_t Now(void) { return (uint32_t)timeGetTime(); }
 
 /* ---------------------------------------------------------------- menu phase */
 
+static int StartSession(int host, const NpMatchConfig *cfg, NpProbeFn probe, void *user)
+{
+    Np_Init(&s_on.np, &s_on.tr, host);
+    if (host) Np_HostStart(&s_on.np, cfg, (uint32_t)Now() | 1u);
+    else Np_GuestStart(&s_on.np, cfg, probe, user, Now());
+    s_on.np_ready = 1;
+    s_on.local_side = !host;
+    return 0;
+}
+
 int Online_LanHost(uint16_t port, const NpMatchConfig *cfg)
 {
     Online_Cancel();
     if (NpUdp_Host(&s_on.udp, port, &s_on.tr) != 0) return -1;
-    Np_Init(&s_on.np, &s_on.tr, 1);
-    Np_HostStart(&s_on.np, cfg, (uint32_t)Now() | 1u);
-    s_on.np_ready = 1;
-    s_on.local_side = 0;
-    return 0;
+    return StartSession(1, cfg, NULL, NULL);
 }
 
 int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local, NpProbeFn probe, void *probe_user)
 {
-    int r;
     Online_Cancel();
-    r = NpUdp_Join(&s_on.udp, ip, port, &s_on.tr);
+    int r = NpUdp_Join(&s_on.udp, ip, port, &s_on.tr);
     if (r != 0) return r;
-    Np_Init(&s_on.np, &s_on.tr, 0);
-    Np_GuestStart(&s_on.np, local, probe, probe_user, Now());
-    s_on.np_ready = 1;
-    s_on.local_side = 1;
-    return 0;
+    return StartSession(0, local, probe, probe_user);
 }
+
+#ifdef MUGEN_EOS
+int Online_Internet(int host, const NpMatchConfig *cfg, NpProbeFn probe, const NpTransport *tr)
+{
+    s_on.tr = *tr;
+    return StartSession(host, cfg, probe, NULL);
+}
+#endif
 
 NpSession *Online_Selection(void) { return &s_on.np; }
 
@@ -101,6 +113,9 @@ void Online_Cancel(void)
     if (s_on.np_ready) Np_Close(&s_on.np);
     Online_MatchEnded();
     if (s_on.udp) NpUdp_Close(s_on.udp);
+#ifdef MUGEN_EOS
+    EosRoom_Close(Now());
+#endif
     memset(&s_on, 0, sizeof(s_on));
 }
 
@@ -367,7 +382,8 @@ void Online_DrawDiagnostics(void)
     const NpSession *np = &s_on.np;
     if (!s_on.rb_ready || !np->peer_ts_valid) return;
     char ping[32] = "PING --", loss[32] = "LOSS --", rollback[32];
-    if (np->stats.rtt_ms >= 0) snprintf(ping, sizeof(ping), "PING %d MS", np->stats.rtt_ms);
+    const char *route = np->stats.connection == 1 ? "DIRECT" : np->stats.connection == 2 ? "RELAY" : "PING";
+    if (np->stats.rtt_ms >= 0) snprintf(ping, sizeof(ping), "%s %d MS", route, np->stats.rtt_ms);
     if (np->stats.loss_pct >= 0) snprintf(loss, sizeof(loss), "LOSS %d PCT", np->stats.loss_pct);
     snprintf(rollback, sizeof(rollback), "RB %u F", s_on.recent_depth);
     const char *sync = np->state == NP_DESYNC ? "DESYNC" :

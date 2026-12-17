@@ -5,8 +5,14 @@ name: Android
 on:
   push:
     branches: [main, 'android/**']
+    tags: ['eos-test-*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      eos:
+        description: Include Epic Online Services (requires private SDK and client settings)
+        type: boolean
+        default: false
 
 jobs:
   apk:
@@ -47,9 +53,32 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35"
 
+      - name: Prepare optional EOS client (trusted builds only)
+        if: (github.event_name == 'workflow_dispatch' && inputs.eos) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/eos-test-'))
+        env:
+          EOS_SDK_URL: ${{ secrets.EOS_SDK_URL }}
+          EOS_PRODUCT_ID: ${{ secrets.EOS_PRODUCT_ID }}
+          EOS_SANDBOX_ID: ${{ secrets.EOS_SANDBOX_ID }}
+          EOS_DEPLOYMENT_ID: ${{ secrets.EOS_DEPLOYMENT_ID }}
+          EOS_CLIENT_ID: ${{ secrets.EOS_CLIENT_ID }}
+          EOS_CLIENT_SECRET: ${{ secrets.EOS_CLIENT_SECRET }}
+        run: |
+          : "${EOS_SDK_URL:?Set EOS_SDK_URL for the private Android SDK archive}"
+          zip="$RUNNER_TEMP/eos.zip"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 -o "$zip" "$EOS_SDK_URL"
+          echo "7e143824ca2b325c2e4c5e50580cf3d37bc949732678f50b945c50c90670a452  $zip" | sha256sum -c -
+          python3 android/prepare_eos.py "$zip"
+          echo "ORG_GRADLE_PROJECT_mugenEos=1" >> "$GITHUB_ENV"
+
       - name: assembleRelease (no diagnostics, P12 D-064)
         working-directory: android
         run: ./gradlew --no-daemon assembleRelease
+
+      - name: Verify the selected network backend
+        run: |
+          apk=$(ls android/app/build/outputs/apk/release/*.apk)
+          count=$(unzip -Z1 "$apk" | grep -cx 'lib/arm64-v8a/libEOSSDK.so' || true)
+          test "$count" = "${ORG_GRADLE_PROJECT_mugenEos:-0}"
 
       - name: Print the APK signing certificate (fixed debug key, D-016)
         run: |

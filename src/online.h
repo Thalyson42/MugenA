@@ -31,6 +31,9 @@ typedef struct OnlineMatchInfo {
 /* "Create LAN Match": listens on `port` and offers `cfg`. "Join by IP". Return 0 or a negative code. */
 int Online_LanHost(uint16_t port, const NpMatchConfig *cfg);
 int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local, NpProbeFn probe, void *probe_user);
+#ifdef MUGEN_EOS
+int Online_Internet(int host, const NpMatchConfig *cfg, NpProbeFn probe, const NpTransport *tr);
+#endif
 /* Pump the handshake from the menu. Returns the NpState. */
 int Online_Poll(void);
 NpSession *Online_Selection(void);
