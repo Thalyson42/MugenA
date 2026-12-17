@@ -13,6 +13,7 @@ snd = system.snd
 select = data/select.def
 fight = fight.def
 font1 = glass.def
+font2 = glass-online.def
 
 [MugenA Extensions]
 version = 1
@@ -21,6 +22,7 @@ comic.bg = 1
 menu.wide = 1
 versus.wide = 1
 ui.font = 1
+online.font = 2
 select.advanced = 1
 select.pages = 1
 select.layout = panes.def

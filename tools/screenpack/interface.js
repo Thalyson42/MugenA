@@ -1,6 +1,6 @@
 // The native UI draws live SFF portraits and values between these layers.
 async () => {
-  await loadArt(['mugena']);
+  await loadArt(['mugena','options-game','options-team-left','options-team-right']);
   const drawGlass=glass;
   const images = [], config = [];
   function clear() {

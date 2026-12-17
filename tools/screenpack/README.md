@@ -9,7 +9,7 @@ O comando exige somente a biblioteca padrão do Python.
 
 Para refazer a arte, use `python3 tools/screenpack/pack.py` com Chromium,
 Playwright, NumPy e Pillow disponíveis. Ele usa o material de
-`docs/motif/menu-espelho` para gerar system.sff, glass.sff e system.snd.
+`docs/motif/menu-espelho` para gerar os arquivos SFF e system.snd.
 Os arquivos hud-v2 são gerados separadamente por `tools/glass-hud/pack.py`.
 
 Os DEF de cada grade compartilham os mesmos SFF. Em Title Info,
@@ -72,6 +72,8 @@ C e Z mudam de página, assim como o direcional nas bordas horizontais.
   nas telas avançadas e mantém a fase da rolagem ao alternar com o título.
 - `options.rows` define centro x, centro y, espaçamento e largura das linhas.
   `options.card.1` até `options.card.6` definem as posições x,y das categorias.
+- `online.font` seleciona a fonte do menu Online. O Espelho usa três vezes
+  a resolução de `ui.font` nos glifos, mantendo as mesmas proporções.
 
 O grupo 1 contém o fundo e o cabeçalho da seleção. Os grupos 10 a 13
 guardam base, reflexo e contornos dos dois lados. Os grupos 30 a 35

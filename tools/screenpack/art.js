@@ -1,6 +1,6 @@
 // Render with the same drawing primitives as the interactive mockups.
 async () => {
-  await loadArt(['mugena']);
+  await loadArt(['mugena','options-game','options-team-left','options-team-right']);
   const output = [];
   function reset(w=1280,h=720) {
     ctx.canvas.width=w; ctx.canvas.height=h; ctx.lineJoin='round';
@@ -103,23 +103,26 @@ async () => {
     }
     save(6,id);
   }
-  for(let b=0;b<3;b++){
-    reset(20*16,28*6);
-    for(let i=33;i<=126;i++){
-      const x=(i%16)*20+10,y=Math.floor((i-32)/16)*28+13;
-      const ch=String.fromCharCode(i).toUpperCase(),col=['silver',gold,blue][b];
-      // Italic strokes may extend beyond their cell and leave stray pixels
-      // on adjacent sprites, most visible on the enlarged combo digits.
-      ctx.save();
-      ctx.beginPath();ctx.rect(x-10,y-13,20,28);ctx.clip();
-      if(glyphs[ch])type(ch,x,y,20,col,16);
-      else {
-        ctx.textAlign='center';ctx.fillStyle=b?col:ice;
-        ctx.font='bold 18px sans-serif';ctx.fillText(ch,x,y+7,18);
+  // The Online menu uses a larger version of the same glyphs.
+  for(const density of [1,3]){
+    for(let b=0;b<3;b++){
+      reset(20*16*density,28*6*density);
+      ctx.scale(density,density);
+      for(let i=33;i<=126;i++){
+        const x=(i%16)*20+10,y=Math.floor((i-32)/16)*28+13;
+        const ch=String.fromCharCode(i).toUpperCase(),col=['silver',gold,blue][b];
+        // Keep italic strokes inside each glyph cell.
+        ctx.save();
+        ctx.beginPath();ctx.rect(x-10,y-13,20,28);ctx.clip();
+        if(glyphs[ch])type(ch,x,y,20,col,16);
+        else {
+          ctx.textAlign='center';ctx.fillStyle=b?col:ice;
+          ctx.font='bold 18px sans-serif';ctx.fillText(ch,x,y+7,18);
+        }
+        ctx.restore();
       }
-      ctx.restore();
+      save(density===1?90:91,b);
     }
-    save(90,b);
   }
   return output;
 }

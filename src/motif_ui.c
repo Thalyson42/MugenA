@@ -31,6 +31,7 @@ static struct {
     char file[512];
     int selection, options, masks, actors, palette, stages, action, font, grid, cells, shine;
     int last_stage, stage_group, stage_number;
+    int online_font;
     int paging;
     Pane panes[PANE_COUNT];
     Motion *motion;
@@ -185,6 +186,7 @@ void MotifUI_Load(Ini *ini)
     Ini_GetIntDef(ini, "transition.enabled", &version, 1);
     if (!version) g_titleExtras.transition_ticks = 0;
     Ini_GetIntDef(ini, "ui.font", &ui.font, 1);
+    Ini_GetIntDef(ini, "online.font", &ui.online_font, -1);
     if (ui.font < 0 || ui.font >= 10 || !g_game->motif_fonts[ui.font] || strlen(g_game->motif_dir) > 260 ||
         !Ini_GetString(ini, "ui.sff", file, sizeof(file)))
         return;
@@ -442,15 +444,27 @@ void MotifUI_MenuHints(void)
                   g_targetHeight - 74 * scale, scale, scale);
 }
 
-void MotifUI_Text(const char *text, float x, float y, float width, float height, int bank)
+static void draw_text(Font *font, const char *text, float x, float y, float width, float height, int bank)
 {
-    Font *font = g_game->motif_fonts[ui.font];
     if (!font || !text || !text[0] || font->size_h <= 0 || width <= 0 || height <= 0) return;
     float s = (float)g_game->motif_scale;
     float sy = height / font->size_h;
     float sx = fminf(sy, width / fmaxf(1, Font_TextWidth(text, font)));
     Font_DrawTextScaled(text, font, (x + MotifUI_Inset()) * s, (y + height * .5f) * s, sx * s, sy * s, FONT_ALIGN_CENTER, bank, 256,
                         256, 256);
+}
+
+void MotifUI_Text(const char *text, float x, float y, float width, float height, int bank)
+{
+    draw_text(g_game->motif_fonts[ui.font], text, x, y, width, height, bank);
+}
+
+void MotifUI_OnlineText(const char *text, float x, float y, float width, float height, int bank)
+{
+    Font *font = NULL;
+    if (ui.online_font >= 0 && ui.online_font < (int)(sizeof(g_game->motif_fonts) / sizeof(g_game->motif_fonts[0])))
+        font = g_game->motif_fonts[ui.online_font];
+    draw_text(font ? font : g_game->motif_fonts[ui.font], text, x, y, width, height, bank);
 }
 
 void MotifUI_Row(int id, float x, float y, float scale) { draw_art(33, id, x, y, scale, 256); }

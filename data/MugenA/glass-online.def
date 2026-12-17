@@ -1,0 +1,10 @@
+[FNT v2]
+name = MugenA Glass Online
+
+[Def]
+type = bitmap
+banktype = sprite
+size = 36,84
+spacing = -9,6
+offset = 0,0
+file = glass-online.sff

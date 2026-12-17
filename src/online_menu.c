@@ -559,12 +559,12 @@ static void DrawRematch(const OnlineMenuState *st)
                  st->accepted ? "WAITING FOR OPPONENT" : "REMATCH", st->seconds);
     if (g_motifOptions.enabled) {
         MotifUI_Art(1, 0, 0, 0);
-        MotifUI_Text(result, 640, 184, 414, 70, 1);
-        MotifUI_Text(status, 640, 274, 422, 30, 2);
+        MotifUI_OnlineText(result, 640, 184, 414, 70, 1);
+        MotifUI_OnlineText(status, 640, 274, 422, 30, 2);
         MotifUI_Row(2, 354, 318, 1);
-        MotifUI_Text(action, 640, 366, 355, 38, 0);
+        MotifUI_OnlineText(action, 640, 366, 355, 38, 0);
         MotifUI_Row(3, 383, 421, .9f);
-        MotifUI_Text("B  MAIN MENU", 640, 464, 348, 32, 0);
+        MotifUI_OnlineText("B  MAIN MENU", 640, 464, 348, 32, 0);
     } else {
         int x = g_targetWidth / 2, y = g_targetHeight / 2;
         g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
@@ -578,7 +578,7 @@ static void DrawRematch(const OnlineMenuState *st)
 /* The fallback uses the same positions without requiring Espelho assets. */
 static void LobbyText(const char *s, int x, int y, int width, int height, int bank)
 {
-    if (g_motifOptions.enabled) MotifUI_Text(s, x, y, width, height, bank);
+    if (g_motifOptions.enabled) MotifUI_OnlineText(s, x, y, width, height, bank);
     else Font_DrawText(s, height < 32 ? g_game->font_small : g_game->font_medium,
                        x * g_targetWidth / 1280, y * g_targetHeight / 720, FONT_ALIGN_CENTER,
                        0, bank == 2 ? 90 : 256, bank == 1 ? 196 : 242, bank == 1 ? 66 : 256);
@@ -833,7 +833,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     snprintf(label, sizeof(label), "P%d  %s", side + 1, status);
     if (MotifUI_SelectionEnabled()) {
         MotifUI_Row(3, 448, 583, .67f);
-        MotifUI_Text(label, 640, 615, 328, 23, side + 1);
+        MotifUI_OnlineText(label, 640, 615, 328, 23, side + 1);
     } else {
         if (me.locked && other.locked)
             Font_Printf(g_game->font_medium, g_targetWidth/2, g_targetHeight-12,

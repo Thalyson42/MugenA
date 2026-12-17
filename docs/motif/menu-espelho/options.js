@@ -343,7 +343,7 @@ const optionsView = (() => {
     e.preventDefault();render();
   }
   async function prepare(){
-    const missing=['mugena','retratos','arenas'].filter(name=>!art[name]);
+    const missing=['mugena','arenas','options-game','options-team-left','options-team-right'].filter(name=>!art[name]);
     if(missing.length)await loadArt(missing);
     render();
   }

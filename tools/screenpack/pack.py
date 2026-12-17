@@ -103,7 +103,7 @@ def sound():
 
 
 def export(browser, url):
-    sprites, font = Sprites(), Sprites()
+    sprites, font, online_font = Sprites(), Sprites(), Sprites()
     page = browser.new_page(viewport={'width': 1280, 'height': 720}, reduced_motion='reduce')
     page.goto(url)
     page.add_style_tag(content='body,main{background:transparent!important}.quadrinhos,.assembly{display:none}')
@@ -156,10 +156,11 @@ def export(browser, url):
         page.add_script_tag(content=code+expose+'})();')
     for group, number, png in page.evaluate((HERE/'art.js').read_text()):
         img = Image.open(io.BytesIO(base64.b64decode(png)))
-        if group == 90:
+        if group in (90, 91):
+            atlas, w, h = (font, 20, 28) if group == 90 else (online_font, 60, 84)
             for i in range(33, 127):
-                x, y = i % 16 * 20, (i-32)//16 * 28
-                font.add(number, i, img.crop((x, y, x+20, y+28)))
+                x, y = i % 16 * w, (i-32)//16 * h
+                atlas.add(number, i, img.crop((x, y, x+w, y+h)), compress=group == 91)
         else:
             sprites.add(group, number, img)
     # Expose the local drawing functions only in the export page.
@@ -176,6 +177,7 @@ def export(browser, url):
     interface.save('interface.sff')
     (DEST/'panes.def').write_text(ui['config']+'\n', encoding='ascii')
     font.save('glass.sff')
+    online_font.save('glass-online.sff')
     sprites.save('system.sff')
     sound()
 

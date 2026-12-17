@@ -16,18 +16,24 @@ const optionArt = (() => {
     }
     ctx.restore();
   }
+  function portrait(image,x,y,width,flip=false){
+    ctx.save();
+    ctx.translate(flip?x+width:x,y);
+    if(flip)ctx.scale(-1,1);
+    ctx.drawImage(image,0,0,width,width*image.naturalHeight/image.naturalWidth);
+    ctx.restore();
+  }
   function game(){
-    burst('#ffca46','#d51b25',158,75);
-    atlas(0,24,-52,272,272);
-    for(let i=0;i<6;i++){
-      const y=14+i*20;
-      poly([[12,y],[91-i*5,y-9],[12,y+9]],i%2?ink:'#ffdd52');
-    }
+    portrait(art['options-game'],-16,-20,352);
   }
   function team(){
-    burst('#39b2c7','#302891',157,90);
-    withClip(loop([[0,0],[183,0],[128,164],[0,164]]),()=>atlas(1,-6,-24,208,208));
-    withClip(loop([[183,0],[320,0],[320,164],[128,164]]),()=>atlas(2,121,-18,214,214,true));
+    burst('#c6352d','#202e66',154,82);
+    withClip(loop([[0,0],[183,0],[128,164],[0,164]]),()=>{
+      portrait(art['options-team-left'],-8,-12,194);
+    });
+    withClip(loop([[183,0],[320,0],[320,164],[128,164]]),()=>{
+      portrait(art['options-team-right'],115,-15,208,true);
+    });
     poly([[179,-2],[188,0],[164,67],[174,63],[125,174],[146,82],[136,85]],ice,ink,3);
   }
   function sound(){
