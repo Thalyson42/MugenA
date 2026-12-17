@@ -172,7 +172,7 @@ void Np_HostStart(NpSession *s, const NpMatchConfig *cfg, uint32_t session_id)
 
 void Np_GuestStart(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, void *probe_user, uint32_t now)
 {
-    uint8_t pl[4], *p = pl;
+    uint8_t pl[5], *p = pl;
     s->local = *local;
     s->local.proto_version = NP_PROTO_VERSION;
     s->probe = probe;
@@ -181,11 +181,14 @@ void Np_GuestStart(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, vo
     s->clock_init = 1;
     s->start_ms = s->last_recv_ms = now;
     P32(&p, local->engine_version);
-    Queue(s, T_HELLO, pl, 4, now);
+    P8(&p, 1); /* optional capabilities, bit 0 = delay in rematch START */
+    Queue(s, T_HELLO, pl, sizeof(pl), now);
 }
 
 void Np_Attach(NpSession *s, RbSession *rb, uint32_t now)
 {
+    s->sample_count = 0; /* exclude selection and loading from rematch estimates */
+    s->fight_sample_ms = now;
     s->rb = rb;
     s->peer_ack = rb->delay;
     s->last_recv_ms = now;
@@ -242,7 +245,10 @@ static void Restart(NpSession *s, uint32_t now)
     NpTransport tr = s->tr;
     NpMatchConfig cfg = s->cfg;
     uint32_t old = s->session_id;
+    int auto_delay = s->auto_delay, capable = s->peer_rematch_delay;
     Np_Init(s, &tr, s->is_host);
+    s->auto_delay = auto_delay;
+    s->peer_rematch_delay = capable;
     s->previous_id = old;
     s->session_id = NextId(old);
     s->cfg = cfg;
@@ -252,6 +258,32 @@ static void Restart(NpSession *s, uint32_t now)
     s->start_ms = s->last_recv_ms = now;
 }
 
+/* Selection uses p80. Require a sustained change before adjusting a rematch. */
+static void ChooseDelay(NpSession *s, int rematch)
+{
+    if (!s->auto_delay || s->sample_count < (rematch ? 16u : 5u)) return;
+    uint16_t sorted[16];
+    unsigned count = s->sample_count < 16 ? s->sample_count : 16;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned j = i;
+        while (j && sorted[j - 1] > s->samples[i]) {
+            sorted[j] = sorted[j - 1];
+            j--;
+        }
+        sorted[j] = s->samples[i];
+    }
+    int rtt = sorted[(count * 4 - 1) / 5];
+    int delay = rtt <= 45 ? 2 : rtt <= 85 ? 3 : 4;
+    if (rematch) {
+        int current = s->cfg.delay;
+        int median = (sorted[7] + sorted[8]) / 2;
+        delay = current;
+        if (current < 4 && median > (current == 2 ? 50 : 90)) delay++;
+        if (current > 2 && rtt <= (current == 4 ? 80 : 40)) delay--;
+    }
+    if (delay <= s->cfg.max_prediction) s->cfg.delay = (uint8_t)delay;
+}
+
 static void RematchTick(NpSession *s, uint32_t now)
 {
     if (now - s->vote_begin >= NP_REMATCH_MS || now - s->last_recv_ms > NP_TIMEOUT_MS) {
@@ -259,8 +291,10 @@ static void RematchTick(NpSession *s, uint32_t now)
         return;
     }
     if (s->is_host && s->accepted && s->peer_accepted) {
+        int negotiate = s->auto_delay && s->peer_rematch_delay;
+        if (negotiate) ChooseDelay(s, 1);
         Restart(s, now);
-        Queue(s, T_START, NULL, 0, now);
+        Queue(s, T_START, &s->cfg.delay, negotiate ? 1 : 0, now);
         return;
     }
     if (now - s->vote_sent >= NP_RESEND_MS) {
@@ -314,31 +348,11 @@ static void MeasureRtt(NpSession *s, int sample)
     s->last_rtt = sample;
 }
 
-/* Use the 80th percentile of recent round trips. Ignore isolated spikes
- * and freeze the negotiated delay for the whole match and its rematches. */
-static void ChooseDelay(NpSession *s)
-{
-    if (!s->auto_delay || s->sample_count < 5) return;
-    uint16_t sorted[16];
-    unsigned count = s->sample_count < 16 ? s->sample_count : 16;
-    for (unsigned i = 0; i < count; ++i) {
-        unsigned j = i;
-        while (j && sorted[j - 1] > s->samples[i]) {
-            sorted[j] = sorted[j - 1];
-            j--;
-        }
-        sorted[j] = s->samples[i];
-    }
-    int rtt = sorted[(count * 4 - 1) / 5];
-    int delay = rtt <= 45 ? 2 : rtt <= 85 ? 3 : 4;
-    if (delay <= s->cfg.max_prediction) s->cfg.delay = (uint8_t)delay;
-}
-
 void Np_CommitSelection(NpSession *s, uint32_t now)
 {
     if (s->is_host && s->state == NP_SELECT && s->picks[0].locked && s->picks[1].locked &&
         Np_StageWinner(s, s->cfg.seed) && s->lock_tx && s->pick_ack >= s->lock_tx) {
-        ChooseDelay(s);
+        ChooseDelay(s, 0);
         OfferConfig(s, now);
     }
 }
@@ -398,6 +412,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
             Queue(s, T_REJECT, pl, 4, now);
             return;
         }
+        s->peer_rematch_delay = len >= HDR + 7 && (G8(&p) & 1);
         if (s->selection) s->state = NP_SELECT;
         else OfferConfig(s, now);
         return;
@@ -451,8 +466,17 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         if (s->state == NP_SELECT) s->state = NP_CONNECTING;
     }
     if (s->state == NP_REMATCH && !s->is_host && s->accepted &&
-        type == T_START && sid == NextId(s->session_id) && len == HDR + 2)
+        type == T_START && sid == NextId(s->session_id)) {
+        if (len == HDR + 3) {
+            uint8_t delay = p[2];
+            if (delay < 2 || delay > 4 || delay > s->cfg.max_prediction) {
+                s->stats.bad_packets++;
+                return;
+            }
+            s->cfg.delay = delay;
+        } else if (len != HDR + 2) return;
         Restart(s, now);
+    }
     if (type == T_BYE && ((s->state == NP_CONNECTING && s->previous_id && sid == s->previous_id) ||
                           (s->state == NP_REMATCH && s->accepted && sid == NextId(s->session_id)))) {
         Fail(s, NP_DISCONNECTED, NP_DISC_PEER_LEFT);
@@ -548,6 +572,10 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
             int sample = (int)(now + 1 - echo) - (int)hold;
             if (sample >= 0 && sample < 5000) {
                 MeasureRtt(s, sample);
+                if (s->auto_delay && s->is_host && now - s->fight_sample_ms >= 500) {
+                    s->samples[s->sample_count++ % 16] = (uint16_t)sample;
+                    s->fight_sample_ms = now;
+                }
             }
         }
         for (i = 0; i < cnt; i++) {

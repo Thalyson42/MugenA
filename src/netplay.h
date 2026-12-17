@@ -118,7 +118,8 @@ typedef struct NpSession {
     int32_t measured_remote;
     unsigned pace_holds;
     int auto_delay;             /* host opts in before selection */
-    uint32_t probe_sent;
+    int peer_rematch_delay;     /* guest advertised support in HELLO */
+    uint32_t probe_sent, fight_sample_ms;
     int probe_pending, last_rtt;
     unsigned sample_count;
     uint16_t samples[16];

@@ -491,6 +491,48 @@ static void TestAdaptiveDelay(int latency, int jitter, int expected)
     Release(&g);
 }
 
+static void TestRematchDelay(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    c.delay = 3;
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    h.np.auto_delay = 1;
+    Reference(c.delay, c.seed);
+    Run(&h, &g, 100);
+    /* Short fight, isolated spike, sustained congestion, recovery, legacy guest. */
+    const int latency[] = {55, 27, 55, 3, 3, 55};
+    const int expected[] = {3, 3, 4, 3, 2, 2};
+    for (int n = 0; n < 6; ++n) {
+        ch.base_ms = latency[n];
+        Run(&h, &g, n ? 600 : 100);
+        if (n == 1) {
+            ch.base_ms = 55;
+            Run(&h, &g, 40);
+        }
+        CHECK(h.rb.delay == c.delay && g.rb.delay == c.delay, "mid-fight delay changed");
+        if (n == 5) h.np.peer_rematch_delay = 0;
+        FinishFight(&h);
+        FinishFight(&g);
+        h.np.accepted = g.np.accepted = 1;
+        c.seed = c.seed * 1664525u + 1013904223u;
+        c.delay = expected[n];
+        Reference(c.delay, c.seed);
+        ch.loss_pct = 15;
+        ch.dup_pct = 20;
+        Run(&h, &g, 180);
+        ch.loss_pct = ch.dup_pct = 0;
+        CHECK(h.rb_ready && g.rb_ready && h.rb.delay == c.delay && g.rb.delay == c.delay,
+              "rematch %d delay %d/%d expected %d", n, h.rb.delay, g.rb.delay, c.delay);
+        CHECK(h.first_div < 0 && g.first_div < 0 && h.rb.confirmed > 50 && g.rb.confirmed > 50,
+              "rematch %d divergence or stall", n);
+    }
+    Release(&h);
+    Release(&g);
+}
+
 static void TestFrameLead(void)
 {
     Peer h, g;
@@ -566,6 +608,7 @@ int main(void)
     TestUdp();
     TestReplayAudio();
     TestFrameLead();
+    TestRematchDelay();
     TestAdaptiveDelay(3, 0, 2);
     TestAdaptiveDelay(27, 3, 3);
     TestAdaptiveDelay(50, 12, 4);
