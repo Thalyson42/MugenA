@@ -139,9 +139,10 @@ credenciais de servidor ou administrativas. Respeite a [licença do SDK](https:/
 
 No GitHub, em Settings → Secrets and variables → Actions, crie os secrets
 `EOS_PRODUCT_ID`, `EOS_SANDBOX_ID`, `EOS_DEPLOYMENT_ID`, `EOS_CLIENT_ID`, `EOS_CLIENT_SECRET`
-e `EOS_SDK_URL`. O último é um link HTTPS privado temporário de download direto do mesmo
-`eos sdk.zip` enviado para integração, sem página de login. O workflow verifica o SHA-256
-do ZIP. Não publique o SDK no repo. Se recompactar, atualize o hash depois de conferir a origem.
+e `EOS_SDK_TOKEN`. Para esse último, use um token fine-grained do GitHub com acesso
+somente ao repositório privado `Thalyson42/Eos_sdk` e permissão **Contents → Read-only**.
+O workflow baixa `eos-sdk.zip` de um commit fixo e verifica o SHA-256 do arquivo.
+Ao atualizar o SDK, atualize o commit e o hash no workflow.
 Execute **Android → Run workflow** com a opção EOS em uma revisão confiável. Se a branch padrão
 ainda não oferecer a opção, uma tag nova `eos-test-*` na revisão desejada também dispara a build.
 PRs e pushes comuns mantêm LAN sem precisar dos secrets.

@@ -53,19 +53,26 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35"
 
+      - name: Check out the private EOS SDK
+        if: (github.event_name == 'workflow_dispatch' && inputs.eos) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/eos-test-'))
+        uses: actions/checkout@v4
+        with:
+          repository: Thalyson42/Eos_sdk
+          ref: e02e8e9b821d88418bf498fa7e359df982c155a9
+          token: ${{ secrets.EOS_SDK_TOKEN }}
+          path: android/eos/sdk-source
+          persist-credentials: false
+
       - name: Prepare optional EOS client (trusted builds only)
         if: (github.event_name == 'workflow_dispatch' && inputs.eos) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/eos-test-'))
         env:
-          EOS_SDK_URL: ${{ secrets.EOS_SDK_URL }}
           EOS_PRODUCT_ID: ${{ secrets.EOS_PRODUCT_ID }}
           EOS_SANDBOX_ID: ${{ secrets.EOS_SANDBOX_ID }}
           EOS_DEPLOYMENT_ID: ${{ secrets.EOS_DEPLOYMENT_ID }}
           EOS_CLIENT_ID: ${{ secrets.EOS_CLIENT_ID }}
           EOS_CLIENT_SECRET: ${{ secrets.EOS_CLIENT_SECRET }}
         run: |
-          : "${EOS_SDK_URL:?Set EOS_SDK_URL for the private Android SDK archive}"
-          zip="$RUNNER_TEMP/eos.zip"
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 -o "$zip" "$EOS_SDK_URL"
+          zip="android/eos/sdk-source/eos-sdk.zip"
           echo "7e143824ca2b325c2e4c5e50580cf3d37bc949732678f50b945c50c90670a452  $zip" | sha256sum -c -
           python3 android/prepare_eos.py "$zip"
           echo "ORG_GRADLE_PROJECT_mugenEos=1" >> "$GITHUB_ENV"
