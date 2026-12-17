@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define MAGIC 0x414D
-enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK };
+enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG };
 #define HDR 8
 
 static void P16(uint8_t **p, uint16_t v) { (*p)[0] = (uint8_t)v; (*p)[1] = (uint8_t)(v >> 8); *p += 2; }
@@ -291,11 +291,56 @@ uint32_t Np_StageWinner(const NpSession *s, uint32_t seed)
     return s->picks[seed >> 31].vote;
 }
 
+/* Probe during selection so the 50 ms cursor update interval is not
+ * counted as network latency. Older guests can ignore these datagrams. */
+static void SendProbe(NpSession *s, int type, uint32_t stamp)
+{
+    uint8_t packet[HDR + 4], *p = packet;
+    p += Header(s, packet, type);
+    P32(&p, stamp);
+    Send(s, packet, sizeof(packet));
+}
+
+static void MeasureRtt(NpSession *s, int sample)
+{
+    if (s->stats.rtt_ms < 0) {
+        s->stats.rtt_ms = sample;
+    } else {
+        int change = sample - s->last_rtt;
+        if (change < 0) change = -change;
+        s->stats.jitter_ms = (7 * s->stats.jitter_ms + change + 4) / 8;
+        s->stats.rtt_ms = (7 * s->stats.rtt_ms + sample + 4) / 8;
+    }
+    s->last_rtt = sample;
+}
+
+/* Use the 80th percentile of recent round trips. Ignore isolated spikes
+ * and freeze the negotiated delay for the whole match and its rematches. */
+static void ChooseDelay(NpSession *s)
+{
+    if (!s->auto_delay || s->sample_count < 5) return;
+    uint16_t sorted[16];
+    unsigned count = s->sample_count < 16 ? s->sample_count : 16;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned j = i;
+        while (j && sorted[j - 1] > s->samples[i]) {
+            sorted[j] = sorted[j - 1];
+            j--;
+        }
+        sorted[j] = s->samples[i];
+    }
+    int rtt = sorted[(count * 4 - 1) / 5];
+    int delay = rtt <= 45 ? 2 : rtt <= 85 ? 3 : 4;
+    if (delay <= s->cfg.max_prediction) s->cfg.delay = (uint8_t)delay;
+}
+
 void Np_CommitSelection(NpSession *s, uint32_t now)
 {
     if (s->is_host && s->state == NP_SELECT && s->picks[0].locked && s->picks[1].locked &&
-        Np_StageWinner(s, s->cfg.seed) && s->lock_tx && s->pick_ack >= s->lock_tx)
+        Np_StageWinner(s, s->cfg.seed) && s->lock_tx && s->pick_ack >= s->lock_tx) {
+        ChooseDelay(s);
         OfferConfig(s, now);
+    }
 }
 
 /* Absolute cursor updates double as keepalives. Repeat locks until CONFIG.
@@ -355,6 +400,22 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         }
         if (s->selection) s->state = NP_SELECT;
         else OfferConfig(s, now);
+        return;
+    }
+    if (type == T_PING || type == T_PONG) {
+        if (len != HDR + 4 || proto != NP_PROTO_VERSION || sid != s->session_id ||
+            s->state != NP_SELECT) return;
+        uint32_t stamp = G32(&p);
+        if (type == T_PING && !s->is_host) {
+            SendProbe(s, T_PONG, stamp);
+        } else if (type == T_PONG && s->is_host && s->probe_pending && stamp == s->probe_sent) {
+            s->probe_pending = 0;
+            uint32_t elapsed = now - stamp;
+            if (elapsed < 1000) {
+                MeasureRtt(s, (int)elapsed);
+                s->samples[s->sample_count++ % 16] = (uint16_t)elapsed;
+            }
+        }
         return;
     }
     if (type == T_PICK) {
@@ -486,7 +547,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         if (echo != 0) {
             int sample = (int)(now + 1 - echo) - (int)hold;
             if (sample >= 0 && sample < 5000) {
-                s->stats.rtt_ms = s->stats.rtt_ms < 0 ? sample : (s->stats.rtt_ms * 7 + sample) / 8;
+                MeasureRtt(s, sample);
             }
         }
         for (i = 0; i < cnt; i++) {
@@ -562,6 +623,27 @@ static void Checkpoints(NpSession *s)
     }
 }
 
+/* Compare how far each player is ahead of the last input received from
+ * the other. Equal transmission delays cancel out. Only count fresh input
+ * frontiers, never duplicate packets or the same sample during a stall. */
+int Np_ShouldPace(NpSession *s)
+{
+    RbSession *rb = s->rb;
+    if (!rb || rb->next_remote == s->measured_remote) return 0;
+    s->measured_remote = rb->next_remote;
+    int local = rb->next_local - rb->next_remote;
+    /* A slower peer can already have received inputs for its future frames. */
+    int remote = rb->next_remote - s->peer_ack;
+    if (local < 2 || s->peer_ack > rb->next_local || local - remote < 4) {
+        s->lead_samples = 0;
+        return 0;
+    }
+    if (++s->lead_samples < 20 || rb->first_bad >= 0) return 0;
+    s->lead_samples = 0;
+    s->pace_holds++;
+    return 1;
+}
+
 void Np_Update(NpSession *s, uint32_t now)
 {
     uint8_t buf[NP_MAX_PACKET];
@@ -583,7 +665,14 @@ void Np_Update(NpSession *s, uint32_t now)
     }
     if (s->state == NP_SELECT) {
         if (now - s->last_recv_ms > 15000) Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
-        else if (!s->pick_tx || now - s->pick_sent >= 50) SendPick(s, now);
+        else {
+            if (!s->pick_tx || now - s->pick_sent >= 50) SendPick(s, now);
+            if (s->auto_delay && s->is_host && now - s->probe_sent >= 200) {
+                s->probe_sent = now;
+                s->probe_pending = 1;
+                SendProbe(s, T_PING, now);
+            }
+        }
         return;
     }
     if (s->state == NP_REMATCH) { RematchTick(s, now); return; }

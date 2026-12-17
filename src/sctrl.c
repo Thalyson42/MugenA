@@ -37,6 +37,19 @@
  *   name every parameter "zoom.<name>".
  */
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "rollback_audio.h"
+RbAudio g_onlineAudio;
+#endif
+
+static int allow_fight_sound(Snd *snd, int player, int channel, int group, int number)
+{
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_onlineAudio.current)
+        return RbAudio_Allow(&g_onlineAudio, snd, player, channel, group, number);
+#endif
+    return !g_game->no_sounds;
+}
 
 /* ------------------------------------------------------------ sound helpers */
 
@@ -93,7 +106,8 @@ void Sound_PlayPanned(Snd *snd, int group, int x, int number, double volume)
     GameVars *g = g_game;
     int slot, pan, v;
 
-    if (!g->sound_enabled || snd == NULL || g->no_sounds != 0 || group == -1) {
+    if (!g->sound_enabled || snd == NULL || group == -1 ||
+        !allow_fight_sound(snd, -1, -1, group, number)) {
         return;
     }
     slot = Sound_Prepare(-1, snd, group, number);
@@ -2231,6 +2245,9 @@ int StateCtrl_Apply(Player *p, StateCtrl *sc, StateRunCtx *ctx)
             Player_WarnAt(p, sc, "stopped illegal channel number %i", v);
             return 0;
         }
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (!RbAudio_Allow(&g_onlineAudio, NULL, p->id, v, 0, 0)) return 0;
+#endif
         Sound_Stop(Sound_PlayerChannel(v, p));
         return 0;
     case SCTRL_SNDPAN: {
@@ -3334,7 +3351,7 @@ void PlaySnd_Run(PlaySndParams *ps, Player *p, StateCtrl *sc)
     abspan = ps->abspan;
     pan = Expr_EvalInt(p, &ps->pan, 1);
     g = g_game;
-    if (!g->sound_enabled || g->no_sounds != 0) {
+    if (!g->sound_enabled || (loop && g->no_sounds)) {
         return;
     }
     snd = fight ? g->fight.common_snd : p->data->snd;
@@ -3360,6 +3377,7 @@ void PlaySnd_Run(PlaySndParams *ps, Player *p, StateCtrl *sc)
         Player_WarnAt(p, sc, "%s", "Illegal playsnd sndno.");
         number = -1;
     }
+    if (!loop && !allow_fight_sound(snd, p->id, channel, group, number)) return;
     slot = Sound_Prepare(id, snd, group, number);
     if (slot == -1 || group == -1) {
         return;

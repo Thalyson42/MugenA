@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "netplay.h"
+#include "rollback_audio.h"
 #include "toysim.h"
 
 #define FRAMES 2000
@@ -111,7 +112,7 @@ static void PeerTick(Peer *p)
     Np_Update(&p->np, now_ms);
     if (p->rb_ready && p->np.state == NP_PLAYING && p->np.peer_ts_valid) {
         int32_t f;
-        Rb_Advance(&p->rb);
+        if (!p->np.stats.connection || !Np_ShouldPace(&p->np)) Rb_Advance(&p->rb);
         for (f = p->checked + 1; f <= Rb_ConfirmedFrame(&p->rb); f++) {
             uint32_t h;
             if (f < FRAMES && Rb_FrameHash(&p->rb, f, &h) && h != ref_hash[f] && p->first_div < 0) p->first_div = f;
@@ -458,6 +459,82 @@ static void TestUdp(void)
     NpUdp_Close(uh); NpUdp_Close(ug);
 }
 
+static void TestAdaptiveDelay(int latency, int jitter, int expected)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    c.delay = 2;
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    h.np.selection = g.np.selection = 1;
+    h.np.auto_delay = 1;
+    ch.base_ms = latency;
+    ch.jitter_ms = jitter;
+    ch.dup_pct = 20;
+    Run(&h, &g, 260);
+    CHECK(h.np.sample_count >= 16, "not enough selection probes");
+    h.np.picks[0] = (NpPick){123, 1, 1, 91};
+    g.np.picks[1] = (NpPick){456, 2, 1, 91};
+    Run(&h, &g, 40);
+    Np_CommitSelection(&h.np, now_ms);
+    Reference(expected, c.seed);
+    Run(&h, &g, 320);
+    CHECK(h.np.cfg.delay == expected && g.np.cfg.delay == expected,
+          "delay mismatch %d vs %d, expected %d", h.np.cfg.delay, g.np.cfg.delay, expected);
+    CHECK(h.rb.confirmed > 200 && g.rb.confirmed > 200 && h.first_div < 0 && g.first_div < 0,
+          "adaptive delay divergence");
+    printf("  RTT %d ms, jitter %d ms, delay %d frames, peak rollback %u/%u\n",
+           h.np.stats.rtt_ms, h.np.stats.jitter_ms, h.np.cfg.delay,
+           h.rb.stats.max_depth, g.rb.stats.max_depth);
+    Release(&h);
+    Release(&g);
+}
+
+static void TestFrameLead(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    c.delay = 3;
+    Reference(c.delay, c.seed);
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    ch.base_ms = 30;
+    Run(&h, &g, 80);
+    h.np.stats.connection = g.np.stats.connection = 1;
+    for (int i = 0; i < 5; ++i) {
+        now_ms += TICK_MS;
+        PeerTick(&g);
+    }
+    int before = g.rb.frame - h.rb.frame;
+    Run(&h, &g, 450);
+    printf("  guest lead %d -> %d frames, holds %u/%u\n", before,
+           g.rb.frame - h.rb.frame, h.np.pace_holds, g.np.pace_holds);
+    CHECK(before >= 4 && abs(g.rb.frame - h.rb.frame) <= 2, "skew persisted");
+    CHECK(!h.np.pace_holds && g.np.pace_holds > 0, "wrong side waited");
+    CHECK(h.first_div < 0 && g.first_div < 0 && h.rb.confirmed > 400, "pacing divergence");
+    Release(&h);
+    Release(&g);
+}
+
+static void TestReplayAudio(void)
+{
+    RbAudio audio = {0};
+    int bank = 0;
+    RbAudio_Begin(&audio, 10, 0);
+    CHECK(RbAudio_Allow(&audio, &bank, 1, -1, 5, 3), "original sound");
+    RbAudio_Begin(&audio, 10, 1);
+    CHECK(!RbAudio_Allow(&audio, &bank, 1, -1, 5, 3), "repeated original sound");
+    CHECK(RbAudio_Allow(&audio, &bank, 2, -1, 5, 3), "missing other fighter");
+    CHECK(RbAudio_Allow(&audio, &bank, 1, -1, 5, 3), "missing second impact");
+    RbAudio_Begin(&audio, 10, 1);
+    CHECK(!RbAudio_Allow(&audio, &bank, 2, -1, 5, 3), "repeated late sound");
+    RbAudio_Begin(&audio, 11, 0);
+    CHECK(RbAudio_Allow(&audio, &bank, 1, -1, 5, 3), "suppressed next frame");
+    CHECK(audio.recovered == 2, "incorrect replay sound count");
+}
+
 int main(void)
 {
     NpMatchConfig c = BaseCfg(), d; uint8_t b[NP_MAX_PACKET]; int n;
@@ -487,6 +564,11 @@ int main(void)
     TestUnevenFinish(1);
     TestSelection();
     TestUdp();
+    TestReplayAudio();
+    TestFrameLead();
+    TestAdaptiveDelay(3, 0, 2);
+    TestAdaptiveDelay(27, 3, 3);
+    TestAdaptiveDelay(50, 12, 4);
     printf(failures ? "FAILED (%d)\n" : "OK\n", failures);
     return failures != 0;
 }

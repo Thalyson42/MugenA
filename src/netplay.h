@@ -75,6 +75,7 @@ typedef enum NpDiscReason {
 
 typedef struct NpStats {
     int rtt_ms;                 /* smoothed round trip, -1 unknown */
+    int jitter_ms;              /* smoothed absolute change in successive RTT samples */
     int loss_pct;               /* recent inbound input datagrams, -1 unknown */
     uint32_t sent, received, duplicated_inputs, bad_packets;
     int connection;             /* 0 unknown, 1 direct, 2 relayed */
@@ -113,6 +114,14 @@ typedef struct NpSession {
     NpProbeFn probe; void *probe_user;
     /* timing */
     uint32_t last_recv_ms, stall_since_ms, start_ms; int clock_init; int stalled; uint32_t last_stalls;
+    int lead_samples;
+    int32_t measured_remote;
+    unsigned pace_holds;
+    int auto_delay;             /* host opts in before selection */
+    uint32_t probe_sent;
+    int probe_pending, last_rtt;
+    unsigned sample_count;
+    uint16_t samples[16];
     uint32_t peer_ts, peer_ts_rx_ms; uint8_t peer_ts_valid;
     int32_t peer_cp_frame; uint32_t peer_cp_hash; int32_t last_cp_checked;
     int32_t my_cp_frame; uint32_t my_cp_hash;
@@ -137,6 +146,7 @@ void Np_Attach(NpSession *s, RbSession *rb, uint32_t now_ms);
 uint32_t Np_StageWinner(const NpSession *s, uint32_t seed);
 void Np_CommitSelection(NpSession *s, uint32_t now);
 void Np_Update(NpSession *s, uint32_t now_ms);
+int Np_ShouldPace(NpSession *s);
 int Np_BeginRematch(NpSession *s, uint32_t now);
 void Np_Close(NpSession *s);
 

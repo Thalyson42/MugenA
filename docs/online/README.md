@@ -97,12 +97,14 @@ No Android, Stage_Activate usa 1280x720 durante a luta online (g_onlineQuickVs).
 
 ## Melhorias planejadas do netcode
 
-Pendências para depois da seleção online. O modo atual ainda usa delay fixo e encerra a sessão quando detecta desync.
+O host via EOS escolhe o atraso durante a seleção. A sessão ainda termina se detectar desync.
 
 - [ ] Medir jitter, ping e perda de pacotes nos dois sentidos e testar perfis de rede reproduzíveis.
-- [ ] Implementar delay adaptativo com limites e estabilização para evitar mudanças bruscas.
+- [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
+- [ ] Avaliar recalibração entre revanches quando a qualidade da rede mudar.
 - [ ] Oferecer input delay manual em quadros e negociar o valor antes da luta.
-- [ ] Ajustar o ritmo dos quadros (frame pacing) para reduzir a diferença entre os dois aparelhos sem mudar a velocidade da simulação.
+- [x] Reduzir a diferença de quadros na Internet. Após 20 amostras novas consecutivas indicando vantagem persistente, o aparelho adiantado espera um tick de apresentação e continua enviando pacotes.
+- [x] Recuperar eventos sonoros pontuais descobertos durante a reexecução e suprimir duplicatas do mesmo quadro.
 - [ ] Completar e testar a restauração de afterimages, paletas, Lua e estado estático do motor.
 - [ ] Tentar resync automático a partir do último checkpoint comum, repetindo os comandos confirmados e verificando os hashes.
 - [ ] Se a divergência persistir, avaliar restaurar o estado do host com serialização portátil, sem ponteiros, verificação de integridade e limites de tamanho.
@@ -169,7 +171,7 @@ O AAR exige API 23, compatível com o mínimo 24 do MugenA. A compilação inclu
 | Partida | Rede | Personagens | Ping medio/max | Rollbacks/s | Direta ou retransmitida | Desync (quadro) | Observacoes |
 |---|---|---|---|---|---|---|---|
 
-## Diagnóstico da luta LAN
+## Diagnóstico da luta online
 
 O painel aparece automaticamente entre as barras de energia do HUD de vidro.
 Em outros screenpacks, os mesmos dados aparecem em texto.
@@ -177,11 +179,20 @@ Em outros screenpacks, os mesmos dados aparecem em texto.
 - **PING** mostra o tempo de ida e volta suavizado em milissegundos, incluindo a espera até o jogo ler os pacotes.
 - **LOSS** estima a porcentagem de pacotes de comandos perdidos na recepção. Usa até 56 números de sequência e deixa os oito mais recentes em aberto para acomodar atrasos. O campo fica em "--" até haver amostras suficientes.
 - **RB** mostra a maior quantidade de quadros refeitos em uma única correção no intervalo atual de um segundo. Os aparelhos podem exibir valores diferentes.
+- **DLY** mostra o atraso de entrada em quadros via EOS. O host mede o RTT a cada 200 ms na seleção e usa o percentil 80 das últimas 16 respostas. Até 45 ms aplica 2 quadros, até 85 ms aplica 3 e acima disso aplica 4. Com menos de cinco respostas usa 2. A configuração vale para os dois lados durante a luta e as revanches. A LAN usa 2.
 - **CHECKING** aguarda a primeira comparação de estado. **SYNC OK** indica que o último checkpoint comparado coincidiu. **WAITING** indica espera pelo outro aparelho. Em caso de **DESYNC**, o título mostra por oito segundos o quadro em que a divergência foi detectada.
 
 Ao encerrar a luta, procure "Online: host" ou "Online: guest" em mugen.log.
 O resumo inclui o último checkpoint válido, o último ping e a perda recente,
 os totais de correções e quadros refeitos, a maior correção e as esperas da simulação.
+Também registra o atraso (delay), a variação suavizada entre amostras consecutivas de RTT
+(jitter_ms), os eventos de áudio novos na reexecução (recovered_sounds) e as esperas para
+compensar o avanço de um aparelho (pace_holds).
+
+Para testar em redes diferentes, alterne o host entre Wi-Fi e 4G. Compare jabs rápidos,
+impactos na defesa e golpes com vários acertos. Verifique se as vozes e os impactos
+saem uma vez por evento em cada celular. Um som já reproduzido não pode ser desfeito.
+Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 

@@ -7,6 +7,7 @@
 #include "glass_hud.h"
 #include "online_state.h"
 #include "rollback.h"
+#include "rollback_audio.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@ static struct {
     RbSession rb;
     int rb_ready;
     ScreenLoop *screen;
+    RbInput pending_buttons;
     RbInput cur[RB_PLAYERS];    /* commands of the frame being simulated */
     size_t state_cap;
     int local_side;             /* 0 host = P1, 1 guest = P2 */
@@ -83,7 +85,9 @@ int Online_LanJoin(const char *ip, uint16_t port, const NpMatchConfig *local, Np
 int Online_Internet(int host, const NpMatchConfig *cfg, NpProbeFn probe, const NpTransport *tr)
 {
     s_on.tr = *tr;
-    return StartSession(host, cfg, probe, NULL);
+    int result = StartSession(host, cfg, probe, NULL);
+    s_on.np.auto_delay = host;
+    return result;
 }
 #endif
 
@@ -190,7 +194,8 @@ static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
     if (s_on.snapshot_error) return;
     s_on.cur[0] = in[0];
     s_on.cur[1] = in[1];
-    g->no_sounds = replay ? 1 : 0;      /* no sounds or other external effects while re-running frames */
+    RbAudio_Begin(&g_onlineAudio, g->frames, replay);
+    g->no_sounds = replay; /* Keep system and round announcements muted on replay. */
     if (g->round_reset_pending != 0) {
         Round_Reset();
         g = g_game;
@@ -206,6 +211,7 @@ static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
     g->frames++;
     sc->ticks++;
     sc->idle_ticks++;
+    g_onlineAudio.current = NULL;
     g->no_sounds = 0;
 }
 
@@ -218,6 +224,7 @@ void Online_PrepareMatch(void)
     unsigned int seed = s_on.np.cfg.seed % 0x7ffffffeu + 1u;
     last_error[0] = 0;
     s_on.recent_depth = 0;
+    s_on.pending_buttons = 0;
     s_on.depth_since = Now();
     memset(s_on.cur, 0, sizeof(s_on.cur));
     memset(s_on.trace, 0, sizeof(s_on.trace));
@@ -254,6 +261,7 @@ int Online_MatchLoaded(ScreenLoop *screen)
         Log_Printf("Online: could not allocate rollback history (%zu bytes per snapshot).\n", s_on.state_cap);
         return 0;
     }
+    memset(&g_onlineAudio, 0, sizeof(g_onlineAudio));
     s_on.rb.finished = FightFinished;
     Np_Attach(&s_on.np, &s_on.rb, Now());
     s_on.rb_ready = 1;
@@ -264,15 +272,24 @@ void Online_Frame(ScreenLoop *screen)
 {
     if (!s_on.rb_ready) return;
     s_on.screen = screen;
-    if (s_on.np.state == NP_PLAYING && Rb_NeedsLocal(&s_on.rb)) {
-        Rb_AddLocal(&s_on.rb, (RbInput)Input_HeldMask(g_game->input_keys[0]));
+    if (s_on.np.state == NP_PLAYING) {
+        RbInput held = (RbInput)Input_HeldMask(g_game->input_keys[0]);
+        if (Rb_NeedsLocal(&s_on.rb)) {
+            Rb_AddLocal(&s_on.rb, held | s_on.pending_buttons);
+            s_on.pending_buttons = 0;
+        } else if (s_on.np.peer_ts_valid) {
+            /* Preserve short attacks while the previous input is already on the wire.
+             * Directions come from the next sample to avoid contradictory pairs. */
+            s_on.pending_buttons |= held & ((1u << KEY_START) - (1u << KEY_A));
+        }
     }
     uint32_t now = Now();
     Np_Update(&s_on.np, now);
     if (s_on.np.state == NP_PLAYING && !s_on.snapshot_error) {
         unsigned before = s_on.rb.stats.frames_replayed;
         /* The first input packet confirms the peer finished loading. */
-        if (s_on.np.peer_ts_valid) Rb_Advance(&s_on.rb);
+        if (s_on.np.peer_ts_valid && !(s_on.np.stats.connection && Np_ShouldPace(&s_on.np)))
+            Rb_Advance(&s_on.rb);
         unsigned depth = s_on.rb.stats.frames_replayed - before;
         if (now - s_on.depth_since >= 1000) {
             s_on.depth_since = now;
@@ -340,11 +357,12 @@ void Online_MatchEnded(void)
     s_on.active = 0;
     if (s_on.rb_ready) {
         LogDesync();
-        Log_Printf("Online: %s frame=%d confirmed=%d checkpoint=%d desync=%d ping_ms=%d recent_loss_pct=%d rollbacks=%u replayed=%u peak_depth=%u stalls=%u.\n",
+        Log_Printf("Online: %s frame=%d confirmed=%d checkpoint=%d desync=%d ping_ms=%d recent_loss_pct=%d rollbacks=%u replayed=%u peak_depth=%u stalls=%u delay=%d jitter_ms=%d recovered_sounds=%u pace_holds=%u.\n",
                    s_on.np.is_host ? "host" : "guest", s_on.rb.frame, s_on.rb.confirmed,
                    s_on.np.last_cp_checked, s_on.np.desync_frame, s_on.np.stats.rtt_ms,
                    s_on.np.stats.loss_pct, s_on.rb.stats.rollbacks, s_on.rb.stats.frames_replayed,
-                   s_on.rb.stats.max_depth, s_on.rb.stats.stalls);
+                   s_on.rb.stats.max_depth, s_on.rb.stats.stalls, s_on.rb.delay, s_on.np.stats.jitter_ms,
+                   g_onlineAudio.recovered, s_on.np.pace_holds);
         s_on.np.rb = NULL;
         Rb_Free(&s_on.rb);
         s_on.rb_ready = 0;
@@ -385,7 +403,10 @@ void Online_DrawDiagnostics(void)
     const char *route = np->stats.connection == 1 ? "DIRECT" : np->stats.connection == 2 ? "RELAY" : "PING";
     if (np->stats.rtt_ms >= 0) snprintf(ping, sizeof(ping), "%s %d MS", route, np->stats.rtt_ms);
     if (np->stats.loss_pct >= 0) snprintf(loss, sizeof(loss), "LOSS %d PCT", np->stats.loss_pct);
-    snprintf(rollback, sizeof(rollback), "RB %u F", s_on.recent_depth);
+    if (np->stats.connection)
+        snprintf(rollback, sizeof(rollback), "RB %u  DLY %d", s_on.recent_depth, s_on.rb.delay);
+    else
+        snprintf(rollback, sizeof(rollback), "RB %u F", s_on.recent_depth);
     const char *sync = np->state == NP_DESYNC ? "DESYNC" :
                        np->state != NP_PLAYING || s_on.snapshot_error ? "ERROR" :
                        np->stalled || Now() - np->last_recv_ms > NP_STALL_WARN_MS ? "WAITING" :
