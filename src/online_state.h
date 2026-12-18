@@ -10,8 +10,8 @@
  * (targets, projectiles) are copied and re-created. The hash covers values only (no pointers), so it
  * is identical on both devices when the simulations agree.
  *
- * Explod items are preallocated per slot (own AnimState and SpriteSet), so their values are copied in place.
- * NOT covered yet (see docs/online/README.md): afterimages, palette groups, explod palettes, Lua state.
+ * Active afterimage rings and screen PalFX are restored locally. Explods keep their live
+ * sprite allocation. Private palette resources and Lua state still need coverage.
  */
 
 #include <stddef.h>

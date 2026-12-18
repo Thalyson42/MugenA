@@ -1,6 +1,7 @@
 /* Capture / restore / hash of the fight state, see online_state.h. */
 #include "mugen.h"
 #include "online_state.h"
+#include "afterimage_frame.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,9 +94,10 @@ static int KaLoad(R *r, KeyedArray *a, const unsigned char **old_base, size_t *b
     if (saved.capacity != a->capacity) {
         KeyedArraySlot *slots = (KeyedArraySlot *)realloc(a->slots, KaSlotBytes(&saved));
         unsigned char *data;
-        if (slots != NULL) a->slots = slots;
+        if (!slots) { r->err = ONLINE_STATE_CORRUPT; return r->err; }
+        a->slots = slots;
         data = (unsigned char *)realloc(a->data, KaDataBytes(&saved) ? KaDataBytes(&saved) : 1);
-        if (slots == NULL || data == NULL) { r->err = ONLINE_STATE_CORRUPT; return r->err; }
+        if (data == NULL) { r->err = ONLINE_STATE_CORRUPT; return r->err; }
         a->data = data;
     }
     memcpy(a->slots, sl, KaSlotBytes(&saved));
@@ -109,8 +111,8 @@ static int KaLoad(R *r, KeyedArray *a, const unsigned char **old_base, size_t *b
 /* A pointer into the saved block (a projectile's own palette remap) follows the block to where it is now. */
 static void Reloc(void **ptr, const unsigned char *old_base, size_t bytes, const unsigned char *new_base)
 {
-    const unsigned char *q = (const unsigned char *)*ptr;
-    if (old_base != NULL && q >= old_base && q < old_base + bytes) *ptr = (void *)(new_base + (q - old_base));
+    uintptr_t offset = (uintptr_t)*ptr - (uintptr_t)old_base;
+    if (old_base && offset < bytes) *ptr = (void *)(new_base + offset);
 }
 
 static void FixProjectiles(KeyedArray *a, const unsigned char *old_base, size_t bytes)
@@ -122,6 +124,7 @@ static void FixProjectiles(KeyedArray *a, const unsigned char *old_base, size_t 
             Projectile *pr = (Projectile *)(a->data + (size_t)i * (size_t)a->elem_size);
             Reloc((void **)&pr->palfx, old_base, bytes, a->data);
             Reloc((void **)&pr->remap, old_base, bytes, a->data);
+            if (pr->afterimage) pr->afterimage->anim = &pr->anim;
         }
     }
 }
@@ -134,13 +137,73 @@ static KeyedArray *ProjList(Player *p)
 
 /* ---------------------------------------------------------------- save / load */
 
+/* The engine allocates the trail pool once. Only the owners and the
+ * contents of their rings change. Free slots reset both indices on reuse. */
+static AfterImage *Trail(KeyedArray *pool, int i)
+{
+    return (AfterImage *)(pool->data + (size_t)i * pool->elem_size);
+}
+
+static void SaveVisuals(W *w, GameVars *g)
+{
+    KeyedArray *pool = g->afterimages;
+    Wput(w, &g_palFx, sizeof(g_palFx));
+    if (s_screen) Wput(w, s_screen->palgroup_masks, sizeof(s_screen->palgroup_masks));
+    Wu32(w, pool ? pool->capacity : 0);
+    for (int i = 0; pool && i < pool->capacity; ++i) {
+        if (!pool->slots[i].used) continue;
+        AfterImage *ai = Trail(pool, i);
+        Wput(w, ai, sizeof(*ai));
+        if (ai->anim) Wput(w, ai->frames, sizeof(AfterImageFrame) * ai->max_length);
+    }
+}
+
+static void ReadInto(R *r, void *dst, size_t size)
+{
+    const void *data = Rget(r, size);
+    if (data) memcpy(dst, data, size);
+}
+
+static void LoadVisuals(R *r, GameVars *g)
+{
+    KeyedArray *pool = g->afterimages;
+    /* PalGroups_Build binds the group effects to Player and GameVars
+     * fields already in the snapshot. Keep renderer serial allocation monotonic. */
+    ReadInto(r, &g_palFx, sizeof(g_palFx));
+    if (s_screen) ReadInto(r, s_screen->palgroup_masks, sizeof(s_screen->palgroup_masks));
+    uint32_t capacity = Ru32(r);
+    if (r->err) return;
+    if (capacity != (uint32_t)(pool ? pool->capacity : 0)) {
+        r->err = ONLINE_STATE_MISMATCH;
+        return;
+    }
+    for (int i = 0; pool && i < pool->capacity && !r->err; ++i) {
+        if (!pool->slots[i].used) continue;
+        AfterImage *ai = Trail(pool, i);
+        AfterImage saved;
+        ReadInto(r, &saved, sizeof(saved));
+        if (r->err) return;
+        if (saved.frames != ai->frames || saved.max_length != ai->max_length) {
+            r->err = ONLINE_STATE_MISMATCH;
+            return;
+        }
+        *ai = saved;
+        if (ai->anim) ReadInto(r, ai->frames, sizeof(AfterImageFrame) * ai->max_length);
+    }
+}
+
 size_t OnlineState_Reserve(void)
 {
     GameVars *g = g_game;
     size_t n = 64, i;
 
     for (i = 0; i < RANGE_COUNT; i++) n += g_ranges[i].to - g_ranges[i].from;
-    n += 16 * sizeof(int);
+    n += 16 * sizeof(int) + sizeof(g_palFx) + sizeof(s_screen->palgroup_masks);
+    KeyedArray *pool = g->afterimages;
+    for (int k = 0; pool && k < pool->capacity; ++k) {
+        if (pool->slots[k].used)
+            n += sizeof(AfterImage) + sizeof(AfterImageFrame) * Trail(pool, k)->max_length;
+    }
     for (i = 0; i <= (size_t)g->player_slots && i < MUGEN_PLAYERS_ARRAY; i++) {
         Player *p = g->players[i];
         if (p == NULL) { n += 8; continue; }
@@ -173,6 +236,7 @@ int OnlineState_Save(void *buf, size_t cap)
     }
     Wu32(&w, (uint32_t)g_nokoLatch);
     Wu32(&w, (uint32_t)g_helperCreatedFlag);
+    SaveVisuals(&w, g);
     for (i = 0; i <= (size_t)slots && i < MUGEN_PLAYERS_ARRAY; i++) {
         Player *p = g->players[i];
         if (p == NULL) { Wu32(&w, 0); continue; }
@@ -220,12 +284,14 @@ int OnlineState_Load(const void *buf, size_t len)
         memcpy((uint8_t *)g + g_ranges[i].from, d, n);
     }
     if (s_screen != NULL) {
-        const int *sc = (const int *)Rget(&r, 5 * sizeof(int));
-        if (sc == NULL) return r.err;
+        int sc[5];
+        ReadInto(&r, sc, sizeof(sc));
+        if (r.err) return r.err;
         s_screen->done = sc[0]; s_screen->fade_out = sc[1]; s_screen->fade_ticks = sc[2]; s_screen->ticks = sc[3]; s_screen->idle_ticks = sc[4];
     }
     g_nokoLatch = (int)Ru32(&r);
     g_helperCreatedFlag = (int)Ru32(&r);
+    LoadVisuals(&r, g);
     for (i = 0; i <= (size_t)slots && i < MUGEN_PLAYERS_ARRAY && !r.err; i++) {
         Player *p = g->players[i];
         uint32_t present = Ru32(&r);
@@ -267,16 +333,19 @@ int OnlineState_Load(const void *buf, size_t len)
             if (l == NULL || (uint32_t)l->capacity + 1 != cap) {
                 r.err = ONLINE_STATE_MISMATCH;
             } else {
-                /* items keep their own AnimState / SpriteSet (allocated once per slot): the raw copy puts the same
-                 * pointers back, then the animation states are filled in */
-                const void *d;
+                /* Removing an explod can free its private SpriteSet. Keep
+                 * live slot ownership even when restoring an earlier effect. */
                 l->count = (int)Ru32(&r);
-                d = Rget(&r, (size_t)l->capacity * sizeof(SysDrawItem));
-                if (d) memcpy(l->items, d, (size_t)l->capacity * sizeof(SysDrawItem));
                 for (i = 0; i < (size_t)l->capacity && !r.err; i++) {
-                    d = Rget(&r, sizeof(AnimState));
-                    if (d) memcpy(l->items[i].anim, d, sizeof(AnimState));
+                    SysDrawItem *item = &l->items[i];
+                    SpriteSet *owned = item->sprites;
+                    AnimState *anim = item->anim;
+                    ReadInto(&r, item, sizeof(*item));
+                    item->sprites = owned;
+                    item->anim = anim;
                 }
+                for (i = 0; i < (size_t)l->capacity && !r.err; i++)
+                    ReadInto(&r, l->items[i].anim, sizeof(AnimState));
             }
         }
     }

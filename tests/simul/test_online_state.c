@@ -5,6 +5,7 @@
  */
 #include "mugen.h"
 #include "online_state.h"
+#include "afterimage_frame.h"
 #include "rollback.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,7 @@
 #include <string.h>
 
 GameVars *g_game;
+PalFx g_palFx;
 double g_gameCoord[4] = { 320.0, 240.0, 1.0, 1.0 };
 int g_nokoLatch = 1;
 int g_helperCreatedFlag;
@@ -205,6 +207,17 @@ static void test_roundtrip(void)
     KeyedArray *pl;
 
     Setup();
+    ScreenLoop screen = {0};
+    OnlineState_SetScreen(&screen);
+    screen.palgroup_masks[2] = 17;
+    g_palFx.add[1] = 72;
+    g_game->afterimages = KaNew(sizeof(AfterImage));
+    AfterImage *trail = KaAdd(g_game->afterimages);
+    AfterImage *unused = KaAdd(g_game->afterimages);
+    AfterImageFrame frames[AFTERIMAGE_FRAMES] = {0}, spare[AFTERIMAGE_FRAMES] = {0};
+    trail->frames = frames;
+    unused->frames = spare;
+    unused->max_length = trail->max_length = AFTERIMAGE_FRAMES;
     g_cap = OnlineState_Reserve();
     CHECK(g_cap < sizeof(buf));
     in[0] = IN_SHOOT | IN_HIT; in[1] = IN_SHOOT;
@@ -212,8 +225,32 @@ static void test_roundtrip(void)
     g_game->players[1]->hit_pending[3] = 1;
     g_game->fade.ticks = 7;
     g_game->round_reset_pending = 1;
+    pl = ((ProjectileList *)g_game->players[1]->projectiles)->list;
+    int slot = 0;
+    while (slot < pl->capacity && !pl->slots[slot].used) ++slot;
+    CHECK(slot < pl->capacity);
+    if (slot == pl->capacity) return;
+    Projectile *shot = (Projectile *)(pl->data + (size_t)slot * pl->elem_size);
+    shot->afterimage = trail;
+    trail->anim = &shot->anim;
+    trail->running = 1;
+    trail->oldest = 58;
+    trail->next = 1;
+    frames[59].sprite = 125;
+    frames[0].dp.x = -74;
+    frames[0].palfx.add[2] = 42;
+    g_game->explods->items[0].palfx_own.color = 99;
     h0 = OnlineState_Hash();
     CHECK(OnlineState_Save(buf, g_cap) == ONLINE_STATE_OK);
+    screen.palgroup_masks[2] = 0;
+    g_palFx.add[1] = 0;
+    trail->anim = NULL;
+    trail->running = trail->oldest = trail->next = 0;
+    unused->anim = g_game->players[1]->anim;
+    memset(frames, 0, sizeof(frames));
+    free(g_game->explods->items[0].sprites);
+    g_game->explods->items[0].sprites = NULL;
+    g_game->explods->items[0].palfx_own.color = 0;
     g_game->players[1]->hit_pending[3] = 0;
     g_game->fade.ticks = 0;
     g_game->round_reset_pending = 0;
@@ -231,6 +268,13 @@ static void test_roundtrip(void)
     }
     CHECK(OnlineState_Load(buf, g_cap) == ONLINE_STATE_OK);
     CHECK(g_game->players[1]->hit_pending[3] == 1);
+    CHECK(screen.palgroup_masks[2] == 17 && g_palFx.add[1] == 72);
+    CHECK(g_game->explods->items[0].sprites == NULL);
+    CHECK(g_game->explods->items[0].palfx_own.color == 99);
+    shot = (Projectile *)(pl->data + (size_t)slot * pl->elem_size);
+    CHECK(shot->afterimage == trail && trail->anim == &shot->anim);
+    CHECK(trail->running && trail->oldest == 58 && trail->next == 1 && unused->anim == NULL);
+    CHECK(frames[59].sprite == 125 && frames[0].dp.x == -74 && frames[0].palfx.add[2] == 42);
     CHECK(g_game->fade.ticks == 7 && g_game->round_reset_pending == 1);
     CHECK(pl->capacity == 6);                    /* the capacity of the snapshot, not the grown one */
     h1 = OnlineState_Hash();
@@ -255,6 +299,7 @@ static void test_roundtrip(void)
         CHECK(OnlineState_Save(buf, 100) == ONLINE_STATE_OVERFLOW);
         CHECK(OnlineState_Load(buf, 50) != ONLINE_STATE_OK);
     }
+    OnlineState_SetScreen(NULL);
 }
 
 #define FRAMES 3600
