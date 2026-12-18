@@ -1,51 +1,50 @@
 # MugenA
 
-MugenA é um **port nativo do M.U.G.E.N 1.1 Beta 1 para Android**, ainda em desenvolvimento. O motor foi reconstruído em C a partir do executável original e roda no celular sem emulador de Windows.
+MugenA is a native Android port of mugen-unleashed, a C reconstruction of the M.U.G.E.N 1.1 Beta 1 engine based on Elecbyte's original executable (`mugen.exe` 1.1.0 Beta 1 P1, dated August 11, 2013). The same code also builds `mugen.exe` for Windows. MugenA is still in development. [Engine analysis](docs/ANALYSIS.md)
 
-## Como instalar e jogar
+## How to install and play
 
-Você precisa de um aparelho **ARM64** com **Android 7.0 ou mais recente** e de uma **cópia extraída do M.U.G.E.N 1.1 Beta 1 (1.1b)**. O APK traz o motor e o screenpack Espelho. Use os arquivos da sua cópia do M.U.G.E.N para jogar.
+You need an **ARM64 device running Android 7.0 or later** and an **extracted copy of M.U.G.E.N 1.1 Beta 1 (1.1b)**. The APK includes the engine and the Espelho screenpack. Use the files from your own copy of M.U.G.E.N to play.
 
-1. Baixe o APK mais recente na aba [Releases](https://github.com/Thalyson42/MugenA/releases/latest) e abra o arquivo no aparelho. Se o Android pedir, permita a instalação pela fonte que você usou para abrir o APK.
-2. Copie a pasta extraída do M.U.G.E.N para o armazenamento local do celular, como `Download/Mugen`. A pasta precisa conter `data/`, `chars/`, `stages/`, `sound/` e `font/`. Mantenha os arquivos originais de `data/`, incluindo `mugen.cfg`, `system.def`, `select.def`, `fightfx.sff`, `fightfx.air` e `common.snd`.
-3. Abra o MugenA, toque em **Escolher pasta do M.U.G.E.N** e selecione a pasta que contém essas subpastas. Conceda acesso aos arquivos quando o Android pedir. Se o seletor bloquear a pasta `Download`, abra a subpasta `Mugen` e selecione-a.
-4. Aguarde a preparação do Espelho e toque em **Jogar** quando o botão aparecer. O motor usa a pasta selecionada para carregar personagens, cenários e configurações. Na primeira configuração, o app instala o Espelho dentro de `data/` e aponta o `mugen.cfg` para ele.
+1. Download the latest APK from [Releases](https://github.com/Thalyson42/MugenA/releases/latest) and open it on your device. If Android prompts you, allow the app you used to open the APK to install it.
+2. Copy your extracted M.U.G.E.N folder to local storage, for example `Download/Mugen`. It should contain `data/`, `chars/`, `stages/`, `sound/`, and `font/`. Keep the original files in `data/`, including `mugen.cfg`, `system.def`, `select.def`, `fightfx.sff`, `fightfx.air`, and `common.snd`.
+3. Open MugenA, tap the button to choose your M.U.G.E.N folder, and select the folder containing those subfolders. Grant file access when Android prompts you. If the picker blocks access to `Download` itself, open and select the `Mugen` subfolder.
+4. Wait for Espelho setup to finish, then tap the play button when it appears. The engine loads characters, stages, and settings from the folder you selected. During initial setup, MugenA installs Espelho inside `data/` and sets `mugen.cfg` to use it.
 
-Para trocar a pasta, use **Options → System → Game Folder**. Para investigar erros, procure o `mugen.log` na pasta do jogo.
+To change the folder, go to **Options → System → Game Folder**. If you run into a problem, look for `mugen.log` in your game folder.
 
-## O que o MugenA acrescenta ao 1.1b
+## What MugenA adds to 1.1b
 
-- **Controles no Android** com suporte a toque, gamepad Bluetooth ou USB e teclado. Edite botões e macros, salve layouts de toque e configure atalhos de depuração.
-- **Screenpack Espelho** com menu animado, seleção de personagens em cacos de vidro, prévia da cor do lutador, telas de loading e vitória, menus de configuração, pausa e treino, e HUD de vidro com efeitos de dano.
-- **Simul até 4 contra 4** com HUDs para os diferentes tamanhos de equipe. A seleção oferece paginação para elencos grandes.
-- **Vídeo** com renderização por software, OpenGL ES ou Vulkan, formatos Original, Fit Device, Smart Fit, 4:3, 16:9 e Stretch, e resolução interna de até 1080p. O resultado do Smart Fit depende de como o cenário foi construído.
-- **Partidas online 1 contra 1** pela rede local ou, em builds com Epic Online Services (EOS), pela internet com código de sala. Inclui rollback, seleção de personagens e cenário, revanche e atraso de entrada automático ou manual via EOS.
+- **Android controls** with touchscreen, Bluetooth and USB gamepad, and keyboard support. Edit buttons and macros, save touch layouts, and configure debug shortcuts.
+- **Espelho screenpack** with an animated title menu, glass-shard character selection, palette previews, loading and victory screens, options, pause and training menus, and a glass HUD with damage effects.
+- **Simul matches up to 4 vs. 4** with HUDs tailored to team size. Character selection supports multiple pages for large rosters.
+- **Video settings** with software, OpenGL ES, and Vulkan rendering, six screen formats (Original, Fit Device, Smart Fit, 4:3, 16:9, and Stretch), and internal resolutions up to 1080p. Smart Fit depends on how the stage was built.
+- **1 vs. 1 online matches** over a local network or over the internet with room codes in builds that include Epic Online Services (EOS). Online play supports rollback, character and stage selection, and rematches. EOS matches offer automatic and manual input delay.
 
-## Como jogar online
+## How to play online
 
-Use a mesma versão do app e os mesmos arquivos dos lutadores, do cenário e das regras compartilhadas nos dois aparelhos. Para uma partida pela internet, abra **Online → Internet → Host Match**, escolha o atraso de entrada e crie a sala. O outro jogador entra em **Join by Code** com o código de oito dígitos. Para jogar na mesma rede, use **Online → Local Network** e compartilhe o IP do host. Veja o [guia do online](docs/online/README.md).
+Use the same app version and matching fighter, stage, and shared rules files on both devices. To play over the internet, open **Online → Internet → Host Match**, choose the input delay, and create a room. The other player enters the eight-digit code under **Join by Code**. To play on the same network, use **Online → Local Network** and share the host's IP address. [Online play guide](docs/online/README.md)
 
-## Desenvolvimento e compilação
+## Development and builds
 
-O projeto segue em desenvolvimento. A compatibilidade varia conforme o aparelho, o renderizador e o conteúdo instalado. Use a aba [Issues](https://github.com/Thalyson42/MugenA/issues) para relatar problemas e inclua o modelo do celular, a versão do app e o trecho relevante do `mugen.log`.
+Compatibility varies by device, renderer, and installed content. When reporting a bug, include your device model, app version, and the relevant excerpt from `mugen.log`. [Issues](https://github.com/Thalyson42/MugenA/issues)
 
-- [Diário do port Android](docs/android-port/README.md)
-- [Configuração do screenpack Espelho](docs/android-port/08-motif.md)
-- [Análise e reconstrução do motor](docs/ANALYSIS.md)
-- [Licenças e avisos de terceiros](THIRD-PARTY-NOTICES.md)
+- [Android port development notes](docs/android-port/README.md)
+- [Espelho screenpack setup](docs/android-port/08-motif.md)
+- [Third-party licenses and notices](THIRD-PARTY-NOTICES.md)
 
-### Como fazer sua própria build
+### Build your own APK
 
-No seu fork, habilite o GitHub Actions. O workflow **Android** gera um APK de teste. Para publicar um APK assinado, configure `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD` nos secrets do repositório e execute **Android release** com a versão desejada. Guarde a chave de assinatura para conseguir atualizar instalações anteriores.
+Enable GitHub Actions in your fork. The **Android** workflow produces a test APK. To publish a signed APK, set `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the repository's Actions secrets, then run **Android release** with the desired version. Keep your signing key so you can update existing installations.
 
-Para incluir o EOS, configure os secrets indicados no [guia do SDK](docs/online/README.md#compilar-com-o-sdk-android-12013) e marque **eos** ao executar **Android release**. Uma tag como `android-v0.2.0-eos` também aciona o release com EOS a partir do commit marcado.
+To include EOS, configure its Actions secrets and select **eos** when running **Android release**. A tag such as `android-v0.2.0-eos` also builds an EOS release from the tagged commit. [EOS SDK setup guide](docs/online/README.md#compilar-com-o-sdk-android-12013)
 
 ## Mugen Char Pickup
 
-Adiciona personagens ao `select.def` sem digitar cada entrada à mão. [Thalyson42/Mugen-Char-Pickup](https://github.com/Thalyson42/Mugen-Char-PickUp)
+Add characters to `select.def` without typing each entry by hand. [Thalyson42/Mugen-Char-Pickup](https://github.com/Thalyson42/Mugen-Char-PickUp)
 
-## Direitos autorais e notificações DMCA
+## Copyright and DMCA notices
 
-M.U.G.E.N e o motor original pertencem à Elecbyte (© 1999–2013). MugenA é um projeto independente, sem afiliação ou endosso da Elecbyte. Os direitos sobre personagens, cenários, imagens, músicas, fontes e outros materiais de terceiros pertencem aos respectivos titulares. Distribua somente conteúdo que você tenha autorização para compartilhar. Bibliotecas e serviços de terceiros seguem suas próprias licenças e termos. [Avisos de terceiros](THIRD-PARTY-NOTICES.md) · [Licença do EOS SDK](https://onlineservices.epicgames.com/licensing)
+M.U.G.E.N and its original engine belong to Elecbyte (© 1999–2013). MugenA is an independent project without affiliation with or endorsement by Elecbyte. Rights to third-party characters, stages, images, music, fonts, and other materials belong to their respective owners. Only distribute content you have permission to share. Third-party libraries and services are subject to their own licenses and terms. [Third-party notices](THIRD-PARTY-NOTICES.md) · [EOS SDK license](https://onlineservices.epicgames.com/licensing)
 
-Se você é titular de direitos autorais ou representante autorizado e identificou material infrator no repositório ou em um APK publicado, envie a notificação pelo canal DMCA do GitHub. Identifique a obra protegida, a URL exata do material e, para um APK, a versão e o caminho do arquivo afetado. Inclua os dados de contato, as declarações e a assinatura exigidas pelo formulário. Use o próprio formulário para enviar dados pessoais. [Formulário DMCA do GitHub](https://support.github.com/contact/dmca)
+If you are a copyright owner or an authorized representative and believe the repository or a published APK contains infringing material, submit a DMCA notice through GitHub. Identify the copyrighted work and the exact URL of the material. For an APK, include its version and the affected file path. Provide the contact details, statements, and signature requested by the form. Submit personal information through the form. [GitHub DMCA form](https://support.github.com/contact/dmca)
