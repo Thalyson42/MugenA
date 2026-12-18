@@ -15,13 +15,14 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 5
+#define NP_PROTO_VERSION 6
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 256
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
 #define NP_REMATCH_MS 30000u
 #define NP_RESEND_MS 100
 #define NP_LOAD_TIMEOUT_MS 60000        /* allow the other device to finish loading */
+#define NP_RECOVERY_TIMEOUT_MS 2000u    /* notify the peer before its ordinary timeout */
 #define NP_TIMEOUT_MS 3000              /* no packet at all: the peer is gone */
 #define NP_STALL_WARN_MS 500            /* waiting for the remote this long: show "waiting" */
 #define NP_STALL_ABORT_MS 8000          /* ... this long: give up */
@@ -101,6 +102,10 @@ typedef struct NpSession {
     NpState state;
     NpDiscReason disc_reason;
     uint32_t mismatch;          /* NP_MM_* mask when state == NP_MISMATCH */
+    int resyncing;
+    unsigned resync_attempts, resync_successes;
+    int32_t recovery_base, recovery_frame;
+    uint32_t recovery_base_hash, recovery_hash, recovery_started, recovery_sent;
     int32_t desync_frame;       /* first checkpoint whose hash differed */
     int32_t desync_after;       /* last checkpoint that still matched: the divergence is in (desync_after, desync_frame] */
     NpMatchConfig cfg;          /* host: what it offers; guest: what it received */

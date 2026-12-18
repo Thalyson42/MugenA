@@ -97,7 +97,7 @@ No Android, Stage_Activate usa 1280x720 durante a luta online (g_onlineQuickVs).
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. A sessão ainda termina se detectar desync.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 6 permite recuperar divergências transitórias em LAN e EOS.
 
 - [ ] Medir jitter, ping e perda de pacotes nos dois sentidos e testar perfis de rede reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -108,10 +108,10 @@ O host via EOS escolhe o atraso durante a seleção. A sessão ainda termina se 
 - [x] Restaurar rastros de movimento, máscaras de tela e PalFX global no rollback local.
 - [x] Preservar a alocação privada dos explods e testar a restauração de remapeamento e PalFX.
 - [x] Isolar comandos locais do console e verificar o uso atual de Lua durante a simulação.
-- [ ] Concluir a revisão do estado estático do motor antes do resync.
-- [ ] Tentar resync automático a partir do último checkpoint comum, repetindo os comandos confirmados e verificando os hashes.
+- [ ] Ampliar a revisão de estado estático do motor com base nos logs de divergências persistentes.
+- [x] Tentar resync automático a partir do último checkpoint comum, repetindo os comandos confirmados e verificando os hashes.
 - [ ] Se a divergência persistir, avaliar restaurar o estado do host com serialização portátil, sem ponteiros, verificação de integridade e limites de tamanho.
-- [ ] Mostrar RESYNCING durante a recuperação, registrar as tentativas e desconectar se o limite de tempo ou de tentativas for atingido.
+- [x] Mostrar RESYNCING durante a recuperação, registrar as tentativas e desconectar se o limite de tempo ou de tentativas for atingido.
 
 ### Resolução e câmera planejadas
 
@@ -201,6 +201,10 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-O protocolo 5 exige atualizar os dois aparelhos. O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
+Atualize os dois aparelhos para o protocolo 6. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+
+O histórico cobre 32 quadros. Cada partida admite até duas recuperações, com prazo de dois segundos por tentativa. A sessão termina quando o histórico necessário expirou, os hashes continuam diferentes ou o limite foi atingido. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
+
+O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
 
 O número em DESYNC identifica o checkpoint divergente. Guarde o mugen.log dos dois aparelhos antes de abrir o jogo novamente. Compare as linhas "Online trace" do mesmo quadro nos dois arquivos. O log mostra até 16 quadros terminando no checkpoint, com hash, RNG, round, fase, tempo da fase, transição e dados de cada jogador (máscara de comandos em hexadecimal, estado, tempo no estado, vida, energia e último identificador de golpe do adversário principal).

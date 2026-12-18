@@ -158,31 +158,56 @@ static void Rb_UpdateConfirmed(RbSession *s)
     }
 }
 
+static void ReplayFrom(RbSession *s, int32_t first)
+{
+    int32_t f, depth = s->frame - first;
+
+    for (f = first; f < s->frame; f++) {
+        Rb_RunFrame(s, f, 1);
+        if (s->finished && s->finished(s->cb.user)) {
+            /* Discard speculative frames after the corrected ending. */
+            for (int32_t i = f + 1; i < s->frame; ++i)
+                s->hash_tag[i % RB_HASH_CAP] = -1;
+            s->frame = f + 1;
+            depth = s->frame - first;
+            break;
+        }
+    }
+    s->stats.rollbacks++;
+    s->stats.last_from = first;
+    s->stats.last_to = s->frame - 1;
+    s->stats.frames_replayed += (uint32_t)depth;
+    if ((uint32_t)depth > s->stats.max_depth) {
+        s->stats.max_depth = (uint32_t)depth;
+    }
+    s->first_bad = -1;
+}
+
+int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target)
+{
+    if (checkpoint < 0 || checkpoint >= target || target > s->confirmed) return 0;
+    int32_t first = checkpoint + 1;
+    if (s->frame - first > RB_MAX_SNAPSHOTS) return 0;
+    for (int32_t f = first; f <= target; ++f) {
+        for (int player = 0; player < RB_PLAYERS; ++player) {
+            if (s->tag[player][SLOT(f)] != f || !s->known[player][SLOT(f)]) return 0;
+        }
+    }
+    uint32_t expected;
+    if (!Rb_FrameHash(s, checkpoint, &expected)) return 0;
+    s->cb.load(s->cb.user, SNAP(s, first));
+    if (s->cb.hash(s->cb.user) != expected) return 0;
+    ReplayFrom(s, first);
+    if (s->frame <= s->confirmed) return 0;
+    Rb_UpdateConfirmed(s);
+    return 1;
+}
+
 int Rb_Advance(RbSession *s)
 {
     if (s->first_bad >= 0) {
-        int32_t f, depth = s->frame - s->first_bad;
-
         s->cb.load(s->cb.user, SNAP(s, s->first_bad));
-        for (f = s->first_bad; f < s->frame; f++) {
-            Rb_RunFrame(s, f, 1);
-            if (s->finished && s->finished(s->cb.user)) {
-                /* Discard speculative frames after the corrected ending. */
-                for (int32_t i = f + 1; i < s->frame; ++i)
-                    s->hash_tag[i % RB_HASH_CAP] = -1;
-                s->frame = f + 1;
-                depth = s->frame - s->first_bad;
-                break;
-            }
-        }
-        s->stats.rollbacks++;
-        s->stats.last_from = s->first_bad;
-        s->stats.last_to = s->frame - 1;
-        s->stats.frames_replayed += (uint32_t)depth;
-        if ((uint32_t)depth > s->stats.max_depth) {
-            s->stats.max_depth = (uint32_t)depth;
-        }
-        s->first_bad = -1;
+        ReplayFrom(s, s->first_bad);
     }
     /* Process corrections first. While the last frame is speculative,
      * keep receiving inputs without moving the confirmation target. */

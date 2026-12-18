@@ -101,6 +101,10 @@ int Rb_AddRemote(RbSession *s, int32_t frame, RbInput in);
  * Returns RB_OK when a frame ran, RB_STALL when it had to wait. */
 int Rb_Advance(RbSession *s);
 
+/* Restore the state after a matched checkpoint and replay to the current
+ * horizon. The comparison target must have confirmed inputs on both sides. */
+int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target);
+
 /* Local inputs [from, next_local) available for sending, and the next remote frame wanted. */
 int Rb_GetLocal(const RbSession *s, int32_t frame, RbInput *out);
 static inline int32_t Rb_NextRemote(const RbSession *s) { return s->next_remote; }

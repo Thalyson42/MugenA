@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define MAGIC 0x414D
-enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG };
+enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG, T_RECOVER, T_RECOVERED };
 #define HDR 8
 
 static void P16(uint8_t **p, uint16_t v) { (*p)[0] = (uint8_t)v; (*p)[1] = (uint8_t)(v >> 8); *p += 2; }
@@ -90,7 +90,7 @@ const char *Np_StateText(const NpSession *s)
     case NP_HOST_WAITING: return "Aguardando jogador";
     case NP_CONNECTING: return "Conectando";
     case NP_SELECT: return "PLAYER SELECT";
-    case NP_PLAYING: return s->stalled ? "Aguardando o outro jogador" : "Em partida";
+    case NP_PLAYING: return s->resyncing ? "RESYNCING" : s->stalled ? "Aguardando o outro jogador" : "Em partida";
     case NP_MISMATCH: return "Conteudo incompativel";
     case NP_DESYNC: return "Partidas dessincronizadas";
     case NP_DISCONNECTED:
@@ -229,7 +229,7 @@ static void TrackInputPacket(NpSession *s, uint32_t seq)
 
 int Np_BeginRematch(NpSession *s, uint32_t now)
 {
-    if (s->state != NP_PLAYING || s->rb || !s->peer_ts_valid) return 0;
+    if (s->resyncing || s->state != NP_PLAYING || s->rb || !s->peer_ts_valid) return 0;
     s->state = NP_REMATCH;
     s->vote_begin = s->last_recv_ms = now;
     s->vote_sent = now - NP_RESEND_MS;
@@ -378,6 +378,81 @@ static void SendPick(NpSession *s, uint32_t now)
     }
     Send(s, b, (int)(p - b));
     s->pick_sent = now;
+}
+
+/* Both sides replay their own snapshots. Only checkpoint numbers and hashes
+ * cross the network. Repeated requests elicit the cached answer. */
+static void EndDesync(NpSession *s, int32_t base, int32_t frame)
+{
+    uint8_t packet[HDR + 8], *p = packet;
+    s->desync_after = base;
+    s->desync_frame = frame;
+    s->resyncing = 0;
+    s->state = NP_DESYNC;
+    p += Header(s, packet, T_DESYNC);
+    P32(&p, (uint32_t)frame);
+    P32(&p, (uint32_t)base);
+    for (int i = 0; i < 3; ++i) Send(s, packet, sizeof(packet));
+}
+
+static void SendRecovery(NpSession *s, int reply, uint32_t now)
+{
+    uint8_t packet[HDR + 16], *p = packet;
+    p += Header(s, packet, reply ? T_RECOVERED : T_RECOVER);
+    P32(&p, (uint32_t)s->recovery_base);
+    P32(&p, (uint32_t)s->recovery_frame);
+    P32(&p, s->recovery_base_hash);
+    P32(&p, s->recovery_hash);
+    Send(s, packet, sizeof(packet));
+    s->recovery_sent = now;
+}
+
+static int StartRecovery(NpSession *s, int32_t base, int32_t frame, uint32_t now)
+{
+    if (s->resync_attempts >= 2 || base < 0 || base >= frame ||
+        !Rb_FrameHash(s->rb, base, &s->recovery_base_hash) ||
+        !Rb_Recover(s->rb, base, frame) ||
+        !Rb_FrameHash(s->rb, frame, &s->recovery_hash)) {
+        EndDesync(s, base, frame);
+        return 0;
+    }
+    s->resync_attempts++;
+    s->resyncing = 1;
+    s->recovery_base = base;
+    s->recovery_frame = frame;
+    s->recovery_started = now;
+    s->my_cp_frame = frame;
+    s->my_cp_hash = s->recovery_hash;
+    return 1;
+}
+
+static void ReceiveRecovery(NpSession *s, const uint8_t *p, int reply, uint32_t now)
+{
+    int32_t base = (int32_t)G32(&p);
+    int32_t frame = (int32_t)G32(&p);
+    uint32_t base_hash = G32(&p);
+    uint32_t result = G32(&p);
+    if (frame <= 0 || frame % NP_CHECKPOINT_EVERY || base < 0 ||
+        base >= frame || base % NP_CHECKPOINT_EVERY) return;
+    if (s->resync_attempts && frame == s->recovery_frame && !s->resyncing) {
+        if (!reply) SendRecovery(s, 1, now);
+        return;
+    }
+    if (s->state != NP_PLAYING || !s->rb || frame <= s->last_cp_checked) return;
+    if (reply && frame != s->recovery_frame) return;
+    if (!s->resyncing) {
+        if (reply || frame > s->rb->confirmed) return;
+        if (!StartRecovery(s, base, frame, now)) return;
+    }
+    if (s->recovery_frame != frame || s->recovery_base != base ||
+        s->recovery_base_hash != base_hash || s->recovery_hash != result) {
+        EndDesync(s, base, frame);
+        return;
+    }
+    if (!reply) SendRecovery(s, 1, now);
+    s->last_cp_checked = frame;
+    s->resyncing = 0;
+    s->resync_successes++;
 }
 
 static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
@@ -548,6 +623,12 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         }
         break;
     }
+    case T_RECOVER:
+    case T_RECOVERED:
+        if (proto == NP_PROTO_VERSION && len == HDR + 16 &&
+            (s->state == NP_PLAYING || s->state == NP_REMATCH))
+            ReceiveRecovery(s, p, type == T_RECOVERED, now);
+        break;
     case T_DESYNC:
         if (len >= HDR + 8 && (s->state == NP_PLAYING || s->state == NP_REMATCH)) {
             s->desync_frame = (int32_t)G32(&p);
@@ -623,7 +704,7 @@ static void SendInputs(NpSession *s, uint32_t now)
     Send(s, b, (int)(p - b));
 }
 
-static void Checkpoints(NpSession *s)
+static void Checkpoints(NpSession *s, uint32_t now)
 {
     RbSession *rb = s->rb;
     int32_t cp = rb->confirmed >= 0 ? rb->confirmed / NP_CHECKPOINT_EVERY * NP_CHECKPOINT_EVERY : -1;
@@ -633,18 +714,8 @@ static void Checkpoints(NpSession *s)
     if (s->peer_cp_frame > s->last_cp_checked && s->peer_cp_frame <= rb->confirmed) {
         if (!Rb_FrameHash(rb, s->peer_cp_frame, &h)) return;
         if (h != s->peer_cp_hash) {
-            s->desync_frame = s->peer_cp_frame;
-            s->desync_after = s->last_cp_checked;
-            s->state = NP_DESYNC;
-            {
-                uint8_t b[24], *q = b;
-                int i, n;
-                q += Header(s, b, T_DESYNC);
-                P32(&q, (uint32_t)s->desync_frame);
-                P32(&q, (uint32_t)s->desync_after);
-                n = (int)(q - b);
-                for (i = 0; i < 3; i++) Send(s, b, n);      /* tell the peer, it cannot know otherwise */
-            }
+            if (StartRecovery(s, s->last_cp_checked, s->peer_cp_frame, now))
+                SendRecovery(s, 0, now);
             return;
         }
         s->last_cp_checked = s->peer_cp_frame;
@@ -716,11 +787,19 @@ void Np_Update(NpSession *s, uint32_t now)
     }
     if (s->state != NP_PLAYING || s->rb == NULL) return;
     uint32_t input_timeout = s->peer_ts_valid ? NP_TIMEOUT_MS : NP_LOAD_TIMEOUT_MS;
-    if (now - s->last_recv_ms > input_timeout) {
+    if (!s->resyncing && now - s->last_recv_ms > input_timeout) {
         Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
         return;
     }
-    Checkpoints(s);
+    if (s->resyncing) {
+        if (now - s->recovery_started >= NP_RECOVERY_TIMEOUT_MS)
+            EndDesync(s, s->recovery_base, s->recovery_frame);
+        else if (now - s->recovery_sent >= NP_RESEND_MS)
+            SendRecovery(s, 0, now);
+        return;
+    }
+    Checkpoints(s, now);
+    if (s->resyncing) return;
     if (s->state != NP_PLAYING) return;
     SendInputs(s, now);
     s->stats.rollbacks = s->rb->stats.rollbacks;

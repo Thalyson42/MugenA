@@ -21,7 +21,7 @@ static uint32_t Rnd(void) { rnd_state = rnd_state * 1664525u + 1013904223u; retu
 /* ---------------------------------------------------------------- lossy in-memory channel */
 typedef struct { uint32_t at; int len; uint8_t d[NP_MAX_PACKET]; int used; } Pkt;
 typedef struct { Pkt q[512]; } Line;
-typedef struct { Line line[2]; int me; int loss_pct, dup_pct, base_ms, jitter_ms, blackhole; uint32_t sent, dropped; } Chan;
+typedef struct { Line line[2]; int me; int drop_recovery; int loss_pct, dup_pct, base_ms, jitter_ms, blackhole; uint32_t sent, dropped; } Chan;
 typedef struct { Chan *c; int me; } End;
 
 static void Put(Line *l, uint32_t at, const void *d, int len)
@@ -33,6 +33,11 @@ static int ChSend(void *u, const void *d, int len)
 {
     End *e = (End *)u; Chan *c = e->c;
     c->sent++;
+    /* Recovery datagrams have an eight-byte header and four 32-bit fields. */
+    if (len == 24 && c->drop_recovery) {
+        c->drop_recovery--;
+        return 0;
+    }
     if (c->blackhole || (int)(Rnd() % 100) < c->loss_pct) { c->dropped++; return 0; }
     Put(&c->line[1 - e->me], now_ms + (uint32_t)c->base_ms + (c->jitter_ms ? Rnd() % (uint32_t)(c->jitter_ms + 1) : 0), d, len);
     if ((int)(Rnd() % 100) < c->dup_pct) Put(&c->line[1 - e->me], now_ms + (uint32_t)c->base_ms + (c->jitter_ms ? Rnd() % (uint32_t)(c->jitter_ms + 1) : 0), d, len);
@@ -110,7 +115,7 @@ static void PeerTick(Peer *p)
         Rb_AddLocal(&p->rb, Toy_Script(p->player, p->rb.next_local));
     }
     Np_Update(&p->np, now_ms);
-    if (p->rb_ready && p->np.state == NP_PLAYING && p->np.peer_ts_valid) {
+    if (p->rb_ready && p->np.state == NP_PLAYING && !p->np.resyncing && p->np.peer_ts_valid) {
         int32_t f;
         if (!p->np.stats.connection || !Np_ShouldPace(&p->np)) Rb_Advance(&p->rb);
         for (f = p->checked + 1; f <= Rb_ConfirmedFrame(&p->rb); f++) {
@@ -254,21 +259,79 @@ static void TestHighLatency(void)
     Release(&h); Release(&g);
 }
 
+static void DivergentStep(void *user, const RbInput in[2], int replay)
+{
+    Toy *toy = user;
+    Toy_Step(toy, in, replay);
+    if (toy->st.frame == 101) toy->st.f[0].life++;
+}
+
 static void TestDesync(void)
 {
-    Peer h, g; Chan ch; NpMatchConfig c = BaseCfg(); int i;
-    printf("desync detection\n");
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
     Reference(c.delay, c.seed);
-    now_ms = 1000; Setup(&h, &g, &ch, &c, &c); ch.base_ms = 0;
-    for (i = 0; i < 400; i++) {
-        Run(&h, &g, 1);
-        if (g.rb_ready && g.rb.frame == 100) g.toy.st.f[0].life += 1;   /* the guest's simulation silently changes */
+    for (int persistent = 0; persistent <= 1; ++persistent) {
+        now_ms = 1000;
+        Setup(&h, &g, &ch, &c, &c);
+        Run(&h, &g, 70);
+        if (persistent) g.rb.cb.step = DivergentStep;
+        while (g.rb.frame < 100 && now_ms < 4000) Run(&h, &g, 1);
+        CHECK(g.rb.frame == 100, "missed injection frame");
+        if (!persistent) {
+            g.toy.st.f[0].life++;
+            ch.drop_recovery = 2;
+            ch.dup_pct = 20;
+        }
+        Run(&h, &g, 245);
+        if (persistent) {
+            CHECK(h.np.state == NP_DESYNC && g.np.state == NP_DESYNC, "persistent divergence accepted");
+            CHECK(h.np.desync_frame == 112 && h.np.desync_after == 96, "wrong desync window");
+        } else {
+            CHECK(!ch.drop_recovery, "recovery loss not exercised");
+            CHECK(!Rb_Recover(&h.rb, 96, 112), "expired checkpoint accepted");
+            CHECK(h.np.resync_successes == 1 && g.np.resync_successes == 1, "missing recovery");
+            CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "recovery ended match");
+            CHECK(h.np.last_cp_checked >= 320 && g.np.last_cp_checked >= 320, "checkpoints stopped at %d/%d", h.np.last_cp_checked, g.np.last_cp_checked);
+            for (int f = 100; f <= 320; ++f) {
+                uint32_t hh, gh;
+                CHECK(Rb_FrameHash(&h.rb, f, &hh) && Rb_FrameHash(&g.rb, f, &gh) &&
+                      hh == ref_hash[f] && gh == hh, "recovered state differs at %d", f);
+            }
+        }
+        Release(&h);
+        Release(&g);
     }
-    printf("  host '%s' (diverged after %d, by %d), guest '%s'\n", Np_StateText(&h.np), h.np.desync_after, h.np.desync_frame, Np_StateText(&g.np));
-    CHECK(h.np.state == NP_DESYNC, "host did not notice");
-    CHECK(h.np.desync_frame > 100 && h.np.desync_frame - h.np.desync_after <= NP_CHECKPOINT_EVERY && h.np.desync_after < 100,
-          "bad window (%d, %d]", h.np.desync_after, h.np.desync_frame);
-    Release(&h); Release(&g);
+}
+
+static void TestRecoveryLimits(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    c.delay = 3;
+    Reference(c.delay, c.seed);
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    Run(&h, &g, 100);
+    g.toy.st.clock++;
+    ch.drop_recovery = 1000;
+    Run(&h, &g, 260);
+    CHECK(h.np.state == NP_DESYNC && g.np.state == NP_DESYNC, "lost recovery packets %d %d recoveries %u %u",h.np.state,g.np.state,h.np.resync_attempts,g.np.resync_attempts);
+    Release(&h);
+    Release(&g);
+
+    Setup(&h, &g, &ch, &c, &c);
+    Run(&h, &g, 100);
+    for (int i = 0; i < 3; ++i) {
+        g.toy.st.clock++;
+        Run(&h, &g, 50);
+    }
+    CHECK(h.np.resync_successes == 2 && g.np.resync_successes == 2, "wrong recovery budget");
+    CHECK(h.np.state == NP_DESYNC && g.np.state == NP_DESYNC, "limit %d %d attempts %u %u",h.np.state,g.np.state,h.np.resync_attempts,g.np.resync_attempts);
+    Release(&h);
+    Release(&g);
 }
 
 static void FinishFight(Peer *p)
@@ -637,6 +700,7 @@ int main(void)
     TestHighLatency();
     TestSlowLoad();
     TestDesync();
+    TestRecoveryLimits();
     TestRematch();
     TestUnevenFinish(0);
     TestUnevenFinish(1);

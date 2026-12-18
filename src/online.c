@@ -284,7 +284,14 @@ void Online_Frame(ScreenLoop *screen)
         }
     }
     uint32_t now = Now();
+    unsigned attempts = s_on.np.resync_attempts;
+    unsigned recovered = s_on.np.resync_successes;
     Np_Update(&s_on.np, now);
+    if (s_on.np.resync_attempts != attempts || s_on.np.resync_successes != recovered)
+        Log_Printf("Online: resync base=%d frame=%d attempts=%u recovered=%u.\n",
+                   s_on.np.recovery_base, s_on.np.recovery_frame,
+                   s_on.np.resync_attempts, s_on.np.resync_successes);
+    if (s_on.np.resyncing && s_on.np.state == NP_PLAYING && !s_on.snapshot_error) return;
     if (s_on.np.state == NP_PLAYING && !s_on.snapshot_error) {
         unsigned before = s_on.rb.stats.frames_replayed;
         /* The first input packet confirms the peer finished loading. */
@@ -322,7 +329,7 @@ int Online_WaitingForPeer(void)
 int Online_CanLeave(void)
 {
     if (!s_on.active || !s_on.rb_ready || s_on.np.state != NP_PLAYING || s_on.snapshot_error) return 1;
-    return s_on.rb.confirmed >= s_on.rb.frame - 1;
+    return !s_on.np.resyncing && s_on.rb.confirmed >= s_on.rb.frame - 1;
 }
 
 void Online_FeedPlayers(void)
@@ -409,6 +416,7 @@ void Online_DrawDiagnostics(void)
         snprintf(rollback, sizeof(rollback), "RB %u F", s_on.recent_depth);
     const char *sync = np->state == NP_DESYNC ? "DESYNC" :
                        np->state != NP_PLAYING || s_on.snapshot_error ? "ERROR" :
+                       np->resyncing ? "RESYNCING" :
                        np->stalled || Now() - np->last_recv_ms > NP_STALL_WARN_MS ? "WAITING" :
                        np->last_cp_checked < 0 ? "CHECKING" : "SYNC OK";
     if (GlassHud_DrawNetwork(ping, loss, rollback, sync, strcmp(sync, "SYNC OK") != 0)) return;

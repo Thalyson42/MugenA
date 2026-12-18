@@ -416,6 +416,15 @@ static void test_rollback_over_real_structs(void)
             }
             for (i = 0; i < nq; i++) if (queue_at[i] == tick) Rb_AddRemote(&s[0], queue_f[i], queue_in[i]);
             Rb_Advance(&s[0]);
+            if (tick == 120) {
+                uint32_t before = OnlineState_Hash();
+                g_game->players[1]->life++;
+                CHECK(OnlineState_Hash() != before);
+                CHECK(Rb_Recover(&s[0], 96, 112));
+                uint32_t recovered;
+                CHECK(Rb_FrameHash(&s[0], 112, &recovered) && recovered == ref[112]);
+                CHECK(OnlineState_Hash() == before);
+            }
             for (p = (int)checked; p <= Rb_ConfirmedFrame(&s[0]); p++) {
                 uint32_t h;
                 if (p < FRAMES && Rb_FrameHash(&s[0], p, &h) && h != ref[p] && bad < 0) { bad = p; printf("  DBG tick %d frame %d next_remote %d next_local %d last_rb %d..%d confirmed %d\n", tick, s[0].frame, s[0].next_remote, s[0].next_local, s[0].stats.last_from, s[0].stats.last_to, s[0].confirmed); }
