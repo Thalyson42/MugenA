@@ -63,7 +63,7 @@ static Player *mk(int idx, int side)
     Player *p = (Player *)calloc(1, sizeof(Player));
     ProjectileList *pl = (ProjectileList *)calloc(1, sizeof(*pl));
     p->index = idx; p->id = idx; p->team_side = side; p->active = 1; p->facing = side == 1 ? 1 : -1;
-    p->pos.x = side == 1 ? -100 : 100; p->life = 1000;
+    p->pos.x = side == 1 ? -100 : 100; p->life = p->life_max = 1000;
     p->anim = (AnimState *)calloc(1, sizeof(AnimState));
     p->targets = KaNew(sizeof(TargetEntry));
     pl->list = KaNew(sizeof(Projectile));
@@ -321,6 +321,17 @@ static void test_roundtrip(void)
     frames[0].palfx.add[2] = 42;
     g_game->explods->items[0].palfx_own.color = 99;
     h0 = OnlineState_Hash();
+    uint32_t words[48];
+    int count = OnlineState_Export(NULL, words, 48);
+    CHECK(count > 0);
+    g_game->match_rng ^= 1;
+    g_game->players[1]->pos.x += 1;
+    CHECK(!OnlineState_Import(NULL, words, count - 1));
+    CHECK(OnlineState_Import(NULL, words, count));
+    CHECK(OnlineState_Hash() == h0);
+    words[count - 1] = 0x7ff00000u;
+    CHECK(!OnlineState_Import(NULL, words, count));
+    CHECK(OnlineState_Hash() == h0);
     CHECK(OnlineState_Save(buf, g_cap) == ONLINE_STATE_OK);
     screen.palgroup_masks[2] = 0;
     g_palFx.add[1] = 0;

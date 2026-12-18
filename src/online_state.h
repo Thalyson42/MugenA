@@ -34,6 +34,10 @@ size_t OnlineState_Reserve(void);
 /* Writes the snapshot into buf (cap bytes). Returns ONLINE_STATE_OK or a negative code. */
 int OnlineState_Save(void *buf, size_t cap);
 int OnlineState_Load(const void *buf, size_t len);
+/* Pointer-free fields for protocol 7. The packet layer encodes each word. */
+int OnlineState_Export(void *user, uint32_t *words, int capacity);
+int OnlineState_Import(void *user, const uint32_t *words, int count);
+
 /* Value-only hash of everything that decides the outcome of the fight. */
 uint32_t OnlineState_Hash(void);
 

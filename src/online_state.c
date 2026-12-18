@@ -3,6 +3,7 @@
 #include "online_state.h"
 #include "afterimage_frame.h"
 #include <stddef.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -375,6 +376,75 @@ static void HashProjectile(Hs *s, const Projectile *pr)
     HV(s, pr->hitpause_time); HV(s, pr->miss_time); HV(s, pr->facing); HV(s, pr->removetime);
     HV(s, pr->pos.x); HV(s, pr->pos.y); HV(s, pr->vel.x); HV(s, pr->vel.y); HV(s, pr->accel.x); HV(s, pr->accel.y);
     HV(s, pr->anim.action); HV(s, pr->anim.elem_index); HV(s, pr->anim.time); HV(s, pr->anim.ticks);
+}
+
+/* Two main players. Preserve the exact IEEE-754 bits of coordinates.
+ * Object identity, allocation, animations and script pointers stay local. */
+enum { PLAYER_WORDS = 12, STATE_WORDS = 5 + 2 * PLAYER_WORDS };
+
+int OnlineState_Export(void *user, uint32_t *words, int capacity)
+{
+    (void)user;
+    GameVars *g = g_game;
+    if (capacity < STATE_WORDS || g->match_rng > UINT32_MAX || g->session_rng > UINT32_MAX) return 0;
+    words[0] = g->frames;
+    words[1] = g->round_no;
+    words[2] = g->match_rng;
+    words[3] = g->session_rng;
+    words[4] = g->round_time;
+    for (int i = 0; i < 2; ++i) {
+        Player *p = g->players[i + 1];
+        if (!p || !p->active) return 0;
+        uint32_t *w = words + 5 + i * PLAYER_WORDS;
+        w[0] = p->id;
+        w[1] = p->state_no;
+        w[2] = p->life;
+        w[3] = p->power;
+        double motion[] = { p->pos.x, p->pos.y, p->vel.x, p->vel.y };
+        for (int k = 0; k < 4; ++k) {
+            uint64_t bits;
+            memcpy(&bits, &motion[k], sizeof(bits));
+            w[4 + 2*k] = (uint32_t)bits;
+            w[5 + 2*k] = (uint32_t)(bits >> 32);
+        }
+    }
+    return STATE_WORDS;
+}
+
+int OnlineState_Import(void *user, const uint32_t *words, int count)
+{
+    (void)user;
+    GameVars *g = g_game;
+    double motion[2][4];
+    if (count != STATE_WORDS || words[0] != g->frames || words[1] != (uint32_t)g->round_no ||
+        words[2] >= 0x7fffffffu || words[3] >= 0x7fffffffu ||
+        (int32_t)words[4] < -1 || ((int32_t)words[4] == -1) != (g->round_time == -1)) return 0;
+    for (int i = 0; i < 2; ++i) {
+        Player *p = g->players[i + 1];
+        const uint32_t *w = words + 5 + i * PLAYER_WORDS;
+        if (!p || !p->active || w[0] != (uint32_t)p->id || w[1] != (uint32_t)p->state_no ||
+            (int32_t)w[2] < 0 || (int32_t)w[2] > p->life_max ||
+            (int32_t)w[3] < 0 || (int32_t)w[3] > p->power_max) return 0;
+        for (int k = 0; k < 4; ++k) {
+            uint64_t bits = w[4 + 2*k] | ((uint64_t)w[5 + 2*k] << 32);
+            memcpy(&motion[i][k], &bits, sizeof(bits));
+            if (!isfinite(motion[i][k]) || fabs(motion[i][k]) > 1000000.0) return 0;
+        }
+    }
+    g->match_rng = words[2];
+    g->session_rng = words[3];
+    g->round_time = (int32_t)words[4];
+    for (int i = 0; i < 2; ++i) {
+        Player *p = g->players[i + 1];
+        const uint32_t *w = words + 5 + i * PLAYER_WORDS;
+        p->life = (int32_t)w[2];
+        p->power = (int32_t)w[3];
+        p->pos.x = motion[i][0];
+        p->pos.y = motion[i][1];
+        p->vel.x = motion[i][2];
+        p->vel.y = motion[i][3];
+    }
+    return 1;
 }
 
 uint32_t OnlineState_Hash(void)

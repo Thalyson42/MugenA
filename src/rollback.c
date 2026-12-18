@@ -139,6 +139,8 @@ static void Rb_RunFrame(RbSession *s, int32_t f, int replay)
     s->cb.save(s->cb.user, SNAP(s, f));
     Rb_Collect(s, f, in);
     s->cb.step(s->cb.user, in, replay);
+    if (s->export_state && replay && f == s->export_frame)
+        s->exported_count = s->export_state(s->cb.user, s->exported, sizeof(s->exported) / sizeof(s->exported[0]));
     s->hash_tag[h] = f;
     s->hash_val[h] = s->cb.hash(s->cb.user);
 }
@@ -197,7 +199,26 @@ int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target)
     if (!Rb_FrameHash(s, checkpoint, &expected)) return 0;
     s->cb.load(s->cb.user, SNAP(s, first));
     if (s->cb.hash(s->cb.user) != expected) return 0;
+    s->export_frame = target;
+    s->exported_count = 0;
     ReplayFrom(s, first);
+    s->export_frame = -1;
+    if (s->frame <= s->confirmed) return 0;
+    Rb_UpdateConfirmed(s);
+    return 1;
+}
+
+/* Called only while simulation is stopped for recovery. On failure the
+ * session ends, so a partially corrected timeline can never resume. */
+int Rb_ApplyHostState(RbSession *s, int32_t frame, uint32_t expected, const uint32_t *words, int count)
+{
+    if (!s->import_state || frame < 0 || frame > s->confirmed || frame >= s->frame ||
+        s->frame - frame - 1 > RB_MAX_SNAPSHOTS || !words || count <= 0) return 0;
+    int32_t next = frame + 1;
+    if (next < s->frame) s->cb.load(s->cb.user, SNAP(s, next));
+    if (!s->import_state(s->cb.user, words, count) || s->cb.hash(s->cb.user) != expected) return 0;
+    s->hash_val[frame % RB_HASH_CAP] = expected;
+    if (next < s->frame) ReplayFrom(s, next);
     if (s->frame <= s->confirmed) return 0;
     Rb_UpdateConfirmed(s);
     return 1;

@@ -354,6 +354,8 @@ int Online_MatchLoaded(ScreenLoop *screen)
     }
     memset(&g_onlineAudio, 0, sizeof(g_onlineAudio));
     s_on.rb.finished = FightFinished;
+    if (s_on.np.is_host) s_on.rb.export_state = OnlineState_Export;
+    else s_on.rb.import_state = OnlineState_Import;
     Np_Attach(&s_on.np, &s_on.rb, Now());
     s_on.rb_ready = 1;
     return 1;
@@ -388,9 +390,9 @@ void Online_Frame(ScreenLoop *screen)
     }
 #endif
     if (s_on.np.resync_attempts != attempts || s_on.np.resync_successes != recovered)
-        Log_Printf("Online: resync base=%d frame=%d attempts=%u recovered=%u.\n",
+        Log_Printf("Online: resync base=%d frame=%d attempts=%u recovered=%u host=%u.\n",
                    s_on.np.recovery_base, s_on.np.recovery_frame,
-                   s_on.np.resync_attempts, s_on.np.resync_successes);
+                   s_on.np.resync_attempts, s_on.np.resync_successes, s_on.np.host_recoveries);
     if (s_on.np.resyncing && s_on.np.state == NP_PLAYING && !s_on.snapshot_error) return;
     if (s_on.np.state == NP_PLAYING && !s_on.snapshot_error) {
         if (s_on.np.stalled && (held & (1u << KEY_START))) {
@@ -536,14 +538,20 @@ void Online_DrawDiagnostics(void)
                        np->resyncing ? "RESYNCING" :
                        np->stalled || Now() - np->last_recv_ms > NP_STALL_WARN_MS ? "WAITING" :
                        np->last_cp_checked < 0 ? "CHECKING" : "SYNC OK";
+    int warning = strcmp(sync, "SYNC OK") != 0;
 #ifdef MUGEN_ANDROID_DIAG
-    if (!strcmp(sync, "SYNC OK") && np->resync_successes &&
-        Now() - s_on.diag_recovered_at < 2500u) sync = "RESYNC OK";
+    char totals[48];
+    if (!warning && np->resync_successes) {
+        int recent = Now() - s_on.diag_recovered_at < 2500u;
+        snprintf(totals, sizeof(totals), recent ? "RESYNC OK %u" : "SYNC %u HOST %u",
+                 np->resync_successes, np->host_recoveries);
+        sync = totals;
+    }
 #endif
     if (np->stalled && np->state == NP_PLAYING && !np->resyncing)
         Font_DrawText("HOLD START TO LEAVE", g_game->font_medium, g_targetWidth / 2,
                       g_targetHeight / 3, FONT_ALIGN_CENTER, 0, 256, 256, 256);
-    if (GlassHud_DrawNetwork(ping, loss, rollback, sync, strcmp(sync, "SYNC OK") != 0)) return;
+    if (GlassHud_DrawNetwork(ping, loss, rollback, sync, warning)) return;
     int y = g_targetHeight / 5;
     Font_Printf(g_game->font_medium, g_targetWidth / 2, y, FONT_ALIGN_CENTER, 0,
                 256, 256, 256, "%s  %s  %s  %s", ping, loss, rollback, sync);

@@ -97,7 +97,7 @@ No Android, Stage_Activate usa 1280x720 durante a luta online (g_onlineQuickVs).
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 6 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 7 permite recuperar divergências transitórias em LAN e EOS.
 
 - [ ] Medir jitter, ping e perda de pacotes nos dois sentidos e testar perfis de rede reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -110,7 +110,7 @@ O host via EOS escolhe o atraso durante a seleção. O protocolo 6 permite recup
 - [x] Isolar comandos locais do console e verificar o uso atual de Lua durante a simulação.
 - [ ] Ampliar a revisão de estado estático do motor com base nos logs de divergências persistentes.
 - [x] Tentar resync automático a partir do último checkpoint comum, repetindo os comandos confirmados e verificando os hashes.
-- [ ] Se a divergência persistir, avaliar restaurar o estado do host com serialização portátil, sem ponteiros, verificação de integridade e limites de tamanho.
+- [x] Transferir campos do estado do host quando o replay falha e verificar o hash da luta antes de continuar.
 - [x] Mostrar RESYNCING durante a recuperação, registrar as tentativas e desconectar se o limite de tempo ou de tentativas for atingido.
 
 ### Resolução e câmera planejadas
@@ -201,9 +201,9 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 6. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 7. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
-O histórico cobre 32 quadros. Cada partida admite até duas recuperações, com prazo de dois segundos por tentativa. A sessão termina quando o histórico necessário expirou, os hashes continuam diferentes ou o limite foi atingido. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
+O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade dos dois lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
 
 O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
 
@@ -222,10 +222,12 @@ Instale o APK de diagnóstico nos dois aparelhos e entre na mesma luta.
    enquanto o painel estiver aberto.
 2. Em só um aparelho, selecione **Force Desync**. A build altera o estado
    local em um quadro que o netcode compara. A luta deve retomar e mostrar
-   **RESYNC OK** por alguns segundos.
+   **RESYNC OK** por alguns segundos. Repita quatro vezes na mesma partida.
+   O HUD de diagnóstico indica em **SYNC** o total de recuperações e em **HOST**
+   quantas delas precisaram de dados do host.
 3. Em uma nova partida, selecione **Force Persistent Desync** em só um
-   aparelho. A alteração reaparece quando o quadro é reprocessado, e os dois
-   aparelhos devem voltar ao título com **ONLINE DESYNC**.
+   aparelho. O erro persiste no replay. A correção do host deve permitir que
+   ambos continuem jogando com **SYNC 1 HOST 1**. Repita invertendo os papéis.
 4. Em outra luta, alterne **Simulate Packet Loss** (20%) e **Simulate Latency**
    (+150 ms). Cada opção afeta apenas os pacotes de comandos enviados pelo
    aparelho em que foi ativada. Aperte **A** novamente para desativar. Compare

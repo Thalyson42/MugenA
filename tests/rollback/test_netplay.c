@@ -21,7 +21,7 @@ static uint32_t Rnd(void) { rnd_state = rnd_state * 1664525u + 1013904223u; retu
 /* ---------------------------------------------------------------- lossy in-memory channel */
 typedef struct { uint32_t at; int len; uint8_t d[NP_MAX_PACKET]; int used; } Pkt;
 typedef struct { Pkt q[512]; } Line;
-typedef struct { Line line[2]; int me; int drop_recovery; int loss_pct, dup_pct, base_ms, jitter_ms, blackhole; uint32_t sent, dropped; } Chan;
+typedef struct { Line line[2]; int me; int drop_recovery, drop_state; int loss_pct, dup_pct, base_ms, jitter_ms, blackhole; uint32_t sent, dropped; } Chan;
 typedef struct { Chan *c; int me; } End;
 
 static void Put(Line *l, uint32_t at, const void *d, int len)
@@ -34,6 +34,10 @@ static int ChSend(void *u, const void *d, int len)
     End *e = (End *)u; Chan *c = e->c;
     c->sent++;
     /* Recovery datagrams have an eight-byte header and four 32-bit fields. */
+    if (len == 28 && c->drop_state) {
+        c->drop_state--;
+        return 0;
+    }
     if (len == 24 && c->drop_recovery) {
         c->drop_recovery--;
         return 0;
@@ -359,6 +363,59 @@ static void TestDesync(void)
     }
 }
 
+static int ExportLife(void *user, uint32_t *words, int capacity)
+{
+    if (!capacity) return 0;
+    words[0] = ((Toy *)user)->st.f[0].life;
+    return 1;
+}
+
+static int ImportLife(void *user, const uint32_t *words, int count)
+{
+    if (count != 1) return 0;
+    ((Toy *)user)->st.f[0].life = (int32_t)words[0];
+    return 1;
+}
+
+static int ImportWrongLife(void *user, const uint32_t *words, int count)
+{
+    if (!ImportLife(user, words, count)) return 0;
+    ((Toy *)user)->st.f[0].life++;
+    return 1;
+}
+
+static void TestHostState(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    for (int side = 0; side < 3; side++) {
+        now_ms = 1000;
+        Setup(&h, &g, &ch, &c, &c);
+        ch.base_ms = 32;
+        Run(&h, &g, 70);
+        h.rb.export_state = ExportLife;
+        g.rb.import_state = side == 2 ? ImportWrongLife : ImportLife;
+        (side ? &h : &g)->rb.cb.step = DivergentStep;
+        ch.drop_state = 2;
+        ch.dup_pct = 15;
+        Run(&h, &g, 320);
+        CHECK(!ch.drop_state, "host state retries missing");
+        if (side == 2) {
+            CHECK(h.np.state == NP_DESYNC && g.np.state == NP_DESYNC, "incorrect correction accepted");
+            CHECK(!h.np.resync_successes && !g.np.resync_successes, "false resync success");
+            Release(&h); Release(&g);
+            continue;
+        }
+        CHECK(h.np.host_recoveries == 1 && g.np.host_recoveries == 1, "host recovery count");
+        CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING &&
+              h.np.last_cp_checked >= 300 && g.np.last_cp_checked >= 300, "no progress after transfer");
+        uint32_t a, b;
+        CHECK(Rb_FrameHash(&h.rb, 300, &a) && Rb_FrameHash(&g.rb, 300, &b) && a == b, "state diverged");
+        Release(&h); Release(&g);
+    }
+}
+
 static void TestRecoveryLimits(void)
 {
     Peer h, g;
@@ -382,8 +439,8 @@ static void TestRecoveryLimits(void)
         g.toy.st.clock++;
         Run(&h, &g, 50);
     }
-    CHECK(h.np.resync_successes == 2 && g.np.resync_successes == 2, "wrong recovery budget");
-    CHECK(h.np.state == NP_DESYNC && g.np.state == NP_DESYNC, "limit %d %d attempts %u %u",h.np.state,g.np.state,h.np.resync_attempts,g.np.resync_attempts);
+    CHECK(h.np.resync_successes == 3 && g.np.resync_successes == 3, "missing third recovery");
+    CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "recovered match ended");
     Release(&h);
     Release(&g);
 }
@@ -758,6 +815,7 @@ int main(void)
     TestSlowLoad();
     TestDesync();
     TestRecoveryLimits();
+    TestHostState();
     TestRematch();
     TestUnevenFinish(0);
     TestUnevenFinish(1);

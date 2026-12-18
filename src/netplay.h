@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 6
+#define NP_PROTO_VERSION 7
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 256
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
@@ -111,6 +111,8 @@ typedef struct NpSession {
     NpDiscReason disc_reason;
     uint32_t mismatch;          /* NP_MM_* mask when state == NP_MISMATCH */
     int resyncing;
+    int transferring;
+    unsigned host_recoveries;
     unsigned resync_attempts, resync_successes;
     int32_t recovery_base, recovery_frame;
     uint32_t recovery_base_hash, recovery_hash, recovery_started, recovery_sent;

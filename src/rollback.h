@@ -65,6 +65,13 @@ typedef struct RbSession {
     /* Optional predicate on snapshot state. A late correction can undo
      * a predicted ending, or move it earlier during replay. */
     int (*finished)(void *user);
+    /* Optional portable values at a replayed checkpoint. Native snapshots
+     * never leave the process. Only the host installs the export hook. */
+    int (*export_state)(void *user, uint32_t *words, int capacity);
+    int (*import_state)(void *user, const uint32_t *words, int count);
+    int32_t export_frame;
+    uint32_t exported[48];
+    int exported_count;
     int local;                  /* local player index (0 or 1) */
     int max_prediction;         /* frames the simulation may run ahead of the remote */
     int delay;                  /* local input delay in frames */
@@ -103,6 +110,7 @@ int Rb_Advance(RbSession *s);
 
 /* Restore the state after a matched checkpoint and replay to the current
  * horizon. The comparison target must have confirmed inputs on both sides. */
+int Rb_ApplyHostState(RbSession *s, int32_t frame, uint32_t expected, const uint32_t *words, int count);
 int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target);
 
 /* Local inputs [from, next_local) available for sending, and the next remote frame wanted. */

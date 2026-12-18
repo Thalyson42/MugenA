@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define MAGIC 0x414D
-enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG, T_RECOVER, T_RECOVERED };
+enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG, T_RECOVER, T_RECOVERED, T_HOST_STATE };
 #define HDR 8
 
 static void P16(uint8_t **p, uint16_t v) { (*p)[0] = (uint8_t)v; (*p)[1] = (uint8_t)(v >> 8); *p += 2; }
@@ -418,7 +418,7 @@ static void SendPick(NpSession *s, uint32_t now)
 }
 
 /* Both sides replay their own snapshots. Only checkpoint numbers and hashes
- * cross the network. Repeated requests elicit the cached answer. */
+ * cross the network until replay fails. Repeated requests get the cached answer. */
 static void EndDesync(NpSession *s, int32_t base, int32_t frame)
 {
     uint8_t packet[HDR + 8], *p = packet;
@@ -434,25 +434,30 @@ static void EndDesync(NpSession *s, int32_t base, int32_t frame)
 
 static void SendRecovery(NpSession *s, int reply, uint32_t now)
 {
-    uint8_t packet[HDR + 16], *p = packet;
-    p += Header(s, packet, reply ? T_RECOVERED : T_RECOVER);
+    uint8_t packet[NP_MAX_PACKET], *p = packet;
+    int transfer = !reply && s->transferring && s->is_host;
+    p += Header(s, packet, reply ? T_RECOVERED : transfer ? T_HOST_STATE : T_RECOVER);
     P32(&p, (uint32_t)s->recovery_base);
     P32(&p, (uint32_t)s->recovery_frame);
     P32(&p, s->recovery_base_hash);
     P32(&p, s->recovery_hash);
-    Send(s, packet, sizeof(packet));
+    if (transfer) {
+        for (int i = 0; i < s->rb->exported_count; ++i) P32(&p, s->rb->exported[i]);
+    }
+    Send(s, packet, (int)(p - packet));
     s->recovery_sent = now;
 }
 
 static int StartRecovery(NpSession *s, int32_t base, int32_t frame, uint32_t now)
 {
-    if (s->resync_attempts >= 2 || base < 0 || base >= frame ||
+    if (base < 0 || base >= frame ||
         !Rb_FrameHash(s->rb, base, &s->recovery_base_hash) ||
         !Rb_Recover(s->rb, base, frame) ||
         !Rb_FrameHash(s->rb, frame, &s->recovery_hash)) {
         EndDesync(s, base, frame);
         return 0;
     }
+    s->transferring = 0;
     s->resync_attempts++;
     s->resyncing = 1;
     s->recovery_base = base;
@@ -463,8 +468,10 @@ static int StartRecovery(NpSession *s, int32_t base, int32_t frame, uint32_t now
     return 1;
 }
 
-static void ReceiveRecovery(NpSession *s, const uint8_t *p, int reply, uint32_t now)
+static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count, uint32_t now)
 {
+    int reply = type == T_RECOVERED;
+    if (type == T_HOST_STATE && s->is_host) return;
     int32_t base = (int32_t)G32(&p);
     int32_t frame = (int32_t)G32(&p);
     uint32_t base_hash = G32(&p);
@@ -482,10 +489,35 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int reply, uint32_t 
         if (!StartRecovery(s, base, frame, now)) return;
     }
     if (s->recovery_frame != frame || s->recovery_base != base ||
-        s->recovery_base_hash != base_hash || s->recovery_hash != result) {
+        s->recovery_base_hash != base_hash) {
         EndDesync(s, base, frame);
         return;
     }
+    if (s->recovery_hash != result) {
+        /* One local replay, then one authoritative correction per incident.
+         * Lost packets resend the same result without restarting the timer. */
+        if (s->is_host && (s->rb->exported_count <= 0 ||
+            s->rb->exported_count > (NP_MAX_PACKET - HDR - 16) / 4 ||
+            (size_t)s->rb->exported_count > sizeof(s->rb->exported) / sizeof(uint32_t))) {
+            EndDesync(s, base, frame);
+            return;
+        }
+        if (!s->transferring) {
+            s->transferring = 1;
+            s->recovery_started = now;
+            s->resync_attempts++;
+            SendRecovery(s, 0, now);
+        }
+        if (type != T_HOST_STATE) return;
+        uint32_t words[(NP_MAX_PACKET - HDR - 16) / 4];
+        for (int i = 0; i < count; ++i) words[i] = G32(&p);
+        if (!Rb_ApplyHostState(s->rb, frame, result, words, count)) {
+            EndDesync(s, base, frame);
+            return;
+        }
+        s->my_cp_hash = s->recovery_hash = result;
+    }
+    if (s->transferring) s->host_recoveries++;
     if (!reply) SendRecovery(s, 1, now);
     s->last_cp_checked = frame;
     s->resyncing = 0;
@@ -662,9 +694,12 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
     }
     case T_RECOVER:
     case T_RECOVERED:
-        if (proto == NP_PROTO_VERSION && len == HDR + 16 &&
-            (s->state == NP_PLAYING || s->state == NP_REMATCH))
-            ReceiveRecovery(s, p, type == T_RECOVERED, now);
+    case T_HOST_STATE:
+        if (proto != NP_PROTO_VERSION || (s->state != NP_PLAYING && s->state != NP_REMATCH)) return;
+        if (type == T_HOST_STATE) {
+            if (len <= HDR + 16 || len > NP_MAX_PACKET || (len - HDR - 16) % 4) return;
+        } else if (len != HDR + 16) return;
+        ReceiveRecovery(s, p, type, (len - HDR - 16) / 4, now);
         break;
     case T_DESYNC:
         if (len >= HDR + 8 && (s->state == NP_PLAYING || s->state == NP_REMATCH)) {
