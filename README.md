@@ -11,7 +11,7 @@ Você precisa de um aparelho **ARM64** com **Android 7.0 ou mais recente** e de 
 3. Abra o MugenA, toque em **Escolher pasta do M.U.G.E.N** e selecione a pasta que contém essas subpastas. Conceda acesso aos arquivos quando o Android pedir. Se o seletor bloquear a pasta `Download`, abra a subpasta `Mugen` e selecione-a.
 4. Aguarde a preparação do Espelho e toque em **Jogar** quando o botão aparecer. O motor usa a pasta selecionada para carregar personagens, cenários e configurações. Na primeira configuração, o app instala o Espelho dentro de `data/` e aponta o `mugen.cfg` para ele.
 
-Para trocar a pasta, use **Options → System → Choose Game Folder**. Para investigar erros, procure o `mugen.log` na pasta do jogo.
+Para trocar a pasta, use **Options → System → Game Folder**. Para investigar erros, procure o `mugen.log` na pasta do jogo.
 
 ## O que o MugenA acrescenta ao 1.1b
 
