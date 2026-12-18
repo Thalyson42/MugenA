@@ -144,6 +144,43 @@ static void Run(Peer *h, Peer *g, int ticks)
     for (i = 0; i < ticks; i++) { now_ms += TICK_MS; PeerTick(h); PeerTick(g); }
 }
 
+#ifdef MUGEN_ANDROID_DIAG
+static void TestDiagnosticNetwork(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    Reference(c.delay, c.seed);
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    Run(&h, &g, 60);
+
+    int rtt = h.np.stats.rtt_ms;
+    g.np.diag_latency_ms = 150;
+    Run(&h, &g, 450);
+    CHECK(h.np.stats.rtt_ms >= rtt + 150, "diagnostic delay missing");
+    CHECK(g.np.diag_count > 0, "diagnostic queue never filled");
+
+    g.np.diag_latency_ms = 0;
+    g.np.diag_loss_pct = 20;
+    Run(&h, &g, 300);
+    CHECK(!g.np.diag_count, "disabling delay did not flush the queue");
+    CHECK(h.np.stats.loss_pct > 0 && !g.np.stats.loss_pct, "diagnostic loss should be one-way");
+
+    g.np.diag_loss_pct = 0;
+    int32_t confirmed = h.rb.confirmed;
+    Run(&h, &g, 120);
+    /* The RTT is smoothed and can differ by up to one simulated tick. */
+    CHECK(!h.np.stats.loss_pct && h.np.stats.rtt_ms <= rtt + TICK_MS,
+          "diagnostic effects did not clear (loss %d, RTT %d, baseline %d)",
+          h.np.stats.loss_pct, h.np.stats.rtt_ms, rtt);
+    CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING && h.rb.confirmed >= confirmed + 100,
+          "match did not advance after disabling diagnostics");
+    CHECK(h.first_div < 0 && g.first_div < 0, "network diagnostics diverged");
+    Release(&h); Release(&g);
+}
+#endif
+
 static void TestMatch(const char *name, int loss, int dup, int base, int jitter)
 {
     Peer h, g; Chan ch; NpMatchConfig c = BaseCfg(); char buf[200];
@@ -701,6 +738,9 @@ int main(void)
     CHECK(Np_UnpackConfig(&d, b, n) == n && memcmp(&c, &d, sizeof(c)) == 0, "config serialisation round trip");
     CHECK(Np_UnpackConfig(&d, b, n - 1) < 0, "truncated config accepted");
 
+#ifdef MUGEN_ANDROID_DIAG
+    TestDiagnosticNetwork();
+#endif
     TestMatch("clean LAN", 0, 0, 2, 0);
     TestMatch("reordering only", 0, 35, 10, 40);
     TestMatch("lossy LAN", 15, 0, 8, 6);

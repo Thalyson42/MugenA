@@ -208,3 +208,25 @@ O histórico cobre 32 quadros. Cada partida admite até duas recuperações, com
 O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
 
 O número em DESYNC identifica o checkpoint divergente. Guarde o mugen.log dos dois aparelhos antes de abrir o jogo novamente. Compare as linhas "Online trace" do mesmo quadro nos dois arquivos. O log mostra até 16 quadros terminando no checkpoint, com hash, RNG, round, fase, tempo da fase, transição e dados de cada jogador (máscara de comandos em hexadecimal, estado, tempo no estado, vida, energia e último identificador de golpe do adversário principal).
+
+
+### Testar desync em dois aparelhos
+
+Gere o APK pelo workflow **Android diagnostic APK**. Marque **eos** para
+testar entre Wi-Fi e 4G com os mesmos secrets do workflow Android. Se for
+usar uma tag, use uma nova tag `diag-*-eos` para EOS ou `diag-*` para LAN.
+Instale o APK de diagnóstico nos dois aparelhos e entre na mesma luta.
+
+1. Quando aparecer **SYNC OK**, abra **Online Debug** com **Pause**.
+   Use cima/baixo e **A** para escolher, ou **B** para fechar. A luta continua
+   enquanto o painel estiver aberto.
+2. Em só um aparelho, selecione **Force Desync**. A build altera o estado
+   local em um quadro que o netcode compara. A luta deve retomar e mostrar
+   **RESYNC OK** por alguns segundos.
+3. Em uma nova partida, selecione **Force Persistent Desync** em só um
+   aparelho. A alteração reaparece quando o quadro é reprocessado, e os dois
+   aparelhos devem voltar ao título com **ONLINE DESYNC**.
+4. Em outra luta, alterne **Simulate Packet Loss** (20%) e **Simulate Latency**
+   (+150 ms). Cada opção afeta apenas os pacotes de comandos enviados pelo
+   aparelho em que foi ativada. Aperte **A** novamente para desativar. Compare
+   os indicadores de rede e o rollback com e sem os efeitos.

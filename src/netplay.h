@@ -92,6 +92,15 @@ typedef struct NpPick {
     uint32_t vote;    /* normalized local stage key, zero until confirmed */
 } NpPick;
 
+#ifdef MUGEN_ANDROID_DIAG
+#define NP_DIAG_QUEUE_CAP 32
+typedef struct NpDiagPacket {
+    uint8_t data[NP_MAX_PACKET];
+    int len;
+    uint32_t due;
+} NpDiagPacket;
+#endif
+
 typedef struct NpSession {
     int selection;
     NpPick picks[2];
@@ -139,6 +148,12 @@ typedef struct NpSession {
     uint8_t final_input[NP_MAX_PACKET];
     int final_len;
     NpStats stats;
+#ifdef MUGEN_ANDROID_DIAG
+    int diag_loss_pct, diag_latency_ms;
+    uint32_t diag_rng;
+    unsigned diag_read, diag_count;
+    NpDiagPacket diag_packets[NP_DIAG_QUEUE_CAP];
+#endif
 } NpSession;
 
 void Np_Init(NpSession *s, const NpTransport *tr, int is_host);

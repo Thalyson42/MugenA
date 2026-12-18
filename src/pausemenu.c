@@ -12,7 +12,6 @@ int g_pmExitTarget;
 int g_pmDebugGrant;
 
 enum { PM_MAIN = 0, PM_CONFIRM = 1, PM_DEBUG = 2 };
-enum { PMA_NONE = 0, PMA_UP, PMA_DOWN, PMA_LEFT, PMA_RIGHT, PMA_OK, PMA_BACK };
 
 static struct {
     int screen;        /* PM_* */
@@ -144,7 +143,7 @@ void PauseMenu_OpenDebug(void)
 
 /* ---- input */
 
-static int Pm_Action(int code)
+int PauseMenu_Action(int code)
 {
     GameVars *g = g_game;
     int p;
@@ -220,7 +219,7 @@ int PauseMenu_Update(ScreenLoop *screen)
         if (pm.screen != PM_DEBUG) {
             return 0;
         }
-        act = Pm_Action(screen->key_code);
+        act = PauseMenu_Action(screen->key_code);
         page = &dbg_pages[pm.page];
         switch (act) {
         case PMA_UP:
@@ -250,7 +249,7 @@ int PauseMenu_Update(ScreenLoop *screen)
     if (!Pm_IsTraining() && !PauseMenu_Eligible()) {
         return 0;
     }
-    act = Pm_Action(screen->key_code);
+    act = PauseMenu_Action(screen->key_code);
     if (pm.screen == PM_CONFIRM) {
         switch (act) {
         case PMA_UP:
@@ -302,7 +301,7 @@ static void Pm_Text(const char *s, Font *font, int x, int y, int align, int sele
     Font_DrawText(s, font, x, y, align, 0, selected ? 256 : 180, selected ? 218 : 210, selected ? 110 : 256);
 }
 
-static void Pm_Draw(const PausePanel *panel)
+void PauseMenu_DrawPanel(const PausePanel *panel)
 {
 #ifdef MUGEN_GLASS_HUD
     if (GlassHud_DrawPause(panel)) return;
@@ -340,7 +339,7 @@ void PauseMenu_DrawTraining(int count, const char *const *labels, const char *co
     panel.labels[count] = "Debug";
     panel.labels[count + 1] = destinations[PM_SELECT];
     panel.labels[count + 2] = destinations[PM_TITLE];
-    Pm_Draw(&panel);
+    PauseMenu_DrawPanel(&panel);
 }
 
 void PauseMenu_Draw(void)
@@ -348,7 +347,7 @@ void PauseMenu_Draw(void)
     if (!Pm_IsTraining() && !PauseMenu_Eligible()) return;
     if (pm.screen == PM_CONFIRM) {
         PausePanel panel = { PANEL_EXIT, 2, pm.yes, destinations[pm.target], { "No", "Yes" } };
-        Pm_Draw(&panel);
+        PauseMenu_DrawPanel(&panel);
     } else if (pm.screen == PM_DEBUG) {
         const PmDebugPage *page = &dbg_pages[pm.page];
         PausePanel panel = { PANEL_DEBUG, page->count, pm.row, page->name };
@@ -356,10 +355,10 @@ void PauseMenu_Draw(void)
             panel.labels[i] = page->items[i].label;
             panel.values[i] = page->items[i].shortcut;
         }
-        Pm_Draw(&panel);
+        PauseMenu_DrawPanel(&panel);
     } else if (!Pm_IsTraining()) {
         PausePanel panel = { PANEL_PAUSE, 3, pm.cursor };
         for (int i = 0; i < panel.count; i++) panel.labels[i] = destinations[i];
-        Pm_Draw(&panel);
+        PauseMenu_DrawPanel(&panel);
     }
 }

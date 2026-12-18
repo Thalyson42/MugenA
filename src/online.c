@@ -8,6 +8,10 @@
 #include "online_state.h"
 #include "rollback.h"
 #include "rollback_audio.h"
+#ifdef MUGEN_ANDROID_DIAG
+#include <SDL.h>
+#include "pausemenu.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +49,12 @@ static struct {
     unsigned recent_depth;
     uint32_t depth_since, exit_hold_since;
     char status[96];
+#ifdef MUGEN_ANDROID_DIAG
+    int diag_open, diag_cursor;
+    int diag_fault_frame, diag_persistent, diag_advancing;
+    RbInput diag_blocked;
+    uint32_t diag_recovered_at;
+#endif
 } s_on;
 
 /* Survive Online_Cancel so a desync remains readable on the title screen. */
@@ -53,6 +63,71 @@ static uint32_t error_time;
 
 /* Netplay deadlines and ping are in milliseconds. */
 static uint32_t Now(void) { return (uint32_t)timeGetTime(); }
+
+#ifdef MUGEN_ANDROID_DIAG
+enum { DIAG_DESYNC, DIAG_PERSISTENT, DIAG_LOSS, DIAG_LATENCY, DIAG_ROWS };
+
+static RbInput DebugMenu_Input(const ScreenLoop *screen, RbInput held)
+{
+    int was_open = s_on.diag_open;
+    if (screen->key == SDLK_PAUSE) {
+        s_on.diag_open = !s_on.diag_open;
+    } else if (was_open) {
+        switch (PauseMenu_Action(screen->key_code)) {
+        case PMA_UP:
+            s_on.diag_cursor = (s_on.diag_cursor + DIAG_ROWS - 1) % DIAG_ROWS;
+            break;
+        case PMA_DOWN:
+            s_on.diag_cursor = (s_on.diag_cursor + 1) % DIAG_ROWS;
+            break;
+        case PMA_BACK:
+            s_on.diag_open = 0;
+            break;
+        case PMA_OK:
+            if (s_on.diag_cursor == DIAG_LOSS) {
+                s_on.np.diag_loss_pct = s_on.np.diag_loss_pct ? 0 : 20;
+            } else if (s_on.diag_cursor == DIAG_LATENCY) {
+                s_on.np.diag_latency_ms = s_on.np.diag_latency_ms ? 0 : 150;
+            } else if (s_on.np.last_cp_checked >= 0 && !s_on.np.resyncing &&
+                       s_on.diag_fault_frame < 0) {
+                /* Change the state at a frame the peers will compare. An
+                 * earlier shared checkpoint is already available to replay. */
+                int frame = s_on.rb.frame;
+                s_on.diag_fault_frame =
+                    (frame + NP_CHECKPOINT_EVERY - 1) / NP_CHECKPOINT_EVERY * NP_CHECKPOINT_EVERY;
+                s_on.diag_persistent = s_on.diag_cursor == DIAG_PERSISTENT;
+                s_on.diag_open = 0;
+                Log_Printf("Online debug: armed %s desync at frame %d.\n",
+                           s_on.diag_persistent ? "persistent" : "one-shot", s_on.diag_fault_frame);
+            }
+            break;
+        }
+    }
+    /* Consume menu actions until released. The fight keeps running and
+     * sending neutral inputs while the local player uses this panel. */
+    g_androidFightFlags = 1;
+    s_on.diag_blocked &= held;
+    if (was_open || s_on.diag_open) {
+        s_on.diag_blocked |= held;
+        s_on.pending_buttons = 0;
+    }
+    return held & ~s_on.diag_blocked;
+}
+
+void Online_DrawDebugMenu(void)
+{
+    if (!s_on.diag_open || s_on.np.state != NP_PLAYING) return;
+    PausePanel panel = {
+        PANEL_DEBUG, DIAG_ROWS, s_on.diag_cursor, "Online Debug",
+        { "Force Desync", "Force Persistent Desync", "Simulate Packet Loss", "Simulate Latency" }
+    };
+    if (s_on.np.last_cp_checked < 0 || s_on.np.resyncing) panel.caption = "Waiting for Sync";
+    else if (s_on.diag_fault_frame >= 0) panel.caption = "Desync Armed";
+    panel.values[DIAG_LOSS] = s_on.np.diag_loss_pct ? "20%" : "Off";
+    panel.values[DIAG_LATENCY] = s_on.np.diag_latency_ms ? "+150 ms" : "Off";
+    PauseMenu_DrawPanel(&panel);
+}
+#endif
 
 /* ---------------------------------------------------------------- menu phase */
 
@@ -208,6 +283,14 @@ static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
         Combo_Tick(1);
         Combo_Tick(2);
     }
+#ifdef MUGEN_ANDROID_DIAG
+    /* Reapply on ordinary rollback. For resync, replay the transient fault
+     * away and keep the persistent one so a genuine mismatch remains. */
+    if (s_on.diag_fault_frame >= 0 && g->frames == (unsigned)s_on.diag_fault_frame &&
+        (s_on.diag_advancing || s_on.diag_persistent)) {
+        g->match_rng ^= 1u;
+    }
+#endif
     g->frames++;
     sc->ticks++;
     sc->idle_ticks++;
@@ -227,6 +310,13 @@ void Online_PrepareMatch(void)
     s_on.pending_buttons = 0;
     s_on.depth_since = Now();
     s_on.exit_hold_since = 0;
+#ifdef MUGEN_ANDROID_DIAG
+    s_on.diag_open = s_on.diag_cursor = 0;
+    s_on.diag_fault_frame = -1;
+    s_on.diag_persistent = s_on.diag_advancing = 0;
+    s_on.diag_blocked = 0;
+    s_on.diag_recovered_at = 0;
+#endif
     memset(s_on.cur, 0, sizeof(s_on.cur));
     memset(s_on.trace, 0, sizeof(s_on.trace));
     s_on.menu_frames = g->frames;
@@ -275,6 +365,9 @@ void Online_Frame(ScreenLoop *screen)
     s_on.screen = screen;
     RbInput held = (RbInput)Input_HeldMask(g_game->input_keys[0]);
     if (s_on.np.state == NP_PLAYING) {
+#ifdef MUGEN_ANDROID_DIAG
+        held = DebugMenu_Input(screen, held);
+#endif
         if (Rb_NeedsLocal(&s_on.rb)) {
             Rb_AddLocal(&s_on.rb, held | s_on.pending_buttons);
             s_on.pending_buttons = 0;
@@ -288,6 +381,12 @@ void Online_Frame(ScreenLoop *screen)
     unsigned attempts = s_on.np.resync_attempts;
     unsigned recovered = s_on.np.resync_successes;
     Np_Update(&s_on.np, now);
+#ifdef MUGEN_ANDROID_DIAG
+    if (s_on.np.resync_successes != recovered) {
+        s_on.diag_recovered_at = now;
+        if (s_on.diag_fault_frame <= s_on.np.recovery_frame) s_on.diag_fault_frame = -1;
+    }
+#endif
     if (s_on.np.resync_attempts != attempts || s_on.np.resync_successes != recovered)
         Log_Printf("Online: resync base=%d frame=%d attempts=%u recovered=%u.\n",
                    s_on.np.recovery_base, s_on.np.recovery_frame,
@@ -306,8 +405,15 @@ void Online_Frame(ScreenLoop *screen)
         }
         unsigned before = s_on.rb.stats.frames_replayed;
         /* The first input packet confirms the peer finished loading. */
-        if (s_on.np.peer_ts_valid && !(s_on.np.stats.connection && Np_ShouldPace(&s_on.np)))
+        if (s_on.np.peer_ts_valid && !(s_on.np.stats.connection && Np_ShouldPace(&s_on.np))) {
+#ifdef MUGEN_ANDROID_DIAG
+            s_on.diag_advancing = 1;
+#endif
             Rb_Advance(&s_on.rb);
+#ifdef MUGEN_ANDROID_DIAG
+            s_on.diag_advancing = 0;
+#endif
+        }
         unsigned depth = s_on.rb.stats.frames_replayed - before;
         if (now - s_on.depth_since >= 1000) {
             s_on.depth_since = now;
@@ -430,6 +536,10 @@ void Online_DrawDiagnostics(void)
                        np->resyncing ? "RESYNCING" :
                        np->stalled || Now() - np->last_recv_ms > NP_STALL_WARN_MS ? "WAITING" :
                        np->last_cp_checked < 0 ? "CHECKING" : "SYNC OK";
+#ifdef MUGEN_ANDROID_DIAG
+    if (!strcmp(sync, "SYNC OK") && np->resync_successes &&
+        Now() - s_on.diag_recovered_at < 2500u) sync = "RESYNC OK";
+#endif
     if (np->stalled && np->state == NP_PLAYING && !np->resyncing)
         Font_DrawText("HOLD START TO LEAVE", g_game->font_medium, g_targetWidth / 2,
                       g_targetHeight / 3, FONT_ALIGN_CENTER, 0, 256, 256, 256);

@@ -120,7 +120,7 @@ jobs:
           test "$(unzip -l "$apk" | grep -c 'lib/arm64-v8a/libmugen.so')" = 1
           test "$(unzip -l "$apk" | grep -E 'lib/' | grep -vc 'lib/arm64-v8a/')" = 0
           so=$(find android/app/build -path '*arm64-v8a*' -name libmugen.so | head -1)
-          for t in 'mugen-wd' 'perf2:' 'spritediag' 'ttfdiag' 'vulkandebugfail'; do
+          for t in 'mugen-wd' 'perf2:' 'spritediag' 'ttfdiag' 'vulkandebugfail' 'Force Desync'; do
             ! strings -a "$so" | grep -q -- "$t" || { echo "::error::diagnostic string in the release library: $t"; exit 1; }
           done
           aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)

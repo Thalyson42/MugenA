@@ -10,11 +10,19 @@ name: Android diagnostic APK
 # diag-* (the build is of the tagged commit), see docs/android-port/LOG.md for the command.
 on:
   workflow_dispatch:
+    inputs:
+      eos:
+        description: Include Epic Online Services (requires private SDK and client settings)
+        type: boolean
+        default: false
   push:
     tags: ['diag-*']
 
 permissions:
   contents: write
+
+env:
+  DIAG_EOS: ${{ (github.event_name == 'workflow_dispatch' && inputs.eos) || (github.ref_type == 'tag' && endsWith(github.ref_name, '-eos')) }}
 
 jobs:
   apk-diag:
@@ -29,6 +37,41 @@ jobs:
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test online diagnostics
+        run: |
+          cmake -S tests/rollback -B build/diagnostic-netplay-tests -G Ninja -DCMAKE_C_FLAGS=-DMUGEN_ANDROID_DIAG=1
+          cmake --build build/diagnostic-netplay-tests
+          ctest --test-dir build/diagnostic-netplay-tests --output-on-failure
+
+      - name: Android SDK components (NDK r27 LTS, CMake 3.22.1)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35"
+
+      - name: Check out the private EOS SDK
+        if: env.DIAG_EOS == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: Thalyson42/Eos_sdk
+          ref: e02e8e9b821d88418bf498fa7e359df982c155a9
+          token: ${{ secrets.EOS_SDK_TOKEN }}
+          path: android/eos/sdk-source
+          persist-credentials: false
+
+      - name: Prepare optional EOS client (trusted builds only)
+        if: env.DIAG_EOS == 'true'
+        env:
+          EOS_PRODUCT_ID: ${{ secrets.EOS_PRODUCT_ID }}
+          EOS_SANDBOX_ID: ${{ secrets.EOS_SANDBOX_ID }}
+          EOS_DEPLOYMENT_ID: ${{ secrets.EOS_DEPLOYMENT_ID }}
+          EOS_CLIENT_ID: ${{ secrets.EOS_CLIENT_ID }}
+          EOS_CLIENT_SECRET: ${{ secrets.EOS_CLIENT_SECRET }}
+        run: |
+          zip="android/eos/sdk-source/eos-sdk.zip"
+          echo "7e143824ca2b325c2e4c5e50580cf3d37bc949732678f50b945c50c90670a452  $zip" | sha256sum -c -
+          python3 android/prepare_eos.py "$zip"
+          echo "ORG_GRADLE_PROJECT_mugenEos=1" >> "$GITHUB_ENV"
 
       - name: Vulkan validation layer into the diagnostic APK (P8 V8.4, D-057)
         # Only the diagnostic APK carries it (src/main/jniLibs, ignored by git). The engine turns it on only with [Video] VulkanValidation = 1. If no
@@ -61,8 +104,12 @@ jobs:
           test "$(unzip -l "$apk" | grep -c 'lib/arm64-v8a/libmugen.so')" = 1
           test "$(unzip -l "$apk" | grep -E 'lib/' | grep -vc 'lib/arm64-v8a/')" = 0
           so=$(find android/app/build -path '*arm64-v8a*' -name libmugen.so | head -1)
-          for t in 'mugen-wd' 'perf2:'; do
-            strings -a "$so" | grep -q -- "$t" || { echo "missing in the diagnostic libmugen.so: $t"; exit 1; }
+          expected_eos=0
+          if [ "$DIAG_EOS" = true ]; then expected_eos=1; fi
+          eos_count=$(unzip -Z1 "$apk" | grep -cx 'lib/arm64-v8a/libEOSSDK.so' || true)
+          test "$eos_count" = "$expected_eos"
+          for t in 'mugen-wd' 'perf2:' 'Force Desync' 'Force Persistent Desync' 'Simulate Packet Loss' 'Simulate Latency'; do
+            strings -a "$so" | grep -F -- "$t" >/dev/null || { echo "missing in the diagnostic libmugen.so: $t"; exit 1; }
           done
           unzip -l "$apk" | grep -q 'libVkLayer_khronos_validation.so' || echo 'note: the validation layer is not in this APK'
           aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
@@ -99,5 +146,5 @@ jobs:
           gh release delete android-diag --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create android-diag "$out" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
             --title "APK de diagnóstico (com verificadores)" \
-            --notes "APK com os diagnósticos (watchdogs, medidor de desempenho, tela Diagnóstico, camada de validação do Vulkan). Gerado à mão a partir de ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Pacote io.github.thalyson42.mugen.diag: instala ao lado do app normal."
+            --notes "APK com os diagnósticos (watchdogs, medidor de desempenho, tela Diagnóstico, testes de desync e simulação de rede, camada de validação do Vulkan). EOS: ${DIAG_EOS}. Gerado à mão a partir de ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Pacote io.github.thalyson42.mugen.diag: instala ao lado do app normal."
           echo "published: $out"

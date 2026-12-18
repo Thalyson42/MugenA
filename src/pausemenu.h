@@ -21,6 +21,11 @@ typedef struct PausePanel {
     const char *values[PM_MAX_ROWS];
 } PausePanel;
 
+/* Shared input and drawing for the diagnostic online panel. */
+enum { PMA_NONE = 0, PMA_UP, PMA_DOWN, PMA_LEFT, PMA_RIGHT, PMA_OK, PMA_BACK };
+int PauseMenu_Action(int code);
+void PauseMenu_DrawPanel(const PausePanel *panel);
+
 /* Where the fight goes when the menu ends it: 0 nothing, 1 character select, 2 main menu (read by Match_Run). */
 extern int g_pmExitTarget;
 /* 1 while the debug window of the training is open: the debug commands are allowed (Game_DebugKeysAllowed). */

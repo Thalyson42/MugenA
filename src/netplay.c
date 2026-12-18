@@ -117,6 +117,39 @@ static void Send(NpSession *s, const uint8_t *buf, int len)
     if (s->tr.send(s->tr.user, buf, len) >= 0) s->stats.sent++;
 }
 
+#ifdef MUGEN_ANDROID_DIAG
+static void FlushDelayedInputs(NpSession *s, uint32_t now)
+{
+    while (s->diag_count) {
+        const NpDiagPacket *packet = &s->diag_packets[s->diag_read];
+        if (s->diag_latency_ms && (int32_t)(now - packet->due) < 0) break;
+        Send(s, packet->data, packet->len);
+        s->diag_read = (s->diag_read + 1) % NP_DIAG_QUEUE_CAP;
+        s->diag_count--;
+    }
+}
+
+/* Simulate a one-way impairment after numbering the input datagram. Keep
+ * handshake, recovery and exit traffic on the real connection. */
+static void SendDiagnosticInput(NpSession *s, const uint8_t *data, int len, uint32_t now)
+{
+    if (s->diag_loss_pct) {
+        s->diag_rng = s->diag_rng * 1664525u + 1013904223u;
+        if ((s->diag_rng >> 16) % 100u < (unsigned)s->diag_loss_pct) return;
+    }
+    if (!s->diag_latency_ms) {
+        Send(s, data, len);
+        return;
+    }
+    if (s->diag_count == NP_DIAG_QUEUE_CAP) return;
+    NpDiagPacket *packet = &s->diag_packets[(s->diag_read + s->diag_count) % NP_DIAG_QUEUE_CAP];
+    memcpy(packet->data, data, len);
+    packet->len = len;
+    packet->due = now + (uint32_t)s->diag_latency_ms;
+    s->diag_count++;
+}
+#endif
+
 static void Queue(NpSession *s, int type, const uint8_t *payload, int plen, uint32_t now)
 {
     uint8_t *p = s->out_buf;
@@ -191,6 +224,11 @@ void Np_Attach(NpSession *s, RbSession *rb, uint32_t now)
     s->rb = rb;
     s->peer_ack = rb->delay;
     s->last_recv_ms = now;
+#ifdef MUGEN_ANDROID_DIAG
+    s->diag_rng = s->session_id ^ (uint32_t)s->is_host;
+    s->diag_loss_pct = s->diag_latency_ms = 0;
+    s->diag_read = s->diag_count = 0;
+#endif
 }
 
 static void StartPlaying(NpSession *s)
@@ -700,7 +738,11 @@ static void SendInputs(NpSession *s, uint32_t now)
     P32(&p, s->tx_sequence++);
     s->final_len = (int)(p - b);
     memcpy(s->final_input, b, s->final_len);
-    Send(s, b, (int)(p - b));
+#ifdef MUGEN_ANDROID_DIAG
+    SendDiagnosticInput(s, b, s->final_len, now);
+#else
+    Send(s, b, s->final_len);
+#endif
 }
 
 static void Checkpoints(NpSession *s, uint32_t now)
@@ -785,6 +827,9 @@ void Np_Update(NpSession *s, uint32_t now)
         return;
     }
     if (s->state != NP_PLAYING || s->rb == NULL) return;
+#ifdef MUGEN_ANDROID_DIAG
+    FlushDelayedInputs(s, now);
+#endif
     /* After the first input, Android may suspend either player indefinitely.
      * Keep sending unacknowledged inputs until the peer returns or quits. */
     if (!s->peer_ts_valid && now - s->last_recv_ms > NP_LOAD_TIMEOUT_MS) {
