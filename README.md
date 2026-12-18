@@ -1,6 +1,6 @@
 # MugenA
 
-MugenA is a native Android port of mugen-unleashed, a C reconstruction of the M.U.G.E.N 1.1 Beta 1 engine based on Elecbyte's original executable (`mugen.exe` 1.1.0 Beta 1 P1, dated August 11, 2013). The same code also builds `mugen.exe` for Windows. MugenA is still in development. [Engine analysis](docs/ANALYSIS.md)
+MugenA is a native Android port of mugen-unleashed, a C reconstruction of the M.U.G.E.N 1.1 Beta 1 engine based on Elecbyte's original executable (`mugen.exe` 1.1.0 Beta 1 P1, dated August 11, 2013). MugenA is still in development. [Engine analysis](docs/ANALYSIS.md)
 
 ## How to install and play
 
