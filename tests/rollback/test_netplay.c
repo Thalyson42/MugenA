@@ -491,6 +491,42 @@ static void TestAdaptiveDelay(int latency, int jitter, int expected)
     Release(&g);
 }
 
+static void TestManualDelay(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    for (int delay = 0; delay <= c.max_prediction; ++delay) {
+        now_ms = 1000;
+        c.delay = 2;
+        Setup(&h, &g, &ch, &c, &c);
+        h.np.selection = g.np.selection = 1;
+        h.np.cfg.delay = (uint8_t)delay;
+        ch.base_ms = 27;
+        Run(&h, &g, 40);
+        h.np.picks[0] = (NpPick){123, 1, 1, 91};
+        g.np.picks[1] = (NpPick){456, 2, 1, 91};
+        Run(&h, &g, 40);
+        Np_CommitSelection(&h.np, now_ms);
+        Reference(delay, c.seed);
+        Run(&h, &g, 600);
+        CHECK(h.rb_ready && g.rb_ready && h.rb.delay == delay && g.rb.delay == delay,
+              "manual delay %d not negotiated", delay);
+        FinishFight(&h);
+        FinishFight(&g);
+        h.np.accepted = g.np.accepted = 1;
+        ch.base_ms = 3;
+        Reference(delay, c.seed * 1664525u + 1013904223u);
+        Run(&h, &g, 180);
+        CHECK(h.rb_ready && g.rb_ready && h.rb.delay == delay && g.rb.delay == delay,
+              "manual delay %d changed on rematch", delay);
+        CHECK(h.first_div < 0 && g.first_div < 0 && h.rb.confirmed > 100 && g.rb.confirmed > 100,
+              "manual delay %d divergence or stall", delay);
+        Release(&h);
+        Release(&g);
+    }
+}
+
 static void TestRematchDelay(void)
 {
     Peer h, g;
@@ -609,6 +645,7 @@ int main(void)
     TestReplayAudio();
     TestFrameLead();
     TestRematchDelay();
+    TestManualDelay();
     TestAdaptiveDelay(3, 0, 2);
     TestAdaptiveDelay(27, 3, 3);
     TestAdaptiveDelay(50, 12, 4);

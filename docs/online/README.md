@@ -102,7 +102,7 @@ O host via EOS escolhe o atraso durante a seleção. A sessão ainda termina se 
 - [ ] Medir jitter, ping e perda de pacotes nos dois sentidos e testar perfis de rede reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
 - [x] Recalibrar o atraso entre revanches quando a qualidade da rede mudar.
-- [ ] Oferecer input delay manual em quadros e negociar o valor antes da luta.
+- [x] Oferecer input delay manual em quadros e negociar o valor antes da luta.
 - [x] Reduzir a diferença de quadros na Internet. Após 20 amostras novas consecutivas indicando vantagem persistente, o aparelho adiantado espera um tick de apresentação e continua enviando pacotes.
 - [x] Recuperar eventos sonoros pontuais descobertos durante a reexecução e suprimir duplicatas do mesmo quadro.
 - [ ] Completar e testar a restauração de afterimages, paletas, Lua e estado estático do motor.
@@ -164,7 +164,7 @@ O AAR exige API 23, compatível com o mínimo 24 do MugenA. A compilação inclu
 ## Roteiro de teste em dois celulares
 
 1. **Mesmo Wi-Fi**: celular A "Create LAN Match", celular B "Join by IP" com o IP do A. Jogar 3 partidas completas.
-2. **Wi-Fi contra 4G/5G**: com EOS, entre em Online → Internet → Host Match. Aguarde WAITING FOR P2. No outro aparelho escolha Join by Code. Use esquerda/direita para escolher o dígito, cima/baixo para alterar e A para entrar. Teste código errado, B, nova tentativa, luta e revanche. Inverta os papéis.
+2. **Wi-Fi contra 4G/5G**: com EOS, entre em Online → Internet → Host Match. Em Input Delay, escolha AUTO ou um valor de 0 a 8 quadros com esquerda/direita. A cria a sala e B volta sem criar. Aguarde WAITING FOR P2. No outro aparelho escolha Join by Code. Use esquerda/direita para escolher o dígito, cima/baixo para alterar e A para entrar. Teste código errado, B, nova tentativa, luta e revanche. Inverta os papéis.
 3. Em cada partida, anotar: desyncs (estado "dessincronizado" e o intervalo de quadros do log), ping medio/maximo, quadros refeitos por segundo, `connection` (direta/retransmitida), se houve "aguardando o outro jogador" e quando.
 4. Repetir com personagens com projeteis e helpers e com troca de round no meio de rollback.
 
@@ -179,8 +179,9 @@ Em outros screenpacks, os mesmos dados aparecem em texto.
 - **PING** mostra o tempo de ida e volta suavizado em milissegundos, incluindo a espera até o jogo ler os pacotes.
 - **LOSS** estima a porcentagem de pacotes de comandos perdidos na recepção. Usa até 56 números de sequência e deixa os oito mais recentes em aberto para acomodar atrasos. O campo fica em "--" até haver amostras suficientes.
 - **RB** mostra a maior quantidade de quadros refeitos em uma única correção no intervalo atual de um segundo. Os aparelhos podem exibir valores diferentes.
-- **DLY** mostra o atraso de entrada em quadros via EOS. O host mede o RTT a cada 200 ms na seleção e usa o percentil 80 das últimas 16 respostas. Até 45 ms aplica 2 quadros, até 85 ms aplica 3 e acima disso aplica 4. Com menos de cinco respostas usa 2. A configuração vale para os dois lados e permanece fixa durante a luta. A LAN usa 2.
-- **Revanche via EOS**. O host guarda as últimas 16 amostras de RTT da luta, com intervalo mínimo de 500 ms. Com a janela completa e os dois aparelhos atualizados, a mediana acima de 50 ou 90 ms permite subir de 2 para 3 ou de 3 para 4 quadros. Para diminuir de 4 para 3 ou de 3 para 2, o percentil 80 deve ficar em até 80 ou 40 ms, respectivamente. O host comunica o valor no início da revanche, com mudança máxima de um quadro. Se faltar histórico ou suporte do outro aparelho, o atraso anterior é mantido.
+- **DLY** mostra o atraso de entrada em quadros via EOS. Em **AUTO**, padrão de cada nova sala, o host mede o RTT a cada 200 ms na seleção e usa o percentil 80 das últimas 16 respostas. Até 45 ms aplica 2 quadros, até 85 ms aplica 3 e acima disso aplica 4. Com menos de cinco respostas usa 2. A configuração vale para os dois lados e permanece fixa durante a luta. A LAN usa 2.
+- **DLY manual**. O host escolhe de 0 a 8 quadros para os dois jogadores. O valor permanece fixo nas revanches. Valores menores reduzem o atraso dos comandos e podem aumentar os rollbacks. Cada quadro equivale a cerca de 16,7 ms a 60 FPS.
+- **Revanche via EOS em AUTO**. O host guarda as últimas 16 amostras de RTT da luta, com intervalo mínimo de 500 ms. Com a janela completa e os dois aparelhos atualizados, a mediana acima de 50 ou 90 ms permite subir de 2 para 3 ou de 3 para 4 quadros. Para diminuir de 4 para 3 ou de 3 para 2, o percentil 80 deve ficar em até 80 ou 40 ms, respectivamente. O host comunica o valor no início da revanche, com mudança máxima de um quadro. Se faltar histórico ou suporte do outro aparelho, o atraso anterior é mantido.
 - **CHECKING** aguarda a primeira comparação de estado. **SYNC OK** indica que o último checkpoint comparado coincidiu. **WAITING** indica espera pelo outro aparelho. Em caso de **DESYNC**, o título mostra por oito segundos o quadro em que a divergência foi detectada.
 
 Ao encerrar a luta, procure "Online: host" ou "Online: guest" em mugen.log.

@@ -37,6 +37,7 @@ typedef struct OnlineMenuState {
     int editing, field;
 #ifdef MUGEN_EOS
     int network_menu, internet, connecting;
+    int host_delay; /* -1 AUTO, otherwise fixed frames */
     char code[ROOM_DIGITS+1];
     uint32_t connected_at;
 #endif
@@ -394,6 +395,7 @@ static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st)
 {
 #ifdef MUGEN_EOS
     st->network_menu = 1;
+    st->host_delay = -1;
     strcpy(st->code, "00000000");
 #endif
     if (!st->rematch) LoadSetup(&st->setup);
@@ -434,7 +436,12 @@ static void InternetUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
         st->connecting = 0;
         st->status = st->sel ? StartJoin(&st->setup, &tr) : StartHost(&st->setup, &tr);
         if (st->status < 0) { Online_Cancel(); return; }
-        Online_Selection()->selection = 1;
+        NpSession *np = Online_Selection();
+        if (np->is_host && st->host_delay >= 0) {
+            np->auto_delay = 0;
+            np->cfg.delay = (uint8_t)st->host_delay;
+        }
+        np->selection = 1;
         st->in_session = 1;
         st->connected_at = timeGetTime();
     }
@@ -448,7 +455,12 @@ static void InternetUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
         }
         return;
     }
-    if (st->editing) {
+    if (st->editing && st->sel == 0) {
+        int delta = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
+        st->host_delay += delta;
+        if (st->host_delay > ONLINE_MAX_PRED) st->host_delay = -1;
+        if (st->host_delay < -1) st->host_delay = ONLINE_MAX_PRED;
+    } else if (st->editing) {
         if (in & SCREEN_IN_LEFT) st->field = (st->field + ROOM_DIGITS - 1) % ROOM_DIGITS;
         if (in & SCREEN_IN_RIGHT) st->field = (st->field + 1) % ROOM_DIGITS;
         int delta = !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN);
@@ -457,7 +469,10 @@ static void InternetUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
         if (in & (SCREEN_IN_UP | SCREEN_IN_DOWN)) st->sel = (st->sel + (in & SCREEN_IN_UP ? 2 : 1)) % 3;
         if (in & SCREEN_IN_CONFIRM) {
             if (st->sel == 2) { st->network_menu = 1; st->sel = 1; return; }
-            if (st->sel == 1) { st->editing = 1; st->field = 0; return; }
+            st->editing = 1;
+            st->field = 0;
+            if (!st->sel) st->host_delay = -1;
+            return;
         }
     }
     if (in & SCREEN_IN_CONFIRM) {
@@ -610,7 +625,17 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
     }
     if (st->internet) {
         LobbyText("INTERNET", 640, 211, 382, 28, 2);
-        if (st->editing) {
+        if (st->editing && st->sel == 0) {
+            LobbyText("INPUT DELAY", 640, 278, 350, 32, 0);
+            if (st->host_delay < 0) strcpy(detail, "DLY   AUTO");
+            else snprintf(detail, sizeof(detail), "DLY   %d %s", st->host_delay,
+                          st->host_delay == 1 ? "FRAME" : "FRAMES");
+            LobbyRow(detail, 364, 1);
+            LobbyText("LEFT RIGHT   CHANGE", 640, 455, 405, 26, 2);
+            LobbyText(st->host_delay < 0 ? "ADAPTS BETWEEN MATCHES" : "FIXED FOR BOTH PLAYERS",
+                      640, 498, 425, 26, 0);
+            LobbyText("A  CREATE ROOM     B  BACK", 640, 586, 450, 30, 0);
+        } else if (st->editing) {
             LobbyText("ROOM CODE", 640, 278, 350, 32, 0);
             if (g_motifOptions.enabled) MotifUI_Row(3, 354, 314, 1);
             for (int i = 0; i < ROOM_DIGITS; i++) {
