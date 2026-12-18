@@ -22,10 +22,9 @@
 #define NP_REMATCH_MS 30000u
 #define NP_RESEND_MS 100
 #define NP_LOAD_TIMEOUT_MS 60000        /* allow the other device to finish loading */
-#define NP_RECOVERY_TIMEOUT_MS 2000u    /* notify the peer before its ordinary timeout */
-#define NP_TIMEOUT_MS 3000              /* no packet at all: the peer is gone */
+#define NP_RECOVERY_TIMEOUT_MS 2000u    /* bound hash recovery only */
+#define NP_VOTE_TIMEOUT_MS 3000u       /* silence during rematch voting */
 #define NP_STALL_WARN_MS 500            /* waiting for the remote this long: show "waiting" */
-#define NP_STALL_ABORT_MS 8000          /* ... this long: give up */
 #define NP_CHECKPOINT_EVERY 16          /* frames between state hash checkpoints */
 
 typedef struct NpTransport {
@@ -71,7 +70,7 @@ typedef enum NpState {
 } NpState;
 
 typedef enum NpDiscReason {
-    NP_DISC_NONE = 0, NP_DISC_TIMEOUT, NP_DISC_PEER_LEFT, NP_DISC_STALLED, NP_DISC_LOCAL
+    NP_DISC_NONE = 0, NP_DISC_TIMEOUT, NP_DISC_PEER_LEFT, NP_DISC_LOCAL
 } NpDiscReason;
 
 typedef struct NpStats {

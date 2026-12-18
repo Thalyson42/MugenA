@@ -43,7 +43,7 @@ static struct {
     int previous_seed_arg;
     int snapshot_error;
     unsigned recent_depth;
-    uint32_t depth_since;
+    uint32_t depth_since, exit_hold_since;
     char status[96];
 } s_on;
 
@@ -226,6 +226,7 @@ void Online_PrepareMatch(void)
     s_on.recent_depth = 0;
     s_on.pending_buttons = 0;
     s_on.depth_since = Now();
+    s_on.exit_hold_since = 0;
     memset(s_on.cur, 0, sizeof(s_on.cur));
     memset(s_on.trace, 0, sizeof(s_on.trace));
     s_on.menu_frames = g->frames;
@@ -272,12 +273,12 @@ void Online_Frame(ScreenLoop *screen)
 {
     if (!s_on.rb_ready) return;
     s_on.screen = screen;
+    RbInput held = (RbInput)Input_HeldMask(g_game->input_keys[0]);
     if (s_on.np.state == NP_PLAYING) {
-        RbInput held = (RbInput)Input_HeldMask(g_game->input_keys[0]);
         if (Rb_NeedsLocal(&s_on.rb)) {
             Rb_AddLocal(&s_on.rb, held | s_on.pending_buttons);
             s_on.pending_buttons = 0;
-        } else if (s_on.np.peer_ts_valid) {
+        } else if (s_on.np.peer_ts_valid && !s_on.np.stalled) {
             /* Preserve short attacks while the previous input is already on the wire.
              * Directions come from the next sample to avoid contradictory pairs. */
             s_on.pending_buttons |= held & ((1u << KEY_START) - (1u << KEY_A));
@@ -293,6 +294,16 @@ void Online_Frame(ScreenLoop *screen)
                    s_on.np.resync_attempts, s_on.np.resync_successes);
     if (s_on.np.resyncing && s_on.np.state == NP_PLAYING && !s_on.snapshot_error) return;
     if (s_on.np.state == NP_PLAYING && !s_on.snapshot_error) {
+        if (s_on.np.stalled && (held & (1u << KEY_START))) {
+            if (!s_on.exit_hold_since) s_on.exit_hold_since = now;
+            if (now - s_on.exit_hold_since >= 2000u) {
+                Np_Close(&s_on.np);
+                screen->done = 1;
+                return;
+            }
+        } else {
+            s_on.exit_hold_since = 0;
+        }
         unsigned before = s_on.rb.stats.frames_replayed;
         /* The first input packet confirms the peer finished loading. */
         if (s_on.np.peer_ts_valid && !(s_on.np.stats.connection && Np_ShouldPace(&s_on.np)))
@@ -419,6 +430,9 @@ void Online_DrawDiagnostics(void)
                        np->resyncing ? "RESYNCING" :
                        np->stalled || Now() - np->last_recv_ms > NP_STALL_WARN_MS ? "WAITING" :
                        np->last_cp_checked < 0 ? "CHECKING" : "SYNC OK";
+    if (np->stalled && np->state == NP_PLAYING && !np->resyncing)
+        Font_DrawText("HOLD START TO LEAVE", g_game->font_medium, g_targetWidth / 2,
+                      g_targetHeight / 3, FONT_ALIGN_CENTER, 0, 256, 256, 256);
     if (GlassHud_DrawNetwork(ping, loss, rollback, sync, strcmp(sync, "SYNC OK") != 0)) return;
     int y = g_targetHeight / 5;
     Font_Printf(g_game->font_medium, g_targetWidth / 2, y, FONT_ALIGN_CENTER, 0,

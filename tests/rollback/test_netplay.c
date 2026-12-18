@@ -202,14 +202,31 @@ static void TestDisconnect(void)
     Reference(c.delay, c.seed);
     now_ms = 1000; Setup(&h, &g, &ch, &c, &c); ch.base_ms = 10;
     Run(&h, &g, 100);
+    /* Only the host polls while Android suspends the guest. */
     ch.blackhole = 1;
-    for (i = 0; i < 300 && h.np.state == NP_PLAYING; i++) Run(&h, &g, 1);
-    printf("  silence: host -> '%s' after %d ms\n", Np_StateText(&h.np), i * TICK_MS);
-    CHECK(h.np.state == NP_DISCONNECTED && h.np.disc_reason == NP_DISC_TIMEOUT, "no timeout");
-    Release(&h); Release(&g);
+    for (i = 0; i < 4500; i++) {
+        now_ms += TICK_MS;
+        PeerTick(&h);
+    }
+    CHECK(h.np.state == NP_PLAYING && h.np.stalled, "host abandoned suspended guest");
+    CHECK(h.rb.frame - h.rb.next_remote == h.rb.max_prediction, "prediction overran history");
+    ch.blackhole = 0;
+    Run(&h, &g, 180);
+    CHECK(!h.np.stalled && !g.np.stalled && h.rb.confirmed > 240 && g.rb.confirmed > 240,
+          "match did not resume after 72 seconds");
+    CHECK(h.first_div == -1 && g.first_div == -1, "resume diverged");
 
-    now_ms = 1000; Setup(&h, &g, &ch, &c, &c); ch.base_ms = 10;
-    Run(&h, &g, 100);
+    /* Both sides can keep polling through a complete network outage. */
+    ch.blackhole = 1;
+    Run(&h, &g, 700);
+    CHECK(h.np.stalled && g.np.stalled, "missing waiting state");
+    ch.blackhole = 0;
+    Run(&h, &g, 180);
+    CHECK(h.rb.confirmed > 400 && g.rb.confirmed > 400 && h.first_div < 0 && g.first_div < 0,
+          "network restoration failed");
+    ch.blackhole = 1;
+    Run(&h, &g, 80);
+    ch.blackhole = 0;
     Np_Close(&g.np);
     Run(&h, &g, 10);
     printf("  guest quits: host -> '%s'\n", Np_StateText(&h.np));

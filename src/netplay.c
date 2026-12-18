@@ -96,7 +96,6 @@ const char *Np_StateText(const NpSession *s)
     case NP_DISCONNECTED:
         switch (s->disc_reason) {
         case NP_DISC_PEER_LEFT: return "O outro jogador saiu";
-        case NP_DISC_STALLED: return "Conexao instavel demais";
         case NP_DISC_LOCAL: return "Desconectado";
         default: return "Conexao perdida";
         }
@@ -286,7 +285,7 @@ static void ChooseDelay(NpSession *s, int rematch)
 
 static void RematchTick(NpSession *s, uint32_t now)
 {
-    if (now - s->vote_begin >= NP_REMATCH_MS || now - s->last_recv_ms > NP_TIMEOUT_MS) {
+    if (now - s->vote_begin >= NP_REMATCH_MS || now - s->last_recv_ms > NP_VOTE_TIMEOUT_MS) {
         Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
         return;
     }
@@ -786,8 +785,9 @@ void Np_Update(NpSession *s, uint32_t now)
         return;
     }
     if (s->state != NP_PLAYING || s->rb == NULL) return;
-    uint32_t input_timeout = s->peer_ts_valid ? NP_TIMEOUT_MS : NP_LOAD_TIMEOUT_MS;
-    if (!s->resyncing && now - s->last_recv_ms > input_timeout) {
+    /* After the first input, Android may suspend either player indefinitely.
+     * Keep sending unacknowledged inputs until the peer returns or quits. */
+    if (!s->peer_ts_valid && now - s->last_recv_ms > NP_LOAD_TIMEOUT_MS) {
         Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
         return;
     }
@@ -808,7 +808,6 @@ void Np_Update(NpSession *s, uint32_t now)
         s->last_stalls = s->rb->stats.stalls;
         if (s->stall_since_ms == 0) s->stall_since_ms = now ? now : 1;
         if (now - s->stall_since_ms > NP_STALL_WARN_MS) s->stalled = 1;
-        if (now - s->stall_since_ms > NP_STALL_ABORT_MS) Fail(s, NP_DISCONNECTED, NP_DISC_STALLED);
     } else {
         s->stall_since_ms = 0;
         s->stalled = 0;
