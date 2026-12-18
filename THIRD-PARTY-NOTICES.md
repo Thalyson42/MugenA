@@ -1,11 +1,10 @@
 # Avisos de terceiros / Third-party notices (MugenA, Android)
 
 MugenA é uma reconstrução em C do motor M.U.G.E.N 1.1 Beta 1 e **não é afiliado nem endossado pela Elecbyte**.
-M.U.G.E.N é marca da Elecbyte. O app não traz nenhum dado do jogo: o usuário usa a própria cópia.
+M.U.G.E.N é marca da Elecbyte. O app inclui o screenpack Espelho. Os arquivos do jogo-base vêm da cópia do usuário.
 
 O APK inclui as bibliotecas abaixo. Cada uma segue a própria licença; o texto completo de cada licença está
-na tela **Sobre** do app e nos arquivos indicados do repositório. O código-fonte de **tudo** (inclusive o das
-bibliotecas, nas versões exatas do APK, e os patches marcados `MUGEN-ANDROID` / `MUGEN-UNLEASHED`) está no repositório
+na tela **Sobre** do app e nos arquivos indicados do repositório. O código-fonte das bibliotecas da tabela mantidas no repositório, nas versões do APK, e os patches marcados `MUGEN-ANDROID` / `MUGEN-UNLEASHED` estão no repositório
 <https://github.com/Thalyson42/MugenA> (pasta `third_party/` e `README-mugen.md` de cada biblioteca).
 Não é aconselhamento jurídico.
 
@@ -28,6 +27,10 @@ Não é aconselhamento jurídico.
 | cgltf | 1.14 | MIT | `third_party/cgltf-1.14/LICENSE` | estática em `libmugen.so` |
 | stb_image | 2.30 | domínio público ou MIT | fim de `third_party/stb/stb_image.h` | estática em `libmugen.so` |
 | zlib | do sistema (NDK) | zlib | — | `libz.so` do Android, não vai no APK |
+
+## Epic Online Services
+
+Os APKs com modo Internet incluem o Epic Online Services SDK para Android, da Epic Games. Esse SDK segue a [licença do EOS](https://onlineservices.epicgames.com/licensing). As partidas em rede local usam o transporte do MugenA.
 
 ## FreeType
 

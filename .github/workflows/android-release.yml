@@ -11,11 +11,18 @@ on:
       version:
         description: 'Version name, e.g. 0.1.0 (the release tag will be android-v<version>)'
         required: true
+      eos:
+        description: 'Enable online play via Epic Online Services'
+        type: boolean
+        default: false
   push:
     tags: ['android-v*']
 
 permissions:
   contents: write
+
+env:
+  RELEASE_EOS: ${{ (github.event_name == 'workflow_dispatch' && inputs.eos) || (github.ref_type == 'tag' && endsWith(github.ref_name, '-eos')) }}
 
 jobs:
   release:
@@ -26,8 +33,10 @@ jobs:
 
       - name: Version
         id: ver
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then v="${GITHUB_REF_NAME#android-v}"; else v="${{ inputs.version }}"; fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then v="${GITHUB_REF_NAME#android-v}"; else v="$RELEASE_VERSION"; fi
           case "$v" in ''|*[!0-9A-Za-z._-]*) echo "invalid version: '$v'"; exit 1;; esac
           echo "name=$v" >> "$GITHUB_OUTPUT"
           echo "version: $v (build ${GITHUB_RUN_NUMBER})"
@@ -65,6 +74,30 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35"
 
+      - name: Check out the private EOS SDK
+        if: env.RELEASE_EOS == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: Thalyson42/Eos_sdk
+          ref: e02e8e9b821d88418bf498fa7e359df982c155a9
+          token: ${{ secrets.EOS_SDK_TOKEN }}
+          path: android/eos/sdk-source
+          persist-credentials: false
+
+      - name: Prepare optional EOS client (trusted builds only)
+        if: env.RELEASE_EOS == 'true'
+        env:
+          EOS_PRODUCT_ID: ${{ secrets.EOS_PRODUCT_ID }}
+          EOS_SANDBOX_ID: ${{ secrets.EOS_SANDBOX_ID }}
+          EOS_DEPLOYMENT_ID: ${{ secrets.EOS_DEPLOYMENT_ID }}
+          EOS_CLIENT_ID: ${{ secrets.EOS_CLIENT_ID }}
+          EOS_CLIENT_SECRET: ${{ secrets.EOS_CLIENT_SECRET }}
+        run: |
+          zip="android/eos/sdk-source/eos-sdk.zip"
+          echo "7e143824ca2b325c2e4c5e50580cf3d37bc949732678f50b945c50c90670a452  $zip" | sha256sum -c -
+          python3 android/prepare_eos.py "$zip"
+          echo "ORG_GRADLE_PROJECT_mugenEos=1" >> "$GITHUB_ENV"
+
       - name: assembleRelease (signed, no diagnostics)
         working-directory: android
         run: ./gradlew --no-daemon assembleRelease -PmugenVersionName=${{ steps.ver.outputs.name }} -PmugenVersionCode=${{ github.run_number }}
@@ -80,6 +113,10 @@ jobs:
           echo "APK SHA-256:   $got"
           echo "debug SHA-256: $dbg"
           test -n "$got" && test "$got" != "$dbg" || { echo "::error::the APK is signed with the debug key"; exit 1; }
+          eos_count=$(unzip -Z1 "$apk" | grep -cx 'lib/arm64-v8a/libEOSSDK.so' || true)
+          expected_eos=0
+          if [ "$RELEASE_EOS" = true ]; then expected_eos=1; fi
+          test "$eos_count" = "$expected_eos"
           test "$(unzip -l "$apk" | grep -c 'lib/arm64-v8a/libmugen.so')" = 1
           test "$(unzip -l "$apk" | grep -E 'lib/' | grep -vc 'lib/arm64-v8a/')" = 0
           so=$(find android/app/build -path '*arm64-v8a*' -name libmugen.so | head -1)
@@ -103,7 +140,9 @@ jobs:
           out="MugenA-${v}.apk"
           cp "$(ls android/app/build/outputs/apk/release/*.apk | head -1)" "$out"
           sha=$(sha256sum "$out" | cut -d' ' -f1)
-          notes="MugenA ${v} (arm64-v8a). Instale o APK, escolha a pasta do seu M.U.G.E.N 1.1 Beta 1 e jogue; o jogo não vem no app. SHA-256 do APK: ${sha}. Certificado de assinatura: $(cat build/key-fingerprint.txt)."
+          online="Rede local"
+          if [ "$RELEASE_EOS" = true ]; then online="Rede local e partidas pela internet via Epic Online Services"; fi
+          notes="MugenA ${v} (arm64-v8a). Instale o APK, escolha a pasta do seu M.U.G.E.N 1.1 Beta 1 e jogue; o jogo não vem no app. ${online}. SHA-256 do APK: ${sha}. Certificado de assinatura: $(cat build/key-fingerprint.txt)."
           if gh release view "android-v${v}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "android-v${v}" "$out" --clobber --repo "$GITHUB_REPOSITORY"
           else
