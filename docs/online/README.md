@@ -99,7 +99,7 @@ No Android, Stage_Activate usa 1280x720 durante a luta online (g_onlineQuickVs).
 
 O host via EOS escolhe o atraso durante a seleção. O protocolo 7 permite recuperar divergências transitórias em LAN e EOS.
 
-- [ ] Medir jitter, ping e perda de pacotes nos dois sentidos e testar perfis de rede reproduzíveis.
+- [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
 - [x] Recalibrar o atraso entre revanches quando a qualidade da rede mudar.
 - [x] Oferecer input delay manual em quadros e negociar o valor antes da luta.
@@ -232,3 +232,20 @@ Instale o APK de diagnóstico nos dois aparelhos e entre na mesma luta.
    (+150 ms). Cada opção afeta apenas os pacotes de comandos enviados pelo
    aparelho em que foi ativada. Aperte **A** novamente para desativar. Compare
    os indicadores de rede e o rollback com e sem os efeitos.
+
+
+### Diagnóstico bidirecional
+
+Em **Pause → Online Debug**, as três linhas finais mostram medições ao vivo.
+**Ping Local - Peer MS** compara os tempos de ida e volta medidos pelos dois
+aparelhos. **Jitter In - Out MS** mostra a variação suavizada dos intervalos
+de entrega dos comandos, descontando o intervalo de envio. **Loss In - Out PCT**
+mostra a porcentagem de pacotes perdidos. O primeiro número corresponde à
+entrada e o segundo à saída, medida pelo adversário. Cada aparelho envia um
+resumo a cada 250 ms. Após 1,5 s sem atualização, os valores remotos mostram
+traços. As últimas medições também ficam no mugen.log.
+
+Ative **Simulate Jitter** em apenas um aparelho por dez segundos. O jogo repete
+um padrão de atrasos de 0 a 80 ms nos pacotes de comandos enviados. Compare
+a saída desse aparelho com a entrada do outro. Desative com **A**, repita com
+**Simulate Packet Loss** e depois com as duas opções juntas. Inverta os papéis.

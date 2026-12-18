@@ -77,6 +77,8 @@ typedef struct NpStats {
     int rtt_ms;                 /* smoothed round trip, -1 unknown */
     int jitter_ms;              /* smoothed absolute change in successive RTT samples */
     int loss_pct;               /* recent inbound input datagrams, -1 unknown */
+    int inbound_jitter_ms;      /* variation in delivery time of input packets */
+    int peer_rtt_ms, outbound_jitter_ms, outbound_loss_pct; /* reported by the peer */
     uint32_t sent, received, duplicated_inputs, bad_packets;
     int connection;             /* 0 unknown, 1 direct, 2 relayed */
     uint32_t rollbacks, frames_replayed;    /* copied from the RbSession */
@@ -145,6 +147,9 @@ typedef struct NpSession {
     uint32_t tx_sequence, rx_latest;
     uint64_t rx_mask;
     unsigned rx_span;
+    uint32_t rx_stamp, rx_time, jitter_q8;
+    uint32_t report_sent, report_received, report_seq;
+    int report_valid;
     uint32_t vote_begin, vote_sent, previous_id;
     int accepted, peer_present, peer_accepted;
     uint8_t final_input[NP_MAX_PACKET];
@@ -152,6 +157,8 @@ typedef struct NpSession {
     NpStats stats;
 #ifdef MUGEN_ANDROID_DIAG
     int diag_loss_pct, diag_latency_ms;
+    unsigned diag_jitter_step;
+    int diag_jitter;
     uint32_t diag_rng;
     unsigned diag_read, diag_count;
     NpDiagPacket diag_packets[NP_DIAG_QUEUE_CAP];

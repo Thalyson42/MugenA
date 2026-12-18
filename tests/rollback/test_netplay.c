@@ -171,7 +171,23 @@ static void TestDiagnosticNetwork(void)
     CHECK(!g.np.diag_count, "disabling delay did not flush the queue");
     CHECK(h.np.stats.loss_pct > 0 && !g.np.stats.loss_pct, "diagnostic loss should be one-way");
 
+    CHECK(g.np.stats.outbound_loss_pct > 0 && h.np.stats.outbound_loss_pct == 0,
+          "remote loss not reported in the correct direction");
+    CHECK(g.np.stats.peer_rtt_ms >= 0 && h.np.stats.peer_rtt_ms >= 0, "peer ping missing");
     g.np.diag_loss_pct = 0;
+    h.np.diag_jitter = 1;
+    Run(&h, &g, 240);
+    CHECK(g.np.stats.inbound_jitter_ms > 0 && h.np.stats.outbound_jitter_ms > 0,
+          "jitter not reported in both views");
+    CHECK(h.np.stats.inbound_jitter_ms == 0 && g.np.stats.outbound_jitter_ms == 0,
+          "jitter appeared on clean direction");
+    h.np.diag_loss_pct = 20;
+    Run(&h, &g, 200);
+    CHECK(g.np.stats.inbound_jitter_ms > 0 && g.np.stats.loss_pct > 0 &&
+          h.np.stats.outbound_jitter_ms > 0 && h.np.stats.outbound_loss_pct > 0,
+          "simultaneous jitter and loss not detected");
+    h.np.diag_loss_pct = 0;
+    h.np.diag_jitter = 0;
     int32_t confirmed = h.rb.confirmed;
     Run(&h, &g, 120);
     /* The RTT is smoothed and can differ by up to one simulated tick. */
@@ -180,7 +196,17 @@ static void TestDiagnosticNetwork(void)
           h.np.stats.loss_pct, h.np.stats.rtt_ms, rtt);
     CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING && h.rb.confirmed >= confirmed + 100,
           "match did not advance after disabling diagnostics");
+    CHECK(!g.np.stats.inbound_jitter_ms && !h.np.stats.outbound_jitter_ms,
+          "jitter did not settle after disabling simulation");
     CHECK(h.first_div < 0 && g.first_div < 0, "network diagnostics diverged");
+    ch.blackhole = 1;
+    Run(&h, &g, 110);
+    CHECK(h.np.stats.peer_rtt_ms == -1 && h.np.stats.outbound_loss_pct == -1 &&
+          g.np.stats.outbound_jitter_ms == -1, "stale peer metrics");
+    ch.blackhole = 0;
+    Run(&h, &g, 100);
+    CHECK(h.np.stats.peer_rtt_ms >= 0 && g.np.stats.outbound_loss_pct == 0,
+          "reports did not resume");
     Release(&h); Release(&g);
 }
 #endif

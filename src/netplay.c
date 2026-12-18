@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define MAGIC 0x414D
-enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG, T_RECOVER, T_RECOVERED, T_HOST_STATE };
+enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG, T_RECOVER, T_RECOVERED, T_HOST_STATE, T_STATS };
 #define HDR 8
 
 static void P16(uint8_t **p, uint16_t v) { (*p)[0] = (uint8_t)v; (*p)[1] = (uint8_t)(v >> 8); *p += 2; }
@@ -122,7 +122,7 @@ static void FlushDelayedInputs(NpSession *s, uint32_t now)
 {
     while (s->diag_count) {
         const NpDiagPacket *packet = &s->diag_packets[s->diag_read];
-        if (s->diag_latency_ms && (int32_t)(now - packet->due) < 0) break;
+        if ((s->diag_latency_ms || s->diag_jitter) && (int32_t)(now - packet->due) < 0) break;
         Send(s, packet->data, packet->len);
         s->diag_read = (s->diag_read + 1) % NP_DIAG_QUEUE_CAP;
         s->diag_count--;
@@ -137,7 +137,12 @@ static void SendDiagnosticInput(NpSession *s, const uint8_t *data, int len, uint
         s->diag_rng = s->diag_rng * 1664525u + 1013904223u;
         if ((s->diag_rng >> 16) % 100u < (unsigned)s->diag_loss_pct) return;
     }
-    if (!s->diag_latency_ms) {
+    /* Repeat the same delay pattern on each activation. FIFO delivery
+     * produces short bursts when the simulated delay falls. */
+    static const unsigned delay_ms[] = { 0, 16, 48, 80, 32, 0, 64, 16 };
+    unsigned delay = s->diag_latency_ms;
+    if (s->diag_jitter) delay += delay_ms[s->diag_jitter_step++ % 8];
+    if (!delay && !s->diag_count) {
         Send(s, data, len);
         return;
     }
@@ -145,7 +150,7 @@ static void SendDiagnosticInput(NpSession *s, const uint8_t *data, int len, uint
     NpDiagPacket *packet = &s->diag_packets[(s->diag_read + s->diag_count) % NP_DIAG_QUEUE_CAP];
     memcpy(packet->data, data, len);
     packet->len = len;
-    packet->due = now + (uint32_t)s->diag_latency_ms;
+    packet->due = now + delay;
     s->diag_count++;
 }
 #endif
@@ -187,6 +192,8 @@ void Np_Init(NpSession *s, const NpTransport *tr, int is_host)
     s->is_host = is_host;
     s->stats.rtt_ms = -1;
     s->stats.loss_pct = -1;
+    s->stats.inbound_jitter_ms = -1;
+    s->stats.peer_rtt_ms = s->stats.outbound_jitter_ms = s->stats.outbound_loss_pct = -1;
     s->desync_frame = -1;
     s->desync_after = -1;
     s->peer_cp_frame = -1;
@@ -227,6 +234,8 @@ void Np_Attach(NpSession *s, RbSession *rb, uint32_t now)
 #ifdef MUGEN_ANDROID_DIAG
     s->diag_rng = s->session_id ^ (uint32_t)s->is_host;
     s->diag_loss_pct = s->diag_latency_ms = 0;
+    s->diag_jitter = 0;
+    s->diag_jitter_step = 0;
     s->diag_read = s->diag_count = 0;
 #endif
 }
@@ -239,10 +248,23 @@ static void StartPlaying(NpSession *s)
 /* Bit zero is the newest packet. Ignore the newest eight positions
  * when measuring gaps, so ordinary reordering does not count as loss.
  * Start at the first observed sequence (the peer may load earlier). */
-static void TrackInputPacket(NpSession *s, uint32_t seq)
+static void TrackInputPacket(NpSession *s, uint32_t seq, uint32_t stamp, uint32_t now)
 {
     uint32_t delta = seq - s->rx_latest;
     if (!s->rx_span || (delta && delta < 0x80000000u)) {
+        /* Differences of intervals cancel clock offsets. Late packets
+         * still repair the loss window but cannot rewind this sample. */
+        uint32_t sent = stamp - s->rx_stamp, arrived = now - s->rx_time;
+        if (s->rx_span && sent < 1000 && arrived < 1000) {
+            uint32_t change = sent > arrived ? sent - arrived : arrived - sent;
+            s->jitter_q8 = (15 * s->jitter_q8 + change * 256 + 8) / 16;
+            s->stats.inbound_jitter_ms = (int)((s->jitter_q8 + 128) / 256);
+        } else {
+            s->jitter_q8 = 0;
+            s->stats.inbound_jitter_ms = -1;
+        }
+        s->rx_time = now;
+        s->rx_stamp = stamp;
         if (!s->rx_span || delta >= 64) {
             s->rx_mask = 1;
             s->rx_span = s->rx_span ? 64 : 1;
@@ -524,6 +546,24 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count,
     s->resync_successes++;
 }
 
+/* Optional protocol 7 telemetry. Keep it outside the input and keepalive
+ * paths so a lost report cannot stall a match or affect adaptive delay. */
+static void ExchangeStats(NpSession *s, uint32_t now)
+{
+    if (s->report_valid && now - s->report_received >= 1500) {
+        s->stats.peer_rtt_ms = s->stats.outbound_jitter_ms = s->stats.outbound_loss_pct = -1;
+    }
+    if (now - s->report_sent < 250 || !s->peer_ts_valid) return;
+    uint8_t buf[HDR + 9], *p = buf;
+    p += Header(s, buf, T_STATS);
+    P32(&p, s->tx_sequence);
+    P16(&p, (uint16_t)s->stats.rtt_ms);
+    P16(&p, (uint16_t)s->stats.inbound_jitter_ms);
+    P8(&p, (uint8_t)s->stats.loss_pct);
+    Send(s, buf, sizeof(buf));
+    s->report_sent = now;
+}
+
 static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
 {
     const uint8_t *p = d;
@@ -627,6 +667,19 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         return;
     }
     if (type != T_CONFIG && !(type == T_ACK && !s->is_host && s->session_id == 0) && sid != s->session_id) { s->stats.bad_packets++; return; }
+    if (type == T_STATS) {
+        if (proto != NP_PROTO_VERSION || len != HDR + 9 || s->state != NP_PLAYING || !s->rb) return;
+        uint32_t seq = G32(&p);
+        if (s->report_valid && (int32_t)(seq - s->report_seq) <= 0) return;
+        unsigned rtt = G16(&p), jitter = G16(&p), loss = G8(&p);
+        s->stats.peer_rtt_ms = rtt < 5000 ? (int)rtt : -1;
+        s->stats.outbound_jitter_ms = jitter < 1000 ? (int)jitter : -1;
+        s->stats.outbound_loss_pct = loss <= 100 ? (int)loss : -1;
+        s->report_valid = 1;
+        s->report_seq = seq;
+        s->report_received = now;
+        return;
+    }
     s->last_recv_ms = now;
     switch (type) {
     case T_VOTE:
@@ -720,14 +773,18 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         ts = G32(&p); echo = G32(&p); hold = G16(&p);
         start = (int32_t)G32(&p); ack = (int32_t)G32(&p); cpf = (int32_t)G32(&p); cph = G32(&p); cnt = G8(&p);
         if (cnt > NP_MAX_REDUNDANCY || len < HDR + 27 + 2 * cnt) { s->stats.bad_packets++; return; }
-        s->peer_ts = ts; s->peer_ts_rx_ms = now; s->peer_ts_valid = 1;
-        if (echo != 0) {
-            int sample = (int)(now + 1 - echo) - (int)hold;
-            if (sample >= 0 && sample < 5000) {
-                MeasureRtt(s, sample);
-                if (s->auto_delay && s->is_host && now - s->fight_sample_ms >= 500) {
-                    s->samples[s->sample_count++ % 16] = (uint16_t)sample;
-                    s->fight_sample_ms = now;
+        /* A reordered input can fill a gap, but an old timestamp must not
+         * replace a newer echo or bias the RTT used for rematches. */
+        if (!s->peer_ts_valid || (int32_t)(ts - s->peer_ts) > 0) {
+            s->peer_ts = ts; s->peer_ts_rx_ms = now; s->peer_ts_valid = 1;
+            if (echo != 0) {
+                int sample = (int)(now + 1 - echo) - (int)hold;
+                if (sample >= 0 && sample < 5000) {
+                    MeasureRtt(s, sample);
+                    if (s->auto_delay && s->is_host && now - s->fight_sample_ms >= 500) {
+                        s->samples[s->sample_count++ % 16] = (uint16_t)sample;
+                        s->fight_sample_ms = now;
+                    }
                 }
             }
         }
@@ -737,7 +794,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
             Rb_AddRemote(s->rb, start + i, in);
         }
         /* Optional v2 trailer. Older peers send only the inputs. */
-        if (len == HDR + 27 + 2 * cnt + 4) TrackInputPacket(s, G32(&p));
+        if (len == HDR + 27 + 2 * cnt + 4) TrackInputPacket(s, G32(&p), ts, now);
         if (ack > s->peer_ack) s->peer_ack = ack;
         if (cpf > s->peer_cp_frame) { s->peer_cp_frame = cpf; s->peer_cp_hash = cph; }
         break;
@@ -882,6 +939,7 @@ void Np_Update(NpSession *s, uint32_t now)
     if (s->resyncing) return;
     if (s->state != NP_PLAYING) return;
     SendInputs(s, now);
+    ExchangeStats(s, now);
     s->stats.rollbacks = s->rb->stats.rollbacks;
     s->stats.frames_replayed = s->rb->stats.frames_replayed;
     if (s->rb->stats.stalls != s->last_stalls) {

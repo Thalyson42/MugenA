@@ -65,7 +65,7 @@ static uint32_t error_time;
 static uint32_t Now(void) { return (uint32_t)timeGetTime(); }
 
 #ifdef MUGEN_ANDROID_DIAG
-enum { DIAG_DESYNC, DIAG_PERSISTENT, DIAG_LOSS, DIAG_LATENCY, DIAG_ROWS };
+enum { DIAG_DESYNC, DIAG_PERSISTENT, DIAG_LOSS, DIAG_LATENCY, DIAG_JITTER, DIAG_ROWS };
 
 static RbInput DebugMenu_Input(const ScreenLoop *screen, RbInput held)
 {
@@ -88,6 +88,9 @@ static RbInput DebugMenu_Input(const ScreenLoop *screen, RbInput held)
                 s_on.np.diag_loss_pct = s_on.np.diag_loss_pct ? 0 : 20;
             } else if (s_on.diag_cursor == DIAG_LATENCY) {
                 s_on.np.diag_latency_ms = s_on.np.diag_latency_ms ? 0 : 150;
+            } else if (s_on.diag_cursor == DIAG_JITTER) {
+                s_on.np.diag_jitter = !s_on.np.diag_jitter;
+                s_on.np.diag_jitter_step = 0;
             } else if (s_on.np.last_cp_checked >= 0 && !s_on.np.resyncing &&
                        s_on.diag_fault_frame < 0) {
                 /* Change the state at a frame the peers will compare. An
@@ -114,17 +117,35 @@ static RbInput DebugMenu_Input(const ScreenLoop *screen, RbInput held)
     return held & ~s_on.diag_blocked;
 }
 
+static void MetricPair(char out[32], int first, int second)
+{
+    char left[12] = "--", right[12] = "--";
+    if (first >= 0) snprintf(left, sizeof(left), "%d", first);
+    if (second >= 0) snprintf(right, sizeof(right), "%d", second);
+    snprintf(out, 32, "%s - %s", left, right);
+}
+
 void Online_DrawDebugMenu(void)
 {
     if (!s_on.diag_open || s_on.np.state != NP_PLAYING) return;
     PausePanel panel = {
-        PANEL_DEBUG, DIAG_ROWS, s_on.diag_cursor, "Online Debug",
-        { "Force Desync", "Force Persistent Desync", "Simulate Packet Loss", "Simulate Latency" }
+        PANEL_DEBUG, DIAG_ROWS + 3, s_on.diag_cursor, "Online Debug",
+        { "Force Desync", "Force Persistent Desync", "Simulate Packet Loss", "Simulate Latency",
+          "Simulate Jitter", "Ping Local - Peer MS", "Jitter In - Out MS", "Loss In - Out PCT" }
     };
     if (s_on.np.last_cp_checked < 0 || s_on.np.resyncing) panel.caption = "Waiting for Sync";
     else if (s_on.diag_fault_frame >= 0) panel.caption = "Desync Armed";
-    panel.values[DIAG_LOSS] = s_on.np.diag_loss_pct ? "20%" : "Off";
+    panel.values[DIAG_LOSS] = s_on.np.diag_loss_pct ? "20 PCT" : "Off";
     panel.values[DIAG_LATENCY] = s_on.np.diag_latency_ms ? "+150 ms" : "Off";
+    panel.values[DIAG_JITTER] = s_on.np.diag_jitter ? "0-80 ms" : "Off";
+    const NpStats *stats = &s_on.np.stats;
+    char ping[32], jitter[32], loss[32];
+    MetricPair(ping, stats->rtt_ms, stats->peer_rtt_ms);
+    MetricPair(jitter, stats->inbound_jitter_ms, stats->outbound_jitter_ms);
+    MetricPair(loss, stats->loss_pct, stats->outbound_loss_pct);
+    panel.values[DIAG_ROWS] = ping;
+    panel.values[DIAG_ROWS + 1] = jitter;
+    panel.values[DIAG_ROWS + 2] = loss;
     PauseMenu_DrawPanel(&panel);
 }
 #endif
@@ -483,6 +504,10 @@ void Online_MatchEnded(void)
     s_on.active = 0;
     if (s_on.rb_ready) {
         LogDesync();
+        const NpStats *stats = &s_on.np.stats;
+        Log_Printf("Online: peer_ping_ms=%d jitter_in_ms=%d jitter_out_ms=%d loss_in_pct=%d loss_out_pct=%d.\n",
+                   stats->peer_rtt_ms, stats->inbound_jitter_ms, stats->outbound_jitter_ms,
+                   stats->loss_pct, stats->outbound_loss_pct);
         Log_Printf("Online: %s frame=%d confirmed=%d checkpoint=%d desync=%d ping_ms=%d recent_loss_pct=%d rollbacks=%u replayed=%u peak_depth=%u stalls=%u delay=%d jitter_ms=%d recovered_sounds=%u pace_holds=%u.\n",
                    s_on.np.is_host ? "host" : "guest", s_on.rb.frame, s_on.rb.confirmed,
                    s_on.np.last_cp_checked, s_on.np.desync_frame, s_on.np.stats.rtt_ms,
