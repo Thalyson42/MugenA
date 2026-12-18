@@ -11,7 +11,8 @@
  * is identical on both devices when the simulations agree.
  *
  * Active afterimage rings and screen PalFX are restored locally. Explods keep their live
- * sprite allocation. Private palette resources and Lua state still need coverage.
+ * sprite allocation and restore inline PalFX and remaps. Character Lua constants are
+ * load-time data. Local console commands are excluded from the online simulation.
  */
 
 #include <stddef.h>

@@ -9,7 +9,7 @@ Branch: `feature/smart-fit`. Escopo: partida 1v1 por IP ou código. Times online
 | Nucleo de rollback (`src/rollback.[ch]`) | Implementado e testado em host |
 | Sessao online: handshake, compatibilidade, comandos por quadro, checkpoints, ping, desconexao (`src/netplay.[ch]`) | Implementado e testado em host |
 | Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real) |
-| Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). Inclui rastros ativos, máscaras de tela e PalFX global. Faltam recursos privados de paleta de explods e Lua. |
+| Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). Inclui rastros ativos, máscaras de tela e PalFX global. Mantém recursos privados dos explods e isola a fila de comandos locais. |
 | Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção de lutadores foi validada em aparelhos. A votação de cenário aguarda teste em aparelhos. |
 | Largura logica fixa para "Fit device" | Tela de luta fixa em 1280x720 no Android, validacao em dois aparelhos pendente |
 | Lobby LAN 1v1 (`src/online_menu.c`) | Espelho com fundo animado, endereço local, editor de IPv4 por controle e tela de espera. Outros motifs usam a apresentação em texto. |
@@ -84,12 +84,12 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 - O hash usa so valores (sem ponteiros), para ser igual nos dois aparelhos; floats entram pelos bits, entao depende de os dois rodarem o mesmo binario ARM64.
 - `OnlineState_Save` devolve erro se o estado crescer alem do reservado, em vez de truncar.
 
-### Lacunas conhecidas do adaptador
+### Cobertura e limites do adaptador
 
-1. Os explods recuperam a animação, o remapeamento e o PalFX do slot. O motor pode liberar o SpriteSet privado durante a previsão. A restauração mantém a alocação atual do slot e ainda não recria recursos privados de paleta.
+1. Durante a luta online, a remoção de um explod preserva o SpriteSet privado do slot para reutilização. O limite continua sendo a capacidade da lista. O snapshot restaura os campos de ownpal, RemapPal e PalFX. Os sprites de desenho pertencem ao personagem ou ao fightfx. Os testes cobrem remoção por dono, por golpe, por índice e limpeza da lista, seguida de reutilização e rollback.
 2. Os rastros ativos recuperam o histórico de quadros e o vínculo com o projétil. Os efeitos dos grupos ficam em Player e GameVars. O contador de série do renderizador continua avançando para evitar reutilização de identificadores. Validar em aparelhos com golpes que usam AfterImage e AllPalFX.
 3. Conferir se `Players_*`, `Pause`, `Camera_Update` e `Round_*` guardam estado em variaveis `static` (so `g_nokoLatch` e `g_helperCreatedFlag` foram incluidos).
-4. Estado de Lua (`lua_ref`) dos personagens.
+4. O motor inicializa Lua e popula as constantes de `CharData.lua_ref` no carregamento. A simulação atual não executa scripts Lua de personagem por quadro. A fila do console descarta comandos locais, inclusive `lexec`, durante a partida online. Se forem adicionados callbacks Lua por quadro, o estado mutável desses scripts precisará de suporte próprio antes de habilitá-los no online.
 
 ## Fit device
 
@@ -106,7 +106,9 @@ O host via EOS escolhe o atraso durante a seleção. A sessão ainda termina se 
 - [x] Reduzir a diferença de quadros na Internet. Após 20 amostras novas consecutivas indicando vantagem persistente, o aparelho adiantado espera um tick de apresentação e continua enviando pacotes.
 - [x] Recuperar eventos sonoros pontuais descobertos durante a reexecução e suprimir duplicatas do mesmo quadro.
 - [x] Restaurar rastros de movimento, máscaras de tela e PalFX global no rollback local.
-- [ ] Completar a cobertura de recursos privados de paleta, Lua e estado estático do motor.
+- [x] Preservar a alocação privada dos explods e testar a restauração de remapeamento e PalFX.
+- [x] Isolar comandos locais do console e verificar o uso atual de Lua durante a simulação.
+- [ ] Concluir a revisão do estado estático do motor antes do resync.
 - [ ] Tentar resync automático a partir do último checkpoint comum, repetindo os comandos confirmados e verificando os hashes.
 - [ ] Se a divergência persistir, avaliar restaurar o estado do host com serialização portátil, sem ponteiros, verificação de integridade e limites de tamanho.
 - [ ] Mostrar RESYNCING durante a recuperação, registrar as tentativas e desconectar se o limite de tempo ou de tentativas for atingido.

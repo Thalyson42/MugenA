@@ -18,6 +18,7 @@
 #include "mugen.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "screen_format.h"
+#include "online.h"
 #endif
 
 /* x * scale rounded as the original does: through float, floor(x + 0.5), float again, then __ftol2. */
@@ -232,38 +233,35 @@ void SysDrawItem_Free(SysDrawItem *e)
     e->used = 0;
 }
 
+/* Online snapshots can still own the previous contents of this slot.
+ * Keep its palette allocation until Explods_Free. Reset reuses it, while
+ * the mutable PalFX and RemapPal values live inside the snapshotted item. */
+static void ReleaseSlot(SysDrawList *list, SysDrawItem *e)
+{
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (g_game && list == g_game->explods && Online_Active()) {
+        e->draw_sprites = NULL;
+        e->used = 0;
+        return;
+    }
+#endif
+    SysDrawItem_Free(e);
+}
+
 /* 0x004114C0: frees item `index` of the list. */
 void SysDraw_Remove(int index, SysDrawList *list)
 {
     SysDrawItem *e = &list->items[index];
-
-    if (!e->used) {
-        return;
-    }
-    if (e->sprites != NULL) {
-        SpriteSet_Free(e->sprites);
-    }
-    e->sprites = NULL;
-    e->draw_sprites = NULL;
-    e->used = 0;
+    if (!e->used) return;
+    ReleaseSlot(list, e);
     list->count--;
 }
 
 /* 0x00410550: frees every item. */
 void SysDraw_Clear(SysDrawList *list)
 {
-    int i;
-
-    for (i = 0; i < list->capacity; i++) {
-        SysDrawItem *e = &list->items[i];
-        if (e->used) {
-            if (e->sprites != NULL) {
-                SpriteSet_Free(e->sprites);
-            }
-            e->sprites = NULL;
-            e->draw_sprites = NULL;
-            e->used = 0;
-        }
+    for (int i = 0; i < list->capacity; i++) {
+        if (list->items[i].used) ReleaseSlot(list, &list->items[i]);
     }
     list->count = 0;
 }
@@ -417,8 +415,7 @@ void SysDraw_Start(SysDrawList *list, int index)
         }
     }
     if (e->started >= e->time && e->time != -1) {
-        SysDrawItem_Free(e);
-        list->count--;
+        SysDraw_Remove(index, list);
         return;
     }
     if (e->kind == SYSDRAW_ANIM) {
@@ -947,13 +944,7 @@ void Explods_RemoveOwner(SysDrawList *list, int owner_id, int id)
     for (i = 0; i < list->capacity; i++) {
         SysDrawItem *e = &list->items[i];
         if (e->used && (e->id == id || id == -1) && e->owner_id == owner_id) {
-            if (e->sprites != NULL) {
-                SpriteSet_Free(e->sprites);
-            }
-            e->sprites = NULL;
-            e->draw_sprites = NULL;
-            e->used = 0;
-            list->count--;
+            SysDraw_Remove(i, list);
         }
     }
 }
@@ -966,13 +957,7 @@ void Explods_RemoveOnHit(SysDrawList *list, int owner_id)
     for (i = 0; i < list->capacity; i++) {
         SysDrawItem *e = &list->items[i];
         if (e->used && e->owner_id == owner_id && e->removeongethit != 0) {
-            if (e->sprites != NULL) {
-                SpriteSet_Free(e->sprites);
-            }
-            e->sprites = NULL;
-            e->draw_sprites = NULL;
-            e->used = 0;
-            list->count--;
+            SysDraw_Remove(i, list);
         }
     }
 }

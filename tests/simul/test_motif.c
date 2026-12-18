@@ -82,6 +82,7 @@ SpriteSet *Sff_Load(const char *path)
     art_loads++;
     return art_missing ? NULL : &art;
 }
+int Online_Active(void) { return 0; }
 int SpriteSet_Free(SpriteSet *set) { CHECK(set == &art); return 1; }
 int KeyedArray_Find(KeyedArray *list, int group, int key)
 {

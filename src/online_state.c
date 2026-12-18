@@ -333,8 +333,8 @@ int OnlineState_Load(const void *buf, size_t len)
             if (l == NULL || (uint32_t)l->capacity + 1 != cap) {
                 r.err = ONLINE_STATE_MISMATCH;
             } else {
-                /* Removing an explod can free its private SpriteSet. Keep
-                 * live slot ownership even when restoring an earlier effect. */
+                /* Keep live slot ownership. Online removal retains the private
+                 * SpriteSet, but an earlier offline match may have released it. */
                 l->count = (int)Ru32(&r);
                 for (i = 0; i < (size_t)l->capacity && !r.err; i++) {
                     SysDrawItem *item = &l->items[i];

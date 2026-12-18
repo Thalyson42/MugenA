@@ -198,6 +198,86 @@ static void LoadCb(void *u, const void *b)
 }
 static uint32_t HashCb(void *u) { (void)u; return OnlineState_Hash(); }
 
+Console *g_console;
+int g_outOfMemory;
+static int commands, freed_sets;
+int CmdTable_Exec(const char *line, CmdTable *table)
+{
+    (void)table;
+    commands++;
+    return !strcmp(line, "offline");
+}
+int SpriteSet_Free(SpriteSet *set)
+{
+    if (set) { freed_sets++; free(set); }
+    return 1;
+}
+
+static void test_console_isolation(void)
+{
+    Console console = {0};
+    void *lines[4];
+    DynArray queue = {lines, sizeof(void *), 4, 0};
+    console.pending = &queue;
+    g_console = &console;
+    Console_QueueCommand("lexec pending");
+    CHECK(queue.count == 1);
+    online = 1;
+    console.lua_mode = 1;
+    Console_QueueCommand("local_only()");
+    CHECK(queue.count == 1);
+    CHECK(Console_Tick() && Console_Tick() && commands == 0 && queue.count == 0);
+    online = console.lua_mode = 0;
+    Console_QueueCommand("offline");
+    CHECK(Console_Tick() && commands == 1);
+    g_console = NULL;
+}
+
+static void test_explod_reuse(void)
+{
+    Setup();
+    online = 1;
+    SysDrawList *list = g_game->explods;
+    SysDrawItem *e = list->items;
+    SpriteSet *owned = e->sprites;
+    SpriteSet source = {0};
+    SysDrawItem_Reset(e);
+    list->count = 1;
+    e->owner_id = 7;
+    e->removeongethit = 1;
+    e->draw_sprites = e->anim->sprites = &source;
+    e->remap = &e->remap_own;
+    e->remap_own.count = 1;
+    e->remap_own.entries[0].dst_index = 12;
+    e->palfx = &e->palfx_own;
+    e->palfx_own.color = 123;
+    size_t cap = OnlineState_Reserve();
+    void *buf = malloc(cap);
+    CHECK(OnlineState_Save(buf, cap) == ONLINE_STATE_OK);
+    for (int mode = 0; mode < 4; ++mode) {
+        if (mode == 0) Explods_RemoveOwner(list, 7, -1);
+        if (mode == 1) Explods_RemoveOnHit(list, 7);
+        if (mode == 2) SysDraw_Clear(list);
+        if (mode == 3) SysDraw_Remove(0, list);
+        CHECK(!list->count && !e->used && !e->draw_sprites && e->sprites == owned);
+        SysDrawItem_Reset(e);
+        list->count = 1;
+        e->remap = &g_game->players[1]->remap_own;
+        CHECK(OnlineState_Load(buf, cap) == ONLINE_STATE_OK);
+        CHECK(e->used && list->count == 1 && e->sprites == owned && !freed_sets);
+        CHECK(e->draw_sprites == &source && e->anim->sprites == &source);
+        CHECK(e->remap == &e->remap_own && e->remap->entries[0].dst_index == 12);
+        CHECK(e->palfx == &e->palfx_own && e->palfx->color == 123);
+    }
+    free(buf);
+    online = 0;
+    SysDraw_Clear(list);
+    CHECK(freed_sets == 1 && !e->sprites);
+    Explods_Free(list);
+    CHECK(freed_sets == 6);
+    g_game->explods = NULL;
+}
+
 static void test_roundtrip(void)
 {
     static uint8_t buf[1 << 20];
@@ -367,6 +447,8 @@ int main(void)
     online = 0;
     Input_Resync(&buf, keys);
     CHECK(buf.read != buf.write && buf.keys[KEY_LEFT]);
+    test_console_isolation();
+    test_explod_reuse();
     test_roundtrip();
     test_rollback_over_real_structs();
     printf("online_state_tests: %d checks, %d failed\n", g_checks, g_fail);

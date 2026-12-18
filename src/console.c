@@ -10,6 +10,9 @@
 #include <SDL_ttf.h>
 
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -814,6 +817,9 @@ void Console_QueueCommand(const char *cmd)
     Console *c = g_console;
     char *s;
 
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (Online_Active()) return;
+#endif
     if (c->lua_mode != 0 && _stricmp(cmd, "lmode") != 0) {
         int i;
         for (i = 0; i < 6; i++) {
@@ -835,6 +841,14 @@ void Console_QueueCommand(const char *cmd)
 int Console_Tick(void)
 {
     DynArray *a = g_console->pending;
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* Local commands (including lexec) are outside the shared input stream.
+     * Discard commands queued before entry, including on the first replay. */
+    if (Online_Active()) {
+        PtrArray_FreeAll(a);
+        return 1;
+    }
+#endif
     int ok = 1;
     int i;
 
