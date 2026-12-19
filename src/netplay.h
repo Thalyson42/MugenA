@@ -2,7 +2,7 @@
 #define MUGEN_NETPLAY_H
 
 /*
- * Online 1v1 session layer: handshake (versions, rules, content, seed), per-frame input exchange with
+ * Online two-peer session layer: handshake (versions, rules, content, seed), per-frame input exchange with
  * redundancy, desync checkpoints, ping and disconnect handling. It talks to the network only through
  * NpTransport (UDP for LAN here; EOS P2P implements the same interface), and drives a RbSession.
  *
@@ -15,9 +15,27 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 7
+#define NP_PROTO_VERSION 8
+enum { NP_PENDING, NP_SINGLE, NP_SIMUL_2, NP_SIMUL_3, NP_SIMUL_4,
+       NP_TURNS_2, NP_TURNS_3, NP_TURNS_4, NP_COOP_2, NP_COOP_3, NP_COOP_4 };
+
+static inline int Np_TeamSize(int mode)
+{
+    return mode < NP_SIMUL_2 ? 1 : 2 + (mode - NP_SIMUL_2) % 3;
+}
+
+static inline int Np_Turns(int mode)
+{
+    return mode >= NP_TURNS_2 && mode <= NP_TURNS_4;
+}
+
+/* Alternate picks between devices. Co-op fills the allied team first. */
+static inline int Np_RosterIndex(int mode, int team, int slot)
+{
+    return mode >= NP_COOP_2 ? team * Np_TeamSize(mode) + slot : slot * 2 + team;
+}
 #define NP_NAME_LEN 32
-#define NP_MAX_PACKET 256
+#define NP_MAX_PACKET 512
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
 #define NP_REMATCH_MS 30000u
 #define NP_RESEND_MS 100
@@ -47,7 +65,7 @@ typedef struct NpMatchConfig {
     uint8_t delay;
     uint8_t max_prediction;
     uint8_t pal[2];
-    uint8_t rounds;
+    uint8_t rounds, mode;
     char char_name[2][NP_NAME_LEN];
     char stage[NP_NAME_LEN * 2];
 } NpMatchConfig;
@@ -92,6 +110,9 @@ typedef struct NpPick {
     uint8_t palette;  /* 0 browsing, 1..12 preview or locked */
     uint8_t locked;
     uint32_t vote;    /* normalized local stage key, zero until confirmed */
+    uint8_t selected; /* completed picks before the current preview */
+    uint32_t previous[3];
+    uint8_t colors[3];
 } NpPick;
 
 #ifdef MUGEN_ANDROID_DIAG

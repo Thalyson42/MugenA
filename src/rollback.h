@@ -2,7 +2,7 @@
 #define MUGEN_ROLLBACK_H
 
 /*
- * Rollback core for the online 1v1 mode.
+ * Rollback core for the online two-peer modes.
  *
  * Pure C, no engine dependency: the fight is reached through RbCallbacks, so the same code
  * runs over the real engine (adapter) and over the host test simulation (tests/rollback).
@@ -65,12 +65,16 @@ typedef struct RbSession {
     /* Optional predicate on snapshot state. A late correction can undo
      * a predicted ending, or move it earlier during replay. */
     int (*finished)(void *user);
+    /* Turns unloads defeated fighters. Wait for actual inputs at round
+     * boundaries and reject snapshots from the previous allocation. */
+    int (*needs_confirmed)(void *user);
+    int32_t history_start;
     /* Optional portable values at a replayed checkpoint. Native snapshots
      * never leave the process. Only the host installs the export hook. */
     int (*export_state)(void *user, uint32_t *words, int capacity);
     int (*import_state)(void *user, const uint32_t *words, int count);
     int32_t export_frame;
-    uint32_t exported[48];
+    uint32_t exported[101]; /* five match words and twelve per fighter, up to 4v4 */
     int exported_count;
     int local;                  /* local player index (0 or 1) */
     int max_prediction;         /* frames the simulation may run ahead of the remote */

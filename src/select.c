@@ -1060,8 +1060,13 @@ int Select_OnlinePalette(int index, int palette, int direction)
 
 void Select_OnlineBox(CharselState *st, int side, int cell, int preview, int palette, int locked)
 {
-    CharselBox *box = &st->boxes[side][0];
-    SelectColor *color = &extras.colors[side][0];
+    Select_OnlineSlot(st, side, 0, cell, preview, palette, locked);
+}
+
+void Select_OnlineSlot(CharselState *st, int side, int slot, int cell, int preview, int palette, int locked)
+{
+    CharselBox *box = &st->boxes[side][slot];
+    SelectColor *color = &extras.colors[side][slot];
     box->side = side;
     box->row = cell < 0 ? -1 : cell / g_selectColumns;
     box->col = cell < 0 ? -1 : cell % g_selectColumns;

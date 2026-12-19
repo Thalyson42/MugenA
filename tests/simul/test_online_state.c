@@ -321,7 +321,24 @@ static void test_roundtrip(void)
     frames[0].palfx.add[2] = 42;
     g_game->explods->items[0].palfx_own.color = 99;
     h0 = OnlineState_Hash();
-    uint32_t words[48];
+    uint32_t words[101];
+    Player *helper = g_game->players[3];
+    static Player extras[6];
+    g_game->player_slots = 8;
+    for (int i = 3; i <= 8; ++i) {
+        g_game->players[i] = &extras[i-3];
+        extras[i-3] = *g_game->players[1];
+        extras[i-3].id = i;
+        extras[i-3].pos.x = i * 10;
+    }
+    CHECK(!OnlineState_Export(NULL, words, 100));
+    CHECK(OnlineState_Export(NULL, words, 101) == 101);
+    extras[5].pos.x = 0;
+    CHECK(OnlineState_Import(NULL, words, 101));
+    CHECK(extras[5].pos.x == 80);
+    for (int i = 4; i <= 8; ++i) g_game->players[i] = NULL;
+    g_game->players[3] = helper;
+    g_game->player_slots = 3;
     int count = OnlineState_Export(NULL, words, 48);
     CHECK(count > 0);
     g_game->match_rng ^= 1;
@@ -431,6 +448,9 @@ static void test_rollback_over_real_structs(void)
                 uint32_t before = OnlineState_Hash();
                 g_game->players[1]->life++;
                 CHECK(OnlineState_Hash() != before);
+                s[0].history_start = 101;
+                CHECK(!Rb_Recover(&s[0], 96, 112));
+                s[0].history_start = 0;
                 CHECK(Rb_Recover(&s[0], 96, 112));
                 uint32_t recovered;
                 CHECK(Rb_FrameHash(&s[0], 112, &recovered) && recovered == ref[112]);

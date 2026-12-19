@@ -13,6 +13,7 @@ typedef struct SelectColor {
     int palette, number;
 } SelectColor;
 int Select_OnlinePalette(int index, int palette, int direction);
+void Select_OnlineSlot(CharselState *st, int side, int slot, int cell, int preview, int palette, int locked);
 void Select_OnlineBox(CharselState *st, int side, int cell, int preview, int palette, int locked);
 const SelectColor *Select_GetColor(int team, int slot);
 

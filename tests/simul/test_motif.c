@@ -1,5 +1,6 @@
 /* Host integration tests. No SDL window or audio device required. */
 #include "mugen.h"
+#include "online_teams.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
 #include "fight_extras.h"
@@ -555,8 +556,36 @@ static void power(void)
     }
 }
 
+static void TestOnlineTeams(void)
+{
+    const int fighters[] = {11,22,33,44,55,66,77,88};
+    const int colors[] = {1,3,4,5,6,7,8,11};
+    const int sizes[] = {0,1,2,3,4,2,3,4,2,3,4};
+    TeamSel teams[2];
+    for (int mode = NP_SINGLE; mode <= NP_COOP_4; mode++) {
+        Online_BuildTeams(teams, mode, fighters, colors);
+        int turns = mode >= NP_TURNS_2 && mode <= NP_TURNS_4;
+        int coop = mode >= NP_COOP_2, n = sizes[mode];
+        for (int side = 0; side < 2; ++side) {
+            CHECK(teams[side].member_count == (turns ? n : 1));
+            CHECK(teams[side].char_count == n && !teams[side].cur_member);
+            for (int i = 0; i < n; ++i) {
+                TeamMember *m = &teams[side].members[turns ? i : 0];
+                CHECK(m->count == (turns ? 1 : n));
+                TeamSlot *slot = &m->slots[turns ? 0 : i];
+                int index = coop ? side*n+i : 2*i+side;
+                CHECK(slot->char_index == fighters[index] && slot->pal == colors[index]);
+                CHECK(slot->player == side+1+(turns ? 0 : 2*i));
+                CHECK(slot->ai == (coop ? index >= 2 : !turns && i > 0));
+                if (!slot->ai) CHECK(slot->side == (coop ? i : side));
+            }
+        }
+    }
+}
+
 int main(void)
 {
+    TestOnlineTeams();
     SysElem left = {.x = 100, .y = 190, .facing = 1};
     SysElem right = {.x = 1180, .y = 190, .facing = -1};
     Sprite image = {.w = 120, .h = 100, .x = 10, .y = 5};

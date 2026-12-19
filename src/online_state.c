@@ -378,21 +378,32 @@ static void HashProjectile(Hs *s, const Projectile *pr)
     HV(s, pr->anim.action); HV(s, pr->anim.elem_index); HV(s, pr->anim.time); HV(s, pr->anim.ticks);
 }
 
-/* Two main players. Preserve the exact IEEE-754 bits of coordinates.
+/* All active main players. Preserve the exact IEEE-754 bits of coordinates.
  * Object identity, allocation, animations and script pointers stay local. */
-enum { PLAYER_WORDS = 12, STATE_WORDS = 5 + 2 * PLAYER_WORDS };
+enum { PLAYER_WORDS = 12 };
+
+static int MainFighters(const GameVars *g)
+{
+    /* Symmetric online teams use consecutive slots, starting at P1. */
+    int n = 0;
+    while (n < MUGEN_MAIN_PLAYERS && n < g->player_slots &&
+           g->players[n+1] && g->players[n+1]->active) ++n;
+    return n;
+}
 
 int OnlineState_Export(void *user, uint32_t *words, int capacity)
 {
     (void)user;
     GameVars *g = g_game;
-    if (capacity < STATE_WORDS || g->match_rng > UINT32_MAX || g->session_rng > UINT32_MAX) return 0;
+    int players = MainFighters(g);
+    int size = 5 + players * PLAYER_WORDS;
+    if (players < 2 || capacity < size || g->match_rng > UINT32_MAX || g->session_rng > UINT32_MAX) return 0;
     words[0] = g->frames;
     words[1] = g->round_no;
     words[2] = g->match_rng;
     words[3] = g->session_rng;
     words[4] = g->round_time;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < players; ++i) {
         Player *p = g->players[i + 1];
         if (!p || !p->active) return 0;
         uint32_t *w = words + 5 + i * PLAYER_WORDS;
@@ -408,18 +419,19 @@ int OnlineState_Export(void *user, uint32_t *words, int capacity)
             w[5 + 2*k] = (uint32_t)(bits >> 32);
         }
     }
-    return STATE_WORDS;
+    return size;
 }
 
 int OnlineState_Import(void *user, const uint32_t *words, int count)
 {
     (void)user;
     GameVars *g = g_game;
-    double motion[2][4];
-    if (count != STATE_WORDS || words[0] != g->frames || words[1] != (uint32_t)g->round_no ||
+    double motion[MUGEN_MAIN_PLAYERS][4];
+    int players = MainFighters(g);
+    if (players < 2 || count != 5 + players * PLAYER_WORDS || words[0] != g->frames || words[1] != (uint32_t)g->round_no ||
         words[2] >= 0x7fffffffu || words[3] >= 0x7fffffffu ||
         (int32_t)words[4] < -1 || ((int32_t)words[4] == -1) != (g->round_time == -1)) return 0;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < players; ++i) {
         Player *p = g->players[i + 1];
         const uint32_t *w = words + 5 + i * PLAYER_WORDS;
         if (!p || !p->active || w[0] != (uint32_t)p->id || w[1] != (uint32_t)p->state_no ||
@@ -434,7 +446,7 @@ int OnlineState_Import(void *user, const uint32_t *words, int count)
     g->match_rng = words[2];
     g->session_rng = words[3];
     g->round_time = (int32_t)words[4];
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < players; ++i) {
         Player *p = g->players[i + 1];
         const uint32_t *w = words + 5 + i * PLAYER_WORDS;
         p->life = (int32_t)w[2];

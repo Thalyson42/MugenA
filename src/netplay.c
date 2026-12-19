@@ -20,7 +20,7 @@ int Np_PackConfig(const NpMatchConfig *c, uint8_t *out)
     P32(&p, c->proto_version); P32(&p, c->engine_version); P32(&p, c->rules_hash); P32(&p, c->seed);
     P32(&p, c->hash_shared); P32(&p, c->hash_stage); P32(&p, c->hash_char[0]); P32(&p, c->hash_char[1]);
     P16(&p, c->logical_width); P8(&p, c->delay); P8(&p, c->max_prediction);
-    P8(&p, c->pal[0]); P8(&p, c->pal[1]); P8(&p, c->rounds);
+    P8(&p, c->pal[0]); P8(&p, c->pal[1]); P8(&p, c->rounds); P8(&p, c->mode);
     memcpy(p, c->char_name, sizeof(c->char_name)); p += sizeof(c->char_name);
     memcpy(p, c->stage, sizeof(c->stage)); p += sizeof(c->stage);
     return (int)(p - out);
@@ -29,13 +29,14 @@ int Np_PackConfig(const NpMatchConfig *c, uint8_t *out)
 int Np_UnpackConfig(NpMatchConfig *c, const uint8_t *in, int len)
 {
     const uint8_t *p = in;
-    int need = 8 * 4 + 2 + 2 + 3 + (int)sizeof(c->char_name) + (int)sizeof(c->stage);
+    int need = 8 * 4 + 2 + 2 + 4 + (int)sizeof(c->char_name) + (int)sizeof(c->stage);
     if (len < need) return -1;
     memset(c, 0, sizeof(*c));
     c->proto_version = G32(&p); c->engine_version = G32(&p); c->rules_hash = G32(&p); c->seed = G32(&p);
     c->hash_shared = G32(&p); c->hash_stage = G32(&p); c->hash_char[0] = G32(&p); c->hash_char[1] = G32(&p);
     c->logical_width = G16(&p); c->delay = G8(&p); c->max_prediction = G8(&p);
-    c->pal[0] = G8(&p); c->pal[1] = G8(&p); c->rounds = G8(&p);
+    c->pal[0] = G8(&p); c->pal[1] = G8(&p); c->rounds = G8(&p); c->mode = G8(&p);
+    if (c->mode > NP_COOP_4) return -1;
     memcpy(c->char_name, p, sizeof(c->char_name)); p += sizeof(c->char_name);
     memcpy(c->stage, p, sizeof(c->stage));
     c->char_name[0][NP_NAME_LEN - 1] = c->char_name[1][NP_NAME_LEN - 1] = 0;
@@ -48,7 +49,7 @@ uint32_t Np_CompareConfig(const NpMatchConfig *h, const NpMatchConfig *l)
     uint32_t m = 0;
     if (h->proto_version != l->proto_version) m |= NP_MM_PROTO;
     if (h->engine_version != l->engine_version) m |= NP_MM_ENGINE;
-    if (h->rules_hash != l->rules_hash) m |= NP_MM_RULES;
+    if (h->mode != l->mode || h->rules_hash != l->rules_hash) m |= NP_MM_RULES;
     if (h->hash_shared != l->hash_shared) m |= NP_MM_SHARED;
     if (h->hash_stage != l->hash_stage) m |= NP_MM_STAGE;
     if (h->hash_char[0] != l->hash_char[0]) m |= NP_MM_CHAR0;
@@ -431,6 +432,12 @@ static void SendPick(NpSession *s, uint32_t now)
     P8(&p, pick.palette);
     P8(&p, pick.locked);
     P32(&p, pick.vote);
+    P8(&p, s->cfg.mode);
+    P8(&p, pick.selected);
+    for (int i = 0; i < 3; ++i) {
+        P32(&p, pick.previous[i]);
+        P8(&p, pick.colors[i]);
+    }
     if (s->is_host) {
         memcpy(p, s->cfg.stage, sizeof(s->cfg.stage));
         p += sizeof(s->cfg.stage);
@@ -621,7 +628,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         int first = !s->is_host && !s->session_id && s->state == NP_CONNECTING;
         if (!s->selection || proto != NP_PROTO_VERSION || !sid ||
             (!first && (s->state != NP_SELECT || sid != s->session_id)) ||
-            len != HDR + 18 + (s->is_host ? 0 : (int)sizeof(s->cfg.stage))) return;
+            len != HDR + 35 + (s->is_host ? 0 : (int)sizeof(s->cfg.stage))) return;
         uint32_t seq = G32(&p);
         uint32_t ack = G32(&p);
         NpPick pick;
@@ -629,6 +636,17 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         pick.palette = G8(&p);
         pick.locked = G8(&p);
         pick.vote = G32(&p);
+        unsigned mode = G8(&p);
+        pick.selected = G8(&p);
+        if (mode > NP_COOP_4 || pick.selected >= Np_TeamSize(mode) ||
+            (pick.locked && pick.selected + 1 != Np_TeamSize(mode)) ||
+            (s->is_host && mode != s->cfg.mode) ||
+            (!s->is_host && s->cfg.mode && mode != s->cfg.mode)) return;
+        for (int i = 0; i < 3; ++i) {
+            pick.previous[i] = G32(&p);
+            pick.colors[i] = G8(&p);
+            if (i < pick.selected && (!pick.previous[i] || !pick.colors[i] || pick.colors[i] > 12)) return;
+        }
         if (pick.vote && !pick.locked) return;
         if (ack > s->pick_tx || seq <= s->pick_rx || pick.palette > 12 || pick.locked > 1 ||
             (pick.locked && (!pick.fighter || !pick.palette))) return;
@@ -640,6 +658,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
             s->cfg.stage[sizeof(s->cfg.stage)-1] = 0;
         }
         s->last_recv_ms = now;
+        s->cfg.mode = mode;
         s->pick_rx = seq;
         s->pick_ack = ack;
         s->picks[s->is_host] = pick;
@@ -696,7 +715,10 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         SendAck(s, sq);
         if (s->state != NP_CONNECTING || s->in_seq_valid) return;       /* duplicate */
         s->in_seq_valid = 1; s->in_seq_seen = sq;
-        if (Np_UnpackConfig(&s->cfg, p, len - HDR - 2) < 0) { s->stats.bad_packets++; return; }
+        NpMatchConfig offered;
+        if (Np_UnpackConfig(&offered, p, len - HDR - 2) < 0 ||
+            (s->selection && offered.mode != s->cfg.mode)) { s->stats.bad_packets++; return; }
+        s->cfg = offered;
         s->session_id = sid;
         if (s->out_type == T_HELLO) s->out_pending = 0;
         s->local.seed = s->cfg.seed;

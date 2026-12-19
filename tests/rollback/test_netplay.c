@@ -570,6 +570,54 @@ static void TestRematch(void)
     CHECK(h.np.state == NP_DISCONNECTED && g.np.state == NP_DISCONNECTED, "vote timeout");
 }
 
+static void TestTeamSelection(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    for (int mode = NP_SINGLE; mode <= NP_COOP_4; ++mode) {
+        Reference(c.delay, c.seed);
+        now_ms = 1000;
+        Setup(&h, &g, &ch, &c, &c);
+        h.np.selection = g.np.selection = 1;
+        ch.loss_pct = 10;
+        ch.jitter_ms = 25;
+        Run(&h, &g, 60);
+        h.np.cfg.mode = g.local.mode = mode;
+        Run(&h, &g, 50);
+        CHECK(g.np.cfg.mode == mode, "mode not synchronized");
+        int prior = Np_TeamSize(mode)-1;
+        for (int side = 0; side < 2; ++side) {
+            NpPick *pick = side ? &g.np.picks[1] : &h.np.picks[0];
+            *pick = (NpPick){.fighter=700+side, .palette=12, .locked=1, .vote=91, .selected=prior};
+            for (int i = 0; i < prior; ++i) {
+                pick->previous[i] = 100+2*i+side;
+                pick->colors[i] = 1+2*i+side;
+            }
+        }
+        Run(&h, &g, 80);
+        for (int side = 0; side < 2; ++side) {
+            NpPick *remote = side ? &h.np.picks[1] : &g.np.picks[0];
+            CHECK(remote->selected == prior && remote->locked, "incomplete roster");
+            for (unsigned i = 0; i < remote->selected; ++i)
+                CHECK(remote->previous[i] == 100+2*i+side && remote->colors[i] == 1+2*i+side, "wrong team");
+        }
+        Np_CommitSelection(&h.np, now_ms);
+        Run(&h, &g, 180);
+        CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "team handshake");
+        CHECK(h.rb.confirmed > 60 && g.rb.confirmed > 60, "team progress");
+        FinishFight(&h);
+        FinishFight(&g);
+        h.np.accepted = g.np.accepted = 1;
+        Reference(c.delay, c.seed * 1664525u + 1013904223u);
+        Run(&h, &g, 250);
+        CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "team rematch");
+        CHECK(h.np.cfg.mode == mode && g.np.cfg.mode == mode, "rematch changed mode");
+        CHECK(h.first_div < 0 && g.first_div < 0, "team rematch diverged");
+        Release(&h); Release(&g);
+    }
+}
+
 static void TestSelection(void)
 {
     Peer h, g;
@@ -585,13 +633,13 @@ static void TestSelection(void)
     Run(&h, &g, 140);
     CHECK(h.np.state == NP_SELECT && g.np.state == NP_SELECT, "selection did not open");
     CHECK(!strcmp(c.stage, g.np.cfg.stage), "guest did not receive stage");
-    h.np.picks[0] = (NpPick){123, 4, 1, 0};
-    g.np.picks[1] = (NpPick){456, 12, 0, 0};
+    h.np.picks[0] = (NpPick){.fighter=123, .palette=4, .locked=1, .vote=0};
+    g.np.picks[1] = (NpPick){.fighter=456, .palette=12, .locked=0, .vote=0};
     Run(&h, &g, 1100); /* longer than the inactivity timeout */
     Np_CommitSelection(&h.np, now_ms);
     CHECK(h.np.state == NP_SELECT && g.np.state == NP_SELECT, "one lock started the match");
     CHECK(h.np.picks[1].palette == 12 && g.np.picks[0].fighter == 123, "remote preview missing");
-    h.np.picks[0] = (NpPick){456, 1, 0, 0};
+    h.np.picks[0] = (NpPick){.fighter=456, .palette=1, .locked=0, .vote=0};
     Run(&h, &g, 90);
     CHECK(!g.np.picks[0].locked && g.np.picks[0].fighter == 456, "undo lost");
     g.np.picks[1].locked = 1;
@@ -674,8 +722,8 @@ static void TestAdaptiveDelay(int latency, int jitter, int expected)
     ch.dup_pct = 20;
     Run(&h, &g, 260);
     CHECK(h.np.sample_count >= 16, "not enough selection probes");
-    h.np.picks[0] = (NpPick){123, 1, 1, 91};
-    g.np.picks[1] = (NpPick){456, 2, 1, 91};
+    h.np.picks[0] = (NpPick){.fighter=123, .palette=1, .locked=1, .vote=91};
+    g.np.picks[1] = (NpPick){.fighter=456, .palette=2, .locked=1, .vote=91};
     Run(&h, &g, 40);
     Np_CommitSelection(&h.np, now_ms);
     Reference(expected, c.seed);
@@ -704,8 +752,8 @@ static void TestManualDelay(void)
         h.np.cfg.delay = (uint8_t)delay;
         ch.base_ms = 27;
         Run(&h, &g, 40);
-        h.np.picks[0] = (NpPick){123, 1, 1, 91};
-        g.np.picks[1] = (NpPick){456, 2, 1, 91};
+        h.np.picks[0] = (NpPick){.fighter=123, .palette=1, .locked=1, .vote=91};
+        g.np.picks[1] = (NpPick){.fighter=456, .palette=2, .locked=1, .vote=91};
         Run(&h, &g, 40);
         Np_CommitSelection(&h.np, now_ms);
         Reference(delay, c.seed);
@@ -846,6 +894,7 @@ int main(void)
     TestUnevenFinish(0);
     TestUnevenFinish(1);
     TestSelection();
+    TestTeamSelection();
     TestUdp();
     TestReplayAudio();
     TestFrameLead();

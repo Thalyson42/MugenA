@@ -166,7 +166,8 @@ static void ReplayFrom(RbSession *s, int32_t first)
 
     for (f = first; f < s->frame; f++) {
         Rb_RunFrame(s, f, 1);
-        if (s->finished && s->finished(s->cb.user)) {
+        if ((s->finished && s->finished(s->cb.user)) ||
+            (f + 1 >= s->next_remote && s->needs_confirmed && s->needs_confirmed(s->cb.user))) {
             /* Discard speculative frames after the corrected ending. */
             for (int32_t i = f + 1; i < s->frame; ++i)
                 s->hash_tag[i % RB_HASH_CAP] = -1;
@@ -187,7 +188,7 @@ static void ReplayFrom(RbSession *s, int32_t first)
 
 int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target)
 {
-    if (checkpoint < 0 || checkpoint >= target || target > s->confirmed) return 0;
+    if (checkpoint < s->history_start - 1 || checkpoint < 0 || checkpoint >= target || target > s->confirmed) return 0;
     int32_t first = checkpoint + 1;
     if (s->frame - first > RB_MAX_SNAPSHOTS) return 0;
     for (int32_t f = first; f <= target; ++f) {
@@ -212,7 +213,7 @@ int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target)
  * session ends, so a partially corrected timeline can never resume. */
 int Rb_ApplyHostState(RbSession *s, int32_t frame, uint32_t expected, const uint32_t *words, int count)
 {
-    if (!s->import_state || frame < 0 || frame > s->confirmed || frame >= s->frame ||
+    if (!s->import_state || frame < s->history_start - 1 || frame < 0 || frame > s->confirmed || frame >= s->frame ||
         s->frame - frame - 1 > RB_MAX_SNAPSHOTS || !words || count <= 0) return 0;
     int32_t next = frame + 1;
     if (next < s->frame) s->cb.load(s->cb.user, SNAP(s, next));
@@ -233,6 +234,7 @@ int Rb_Advance(RbSession *s)
     /* Process corrections first. While the last frame is speculative,
      * keep receiving inputs without moving the confirmation target. */
     if ((s->finished && s->finished(s->cb.user)) ||
+        (s->frame >= s->next_remote && s->needs_confirmed && s->needs_confirmed(s->cb.user)) ||
         s->frame - s->next_remote >= s->max_prediction || s->frame >= s->next_local) {
         s->stats.stalls++;
         Rb_UpdateConfirmed(s);

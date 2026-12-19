@@ -19,9 +19,15 @@ To change the folder, go to **Options → System → Game Folder**. If you run i
 - **Espelho screenpack** with an animated title menu, glass-shard character selection, palette previews, loading and victory screens, options, pause and training menus, and a glass HUD with damage effects.
 - **Simul matches up to 4 vs. 4** with HUDs tailored to team size. Character selection supports multiple pages for large rosters.
 - **Video settings** with software, OpenGL ES, and Vulkan rendering, six screen formats (Original, Fit Device, Smart Fit, 4:3, 16:9, and Stretch), and internal resolutions up to 1080p. Smart Fit depends on how the stage was built.
-- **1 vs. 1 online matches** over a local network or over the internet with room codes in builds that include Epic Online Services (EOS). Online play supports rollback, character and stage selection, and rematches. EOS matches offer automatic and manual input delay.
+- **Online Versus and Co-op** over a local network or over the internet with room codes in builds that include Epic Online Services (EOS). Online play supports rollback, character and stage selection, and rematches. EOS matches offer automatic and manual input delay.
 
 ## How to play online
+
+Two devices connect per match. After connecting, the host chooses **Single** (1v1), **Simul**, **Turns**, or **Co-op** (2v2, 3v3, or 4v4). Use the same difficulty and team rules on both phones. Choose each fighter and color with **A**. Use **B** to undo a pick before voting for the stage.
+
+- **Simul** gives each player one fighter and CPU partners.
+- **Turns** gives each player a lineup. After a defeat, control passes to the next fighter in selection order.
+- **Co-op** puts both players on the same team against the CPU for one match, with rematches available. Pick your fighter first, then follow the **Ally CPU** and **Enemy CPU** prompts.
 
 Use the same app version and matching fighter, stage, and shared rules files on both devices. To play over the internet, open **Online → Internet → Host Match**, choose the input delay, and create a room. The other player enters the eight-digit code under **Join by Code**. To play on the same network, use **Online → Local Network** and share the host's IP address. [Online play guide](docs/online/README.md)
 

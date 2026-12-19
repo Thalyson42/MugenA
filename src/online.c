@@ -276,6 +276,12 @@ static void LogDesync(void)
     }
 }
 
+static int TurnsChangingRound(void *user)
+{
+    (void)user;
+    return g_game->round_state >= 3;
+}
+
 static int FightFinished(void *user)
 {
     (void)user;
@@ -298,8 +304,14 @@ static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
         g->round_reset_pending = 0;
     }
     Fade_Update(&g->fade, g->defocus_paused == 0);
+    int round = g->round_no;
     Game_Tick(sc);
     g = g_game;
+    if (Np_Turns(s_on.np.cfg.mode) && g->round_no != round) {
+        /* Team_ReloadMember replaced player objects. Never load an old
+         * snapshot with pointers to a fighter that has been released. */
+        s_on.rb.history_start = g->frames + 1;
+    }
     if (!g->defocus_paused && !g->slow_counter) {
         Combo_Tick(1);
         Combo_Tick(2);
@@ -361,7 +373,7 @@ int Online_MatchLoaded(ScreenLoop *screen)
         return 0;
     }
     s_on.screen = screen;
-    for (i = 1; i <= 2; i++) {          /* start from an idle input on both sides */
+    for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {          /* clear previous match inputs */
         Player *p = g->players[i];
         if (p != NULL) { memset(p->input.keys, 0, sizeof(p->input.keys)); }
     }
@@ -375,6 +387,7 @@ int Online_MatchLoaded(ScreenLoop *screen)
     }
     memset(&g_onlineAudio, 0, sizeof(g_onlineAudio));
     s_on.rb.finished = FightFinished;
+    if (Np_Turns(s_on.np.cfg.mode)) s_on.rb.needs_confirmed = TurnsChangingRound;
     if (s_on.np.is_host) s_on.rb.export_state = OnlineState_Export;
     else s_on.rb.import_state = OnlineState_Import;
     Np_Attach(&s_on.np, &s_on.rb, Now());
@@ -478,7 +491,8 @@ void Online_FeedPlayers(void)
     int side;
 
     for (side = 0; side < 2; side++) {
-        Player *p = g->players[1 + side];
+        int player = side && s_on.np.cfg.mode >= NP_COOP_2 ? 3 : 1 + side;
+        Player *p = g->players[player];
         unsigned int want, held, diff, i;
         if (p == NULL || !p->active) continue;
         want = s_on.cur[side];

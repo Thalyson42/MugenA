@@ -1,6 +1,11 @@
-# Online 1v1 com rollback (primeira etapa)
+# Online com rollback
 
-Branch: `feature/smart-fit`. Escopo: partida 1v1 por IP ou código. Times online, ranking e matchmaking publico ficam para depois.
+Atualize os dois aparelhos para o protocolo 8. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Usem a mesma dificuldade e as mesmas regras de equipe.
+
+- **Single** — 1v1.
+- **Simul** — 2v2, 3v3 ou 4v4. Cada pessoa controla o primeiro lutador do seu lado, com parceiros da CPU.
+- **Turns** — 2v2, 3v3 ou 4v4. A derrota passa o controle ao próximo lutador na ordem de escolha. A troca aguarda comandos confirmados e inicia um novo histórico de recuperação.
+- **Co-op** — 2v2, 3v3 ou 4v4 contra a CPU em partida avulsa com revanche. Cada pessoa escolhe seu próprio lutador primeiro. As indicações **Ally CPU** e **Enemy CPU** identificam as escolhas restantes. No 3v3, o host escolhe o terceiro aliado e um adversário, e o convidado escolhe dois adversários.
 
 ## Estado desta etapa
 
@@ -12,7 +17,7 @@ Branch: `feature/smart-fit`. Escopo: partida 1v1 por IP ou código. Times online
 | Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). Inclui rastros ativos, máscaras de tela e PalFX global. Mantém recursos privados dos explods e isola a fila de comandos locais. |
 | Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção de lutadores foi validada em aparelhos. A votação de cenário aguarda teste em aparelhos. |
 | Largura logica fixa para "Fit device" | Tela de luta fixa em 1280x720 no Android, validacao em dois aparelhos pendente |
-| Lobby LAN 1v1 (`src/online_menu.c`) | Espelho com fundo animado, endereço local, editor de IPv4 por controle e tela de espera. Outros motifs usam a apresentação em texto. |
+| Lobby LAN (`src/online_menu.c`) | Espelho com fundo animado, endereço local, editor de IPv4 por controle e tela de espera. Outros motifs usam a apresentação em texto. |
 | EOS (Connect, Lobbies, P2P) | Opcional, Android arm64. Login por Device ID, sala por código e P2P. Teste nos aparelhos pendente. |
 | Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilação nativa ARM64 validada localmente. |
 
@@ -29,9 +34,9 @@ Branch: `feature/smart-fit`. Escopo: partida 1v1 por IP ou código. Times online
    O valor de `stage` do anfitrião ou, na ausência dele, `StartStage`, sugere a posição inicial do cursor. Se o cenário não constar da lista, o cursor começa em **Random**. As entradas antigas `p1` e `p2` são ignoradas.
 3. Conecte os dois aparelhos à mesma rede local. O P1 escolhe **Host Match** e informa ao P2 o IP e a porta mostrados. Se aparecer **Check WiFi IP** ou houver várias interfaces, confira o IPv4 da rede usada nas configurações do aparelho.
    O P2 escolhe **Join by IP**. O editor começa com o IP de `online.cfg` se for válido. Esquerda/direita escolhem um dos quatro números, cima/baixo mudam uma unidade, **C** diminui dez e **Z** aumenta dez. **A** conecta e **B** volta. O último IP usado fica disponível nas tentativas dentro do lobby, sem gravar no arquivo. Sem configuração, ambos usam a porta UDP 7777.
-4. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Enquanto o adversário ainda escolhe, **B** desfaz a confirmação, volta à grade e depois pede confirmação para sair. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
+4. O host confirma o modo em **Match Mode**. Repita a escolha de personagem e cor até completar a escalação. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Enquanto o adversário ainda escolhe, **B** desfaz a confirmação, volta à grade e depois pede confirmação para sair. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
    A ordem do `select.def` pode variar. Os personagens escolhidos precisam existir nos dois elencos, com os mesmos caminhos relativos e arquivos compatíveis. A tela exibe as escolhas recebidas. O anfitrião define o número de rounds.
-5. Depois de confirmar os dois lutadores, cada jogador usa **esquerda/direita** para escolher um cenário e **A** para votar. Antes de votar, **B** volta à escolha de cor. O voto é definitivo. **Random** sorteia um cenário local ao confirmar. Votos iguais escolhem esse cenário. Quando os votos diferem, a semente da partida desempata com uma chance de 50% para cada lado. A tela VS do Espelho mostra o vencedor.
+5. Depois de confirmar as duas equipes, cada jogador usa **esquerda/direita** para escolher um cenário e **A** para votar. Antes de votar, **B** volta à escolha de cor. O voto é definitivo. **Random** sorteia um cenário local ao confirmar. Votos iguais escolhem esse cenário. Quando os votos diferem, a semente da partida desempata com uma chance de 50% para cada lado. A tela VS do Espelho mostra o vencedor.
    A votação usa os arquivos DEF registrados no `select.def` em `stages/` com caminho relativo de até 63 bytes incluindo a extensão. O vencedor deve existir nas duas listas e ter o mesmo conteúdo no DEF. O teste não compara SFF nem música. Se falhar, volte com **B** e confira os arquivos.
 6. Com os dois aparelhos atualizados, o resultado abre a tela de revanche por até 30 segundos. **A** aceita e **B** encerra a sessão para os dois. Se ambos aceitarem, a luta recomeça com os mesmos lados, personagens, cores, cenário e regras. Cada revanche usa um novo identificador de sessão e uma nova semente compartilhada, mantendo a conexão UDP aberta. Se o prazo expirar sem acordo, ambos voltam ao título.
 
@@ -97,7 +102,7 @@ No Android, Stage_Activate usa 1280x720 durante a luta online (g_onlineQuickVs).
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 7 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 8 permite recuperar divergências transitórias em LAN e EOS.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -201,9 +206,9 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 7. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 8. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
-O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade dos dois lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
+O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade de até oito lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
 
 O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
 

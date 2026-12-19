@@ -234,11 +234,6 @@ void QuickVs_SetupTeams(void)
                 break;
             }
         }
-#ifdef MUGEN_PLATFORM_ANDROID
-        if (g_onlineQuickVs && i < 2) {
-            slot->char_index = info_index = g_onlineFighters[i];
-        } else
-#endif
         if (j < i) {
             slot->char_index = g->teams[j % 2].members[0].slots[j / 2].char_index;
             info_index = j;
@@ -330,6 +325,10 @@ void Gameflow_PickStage(void)
     g->matches_picked++;
     quick = g->quick_vs != 0;
     if (quick) {
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (g_onlineQuickVs) Online_SetupTeams();
+        else
+#endif
         QuickVs_SetupTeams();
         g = g_game;
         quick = g->quick_vs != 0;
@@ -1450,6 +1449,16 @@ void Players_ReleaseSlots(void)
 
 /* ------------------------------------------------------------------ rounds */
 
+static void RotateOffline(int side)
+{
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* Team_RotateMembers reads this device's physical keys. Online both
+     * peers must keep the order agreed during roster selection. */
+    if (g_onlineQuickVs) return;
+#endif
+    Team_RotateMembers(side);
+}
+
 /*
  * 0x00424310: after a round of a team match: the round counter, the losing
  * teams bring their next member in (turns, the screen goes black meanwhile)
@@ -1477,7 +1486,7 @@ void Match_NextRound(void)
             Timer_ResetFrame();
             Screen_Present();
             ts->cur_member++;
-            Team_RotateMembers(t);
+            RotateOffline(t);
             Team_ReloadMember(t);
             g = g_game;
         }
@@ -1533,8 +1542,8 @@ void Match_Start(void)
         PersistVars_Reset(0);
         PersistVars_Reset(1);
     }
-    Team_RotateMembers(0);
-    Team_RotateMembers(1);
+    RotateOffline(0);
+    RotateOffline(1);
     Team_ReloadMember(0);
     Team_ReloadMember(1);
     g = g_game;
