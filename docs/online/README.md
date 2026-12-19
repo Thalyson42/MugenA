@@ -1,11 +1,17 @@
 # Online com rollback
 
-Atualize os dois aparelhos para o protocolo 8. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Usem a mesma dificuldade e as mesmas regras de equipe.
+Atualize os dois aparelhos para o protocolo 9. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Usem a mesma dificuldade e as mesmas regras de equipe.
 
 - **Single** — 1v1.
 - **Simul** — 2v2, 3v3 ou 4v4. Cada pessoa controla o primeiro lutador do seu lado, com parceiros da CPU.
 - **Turns** — 2v2, 3v3 ou 4v4. A derrota passa o controle ao próximo lutador na ordem de escolha. A troca aguarda comandos confirmados e inicia um novo histórico de recuperação.
 - **Co-op** — 2v2, 3v3 ou 4v4 contra a CPU em partida avulsa com revanche. Cada pessoa escolhe seu próprio lutador primeiro. As indicações **Ally CPU** e **Enemy CPU** identificam as escolhas restantes. No 3v3, o host escolhe o terceiro aliado e um adversário, e o convidado escolhe dois adversários.
+- **Arcade Co-op** — 2v2, 3v3 ou 4v4. O sorteio usa os grupos de `order` e os limites de `team.maxmatches` do `select.def`. Sem limites positivos, usa todos os grupos válidos. Se faltar um integrante, o sorteio repete alguém do mesmo grupo. Configure o chefe no último grupo para enfrentá-lo no final.
+- **Survival Co-op** — 2v2, 3v3 ou 4v4. Cada vitória em round único leva a uma nova equipe sorteada. Cada aliado recupera 20% da vida máxima, até o limite de 100%. Um aliado nocauteado volta com 20% se o time vencer.
+
+Nas campanhas, usem o mesmo elenco e os mesmos cenários nos dois celulares. A ordem da grade pode variar. Escolham seus personagens e os aliados da CPU. O motor sorteia os adversários. A votação define o cenário inicial. Depois, o jogo usa o cenário cadastrado para o último adversário da equipe quando disponível ou mantém o cenário votado.
+
+Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segundos. **New Run** reinicia com os mesmos aliados após derrota ou conclusão do Arcade. **B** encerra a sessão. Os aparelhos conferem a equipe adversária, o cenário, o progresso e a vida antes de avançar.
 
 ## Estado desta etapa
 
@@ -102,7 +108,7 @@ No Android, Stage_Activate usa 1280x720 durante a luta online (g_onlineQuickVs).
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 8 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 9 permite recuperar divergências transitórias em LAN e EOS.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -206,7 +212,7 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 8. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 9. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
 O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade de até oito lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
 

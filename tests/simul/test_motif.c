@@ -1,6 +1,7 @@
 /* Host integration tests. No SDL window or audio device required. */
 #include "mugen.h"
 #include "online_teams.h"
+#include "online_campaign.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
 #include "fight_extras.h"
@@ -556,13 +557,33 @@ static void power(void)
     }
 }
 
+static void TestCampaign(void)
+{
+    CampaignEntry pool[] = {{0,0,10,0},{1,0,20,0},{2,0,30,0},{3,2,40,0},{4,-1,50,0}};
+    int limits[30] = {1,0,1}, cpu[4], other[4];
+    CHECK(CampaignDraw(pool, 5, limits, NP_ARCADE_2, 123, 0, cpu) == 2);
+    CHECK(cpu[0] < 3 && cpu[1] < 3 && cpu[0] != cpu[1]);
+    CampaignEntry reversed[] = {{4,-1,50,0},{3,2,40,0},{2,0,30,0},{1,0,20,0},{0,0,10,0}};
+    CHECK(CampaignDraw(reversed, 5, limits, NP_ARCADE_2, 123, 0, other) == 2);
+    CHECK(cpu[0] == other[0] && cpu[1] == other[1]);
+    CHECK(CampaignDraw(pool, 5, limits, NP_ARCADE_2, 123, 1, cpu) == 2);
+    CHECK(cpu[0] == 3 && cpu[1] == 3);
+    CHECK(!CampaignDraw(pool, 5, limits, NP_ARCADE_2, 123, 2, cpu));
+    CHECK(CampaignDraw(pool, 5, limits, NP_SURVIVAL_4, 123, 999, cpu) == -1);
+    CHECK(CampaignDraw(reversed, 5, limits, NP_SURVIVAL_4, 123, 999, other) == -1);
+    CHECK(!memcmp(cpu, other, sizeof(cpu)));
+    CHECK(CampaignRecover(0, 1000) == 200 && CampaignRecover(900, 1000) == 1000);
+    CHECK(CampaignRecover(400, 800) == 560);
+    CHECK(Np_PickCount(NP_ARCADE_3, 0) == 2 && Np_PickCount(NP_ARCADE_3, 1) == 1);
+}
+
 static void TestOnlineTeams(void)
 {
     const int fighters[] = {11,22,33,44,55,66,77,88};
     const int colors[] = {1,3,4,5,6,7,8,11};
-    const int sizes[] = {0,1,2,3,4,2,3,4,2,3,4};
+    const int sizes[] = {0,1,2,3,4,2,3,4,2,3,4,2,3,4,2,3,4};
     TeamSel teams[2];
-    for (int mode = NP_SINGLE; mode <= NP_COOP_4; mode++) {
+    for (int mode = NP_SINGLE; mode <= NP_LAST_MODE; mode++) {
         Online_BuildTeams(teams, mode, fighters, colors);
         int turns = mode >= NP_TURNS_2 && mode <= NP_TURNS_4;
         int coop = mode >= NP_COOP_2, n = sizes[mode];
@@ -586,6 +607,7 @@ static void TestOnlineTeams(void)
 int main(void)
 {
     TestOnlineTeams();
+    TestCampaign();
     SysElem left = {.x = 100, .y = 190, .facing = 1};
     SysElem right = {.x = 1180, .y = 190, .facing = -1};
     Sprite image = {.w = 120, .h = 100, .x = 10, .y = 5};

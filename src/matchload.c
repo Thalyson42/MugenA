@@ -1555,6 +1555,10 @@ void Match_Start(void)
         ts->recovery_weight = 0.0f;
         ts->life_reset = 1;
         ts->wins_needed = g->fight.round.match_wins;
+#ifdef MUGEN_PLATFORM_ANDROID
+        /* An online Survival wave lasts one round. Keep the motif's offline rules intact. */
+        if (g_onlineQuickVs) ts->wins_needed = g_cmdline->rounds;
+#endif
         ts->draws_max = g->fight.round.match_maxdrawgames;
     }
     if (g->teams[0].member_count >= 2 || g->teams[1].member_count >= 2) {

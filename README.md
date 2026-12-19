@@ -23,11 +23,15 @@ To change the folder, go to **Options → System → Game Folder**. If you run i
 
 ## How to play online
 
-Two devices connect per match. After connecting, the host chooses **Single** (1v1), **Simul**, **Turns**, or **Co-op** (2v2, 3v3, or 4v4). Use the same difficulty and team rules on both phones. Choose each fighter and color with **A**. Use **B** to undo a pick before voting for the stage.
+Two devices connect per match. After connecting, the host chooses **Single** (1v1), **Simul**, **Turns**, **Co-op**, **Arcade Co-op**, or **Survival Co-op** (2v2, 3v3, or 4v4). Use the same difficulty and team rules on both phones. Choose each fighter and color with **A**. Use **B** to undo a pick before voting for the stage.
 
 - **Simul** gives each player one fighter and CPU partners.
 - **Turns** gives each player a lineup. After a defeat, control passes to the next fighter in selection order.
 - **Co-op** puts both players on the same team against the CPU for one match, with rematches available. Pick your fighter first, then follow the **Ally CPU** and **Enemy CPU** prompts.
+- **Arcade Co-op** builds a ladder from character `order` and `team.maxmatches` in `select.def`. The last configured group determines the final opponents.
+- **Survival Co-op** uses one round per enemy team. Each ally carries their remaining life plus 20% of maximum life into the next fight, capped at full health.
+
+Both campaigns need matching rosters and stages on the two devices. Choose your fighters and any CPU allies. Enemies are drawn automatically. Both players press **A** to advance after a win or start a new run with the same team after a loss or an Arcade clear. **B** leaves the run.
 
 Use the same app version and matching fighter, stage, and shared rules files on both devices. To play over the internet, open **Online → Internet → Host Match**, choose the input delay, and create a room. The other player enters the eight-digit code under **Join by Code**. To play on the same network, use **Online → Local Network** and share the host's IP address. [Online play guide](docs/online/README.md)
 

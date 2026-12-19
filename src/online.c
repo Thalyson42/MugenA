@@ -372,6 +372,7 @@ int Online_MatchLoaded(ScreenLoop *screen)
                    s_on.np.state, g->match_loaded);
         return 0;
     }
+    Online_CampaignLife(0);
     s_on.screen = screen;
     for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {          /* clear previous match inputs */
         Player *p = g->players[i];
@@ -517,6 +518,7 @@ void Online_MatchEnded(void)
 {
     s_on.active = 0;
     if (s_on.rb_ready) {
+        Online_CampaignLife(1);
         LogDesync();
         const NpStats *stats = &s_on.np.stats;
         Log_Printf("Online: peer_ping_ms=%d jitter_in_ms=%d jitter_out_ms=%d loss_in_pct=%d loss_out_pct=%d.\n",

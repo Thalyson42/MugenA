@@ -36,7 +36,7 @@ int Np_UnpackConfig(NpMatchConfig *c, const uint8_t *in, int len)
     c->hash_shared = G32(&p); c->hash_stage = G32(&p); c->hash_char[0] = G32(&p); c->hash_char[1] = G32(&p);
     c->logical_width = G16(&p); c->delay = G8(&p); c->max_prediction = G8(&p);
     c->pal[0] = G8(&p); c->pal[1] = G8(&p); c->rounds = G8(&p); c->mode = G8(&p);
-    if (c->mode > NP_COOP_4) return -1;
+    if (c->mode > NP_LAST_MODE) return -1;
     memcpy(c->char_name, p, sizeof(c->char_name)); p += sizeof(c->char_name);
     memcpy(c->stage, p, sizeof(c->stage));
     c->char_name[0][NP_NAME_LEN - 1] = c->char_name[1][NP_NAME_LEN - 1] = 0;
@@ -358,10 +358,11 @@ static void RematchTick(NpSession *s, uint32_t now)
         return;
     }
     if (now - s->vote_sent >= NP_RESEND_MS) {
-        uint8_t b[HDR + 1];
+        uint8_t b[HDR + 5], *p = b + HDR;
         Header(s, b, T_VOTE);
-        b[HDR] = s->accepted != 0;
-        Send(s, b, sizeof(b));
+        P8(&p, s->accepted != 0);
+        if (s->cfg.mode >= NP_ARCADE_2) P32(&p, s->next_match_hash);
+        Send(s, b, (int)(p - b));
         /* The peer may still need our last inputs to confirm its result. */
         if (!s->peer_present && s->final_len) Send(s, s->final_input, s->final_len);
         s->vote_sent = now;
@@ -638,8 +639,8 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         pick.vote = G32(&p);
         unsigned mode = G8(&p);
         pick.selected = G8(&p);
-        if (mode > NP_COOP_4 || pick.selected >= Np_TeamSize(mode) ||
-            (pick.locked && pick.selected + 1 != Np_TeamSize(mode)) ||
+        if (mode > NP_LAST_MODE || pick.selected >= Np_PickCount(mode, s->is_host) ||
+            (pick.locked && pick.selected + 1 != Np_PickCount(mode, s->is_host)) ||
             (s->is_host && mode != s->cfg.mode) ||
             (!s->is_host && s->cfg.mode && mode != s->cfg.mode)) return;
         for (int i = 0; i < 3; ++i) {
@@ -702,9 +703,15 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
     s->last_recv_ms = now;
     switch (type) {
     case T_VOTE:
-        if (s->state == NP_REMATCH && len == HDR + 1) {
+        if (s->state == NP_REMATCH && len == HDR + (s->cfg.mode >= NP_ARCADE_2 ? 5 : 1)) {
+            int accepted = G8(&p);
+            if (s->cfg.mode >= NP_ARCADE_2 && (!s->next_match_hash || G32(&p) != s->next_match_hash)) {
+                s->mismatch = NP_MM_RULES;
+                s->state = NP_MISMATCH;
+                return;
+            }
             s->peer_present = 1;
-            if (G8(&p) == 1) s->peer_accepted = 1;
+            if (accepted == 1) s->peer_accepted = 1;
         }
         break;
     case T_CONFIG: {

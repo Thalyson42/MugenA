@@ -15,13 +15,22 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 8
+#define NP_PROTO_VERSION 9
 enum { NP_PENDING, NP_SINGLE, NP_SIMUL_2, NP_SIMUL_3, NP_SIMUL_4,
-       NP_TURNS_2, NP_TURNS_3, NP_TURNS_4, NP_COOP_2, NP_COOP_3, NP_COOP_4 };
+       NP_TURNS_2, NP_TURNS_3, NP_TURNS_4, NP_COOP_2, NP_COOP_3, NP_COOP_4,
+       NP_ARCADE_2, NP_ARCADE_3, NP_ARCADE_4, NP_SURVIVAL_2, NP_SURVIVAL_3, NP_SURVIVAL_4,
+       NP_LAST_MODE = NP_SURVIVAL_4 };
 
 static inline int Np_TeamSize(int mode)
 {
     return mode < NP_SIMUL_2 ? 1 : 2 + (mode - NP_SIMUL_2) % 3;
+}
+
+/* Campaign picks alternate between the two devices and only fill allies. */
+static inline int Np_PickCount(int mode, int side)
+{
+    int n = Np_TeamSize(mode);
+    return mode >= NP_ARCADE_2 ? (n + 1 - side) / 2 : n;
 }
 
 static inline int Np_Turns(int mode)
@@ -173,6 +182,7 @@ typedef struct NpSession {
     int report_valid;
     uint32_t vote_begin, vote_sent, previous_id;
     int accepted, peer_present, peer_accepted;
+    uint32_t next_match_hash; /* campaign opponents, progress, stage and remaining life */
     uint8_t final_input[NP_MAX_PACKET];
     int final_len;
     NpStats stats;
