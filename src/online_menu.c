@@ -89,7 +89,7 @@ static uint32_t FighterKey(int index)
 static int FindFighter(uint32_t key)
 {
     for (int i = 0; key && i < g_game->char_count; i++)
-        if (FighterKey(i) == key) return i;
+        if (!g_game->char_info[i].hidden && FighterKey(i) == key) return i;   /* nobody can pick a hidden fighter */
     return -1;
 }
 
@@ -889,7 +889,7 @@ static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
     int start = g_selectInfo->start_row[side] * g_selectColumns + g_selectInfo->start_col[side];
     int count = g_selectRows * g_selectColumns;
     p->cursor = start >= 0 && start < count && g_selectCells[start].char_index >= 0 ?
-                start : g_game->char_info[side && g_game->char_count > 1].cell;
+                start : g_game->char_info[Select_PlayableChar(side && Select_PlayableTotal() > 1)].cell;
     p->mode_cursor = NP_SINGLE;
     p->preview = p->cursor;
     p->remote = p->stage = -1;
@@ -1017,8 +1017,8 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         p->preview = Select_IconForCell(p->cursor, screen->ticks);
         int index = g_selectCells[p->preview].char_index;
         if (index == SELECT_CELL_RANDOM) {
-            index = (screen->ticks / 6) % g_game->char_count;
-            if (in & SCREEN_IN_CONFIRM) index = Random_Next() % g_game->char_count;
+            index = Select_PlayableChar((screen->ticks / 6) % Select_PlayableTotal());
+            if (in & SCREEN_IN_CONFIRM) index = Select_RandomChar();
             p->preview = g_game->char_info[index].cell;
         }
         me->fighter = index >= 0 ? FighterKey(index) : 0;

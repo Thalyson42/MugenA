@@ -145,7 +145,7 @@ void Demo_SetupTeams(void)
 
         slot->player = i + 1;
         slot->side = side;
-        slot->char_index = Ml_SessionRandom(g) % g->char_count;
+        slot->char_index = Select_PlayableChar(Ml_SessionRandom(g) % Select_PlayableTotal());
         r = Ml_SessionRandom(g);
         slot->pal = PalReserve_Request(slot->char_index, r % 12);
         g = g_game;

@@ -121,7 +121,8 @@ typedef struct CharInfo {
     int cache_count;                /* 0x000 players using the cached data (player cache, char.c) */
     int cache_serial;               /* 0x004 when the data became unused (PlayerCache_Release) */
     struct CharData *data;          /* 0x008 loaded character, NULL when not cached */
-    char pad_00C[0x20C - 0x00C];    /* 0x00C never accessed by the game */
+    int hidden;                     /* 0x00C hidden=1: not on the grid, never picked at random (MUGEN-UNLEASHED) */
+    char pad_010[0x20C - 0x010];    /* 0x010 never accessed by the game */
     char def_file[0x200];           /* 0x20C */
     char dir[0x200];                /* 0x40C */
     char stage[0x200];              /* 0x60C stage of the line ("random" or empty: none) */
@@ -137,6 +138,7 @@ typedef struct CharInfo {
     char ending_storyboard[0x200];  /* 0xC60 [Arcade] ending.storyboard */
     unsigned int pal_free;          /* 0xE60 palettes not reserved by a selected copy */
 } CharInfo;
+MUGEN_ASSERT_OFFSET(CharInfo, hidden, 0x00C);
 MUGEN_ASSERT_OFFSET(CharInfo, def_file, 0x20C);
 MUGEN_ASSERT_OFFSET(CharInfo, boss, 0xA0C);
 MUGEN_ASSERT_OFFSET(CharInfo, pal_keymap, 0xA2C);
@@ -560,6 +562,14 @@ typedef struct ScreenLoop {
 } ScreenLoop;
 
 int Select_HasPages(void);
+
+/* MUGEN-UNLEASHED: [Characters] "name, hidden=1". A hidden character is loaded and can fight as an opponent
+ * (order=), but it has no cell on the grid, so nobody can pick it. Its SelectCell (portrait, name) lives after
+ * the grid cells, at CharInfo.cell, because the VS and victory screens read it from there. */
+extern int g_selectAllocated;           /* SelectCells allocated: the grid plus the hidden characters' cells */
+int Select_PlayableTotal(void);         /* characters that are not hidden (all of them when none is left) */
+int Select_PlayableChar(int rank);      /* CharInfo index of the rank-th playable character, rank from 0 */
+int Select_RandomChar(void);            /* a random playable character (Random_Next) */
 
 #ifdef MUGEN_PLATFORM_ANDROID
 #define SCREEN_KIND_ONLINE 11

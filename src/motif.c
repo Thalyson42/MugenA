@@ -546,12 +546,14 @@ void System_FreeMotif(void)
     Bg3D_FreeMotifModel();  /* mugen-unleashed */
     SelectExtras_Free();
     if (g->select_info.cells != NULL) {
-        for (i = 0; i < g->select_info.rows * g->select_info.columns; i++) {
+        /* the grid and the cells of the hidden characters after it */
+        for (i = 0; i < g_selectAllocated; i++) {
             if (g->select_info.cells[i].sprites != NULL) {
                 SpriteSet_Free(g->select_info.cells[i].sprites);
             }
         }
         free(g->select_info.cells);
+        g_selectAllocated = 0;
     }
     for (i = 0; i < 10; i++) {
         Font *font = (Font *)g->motif_fonts[i];

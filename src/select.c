@@ -446,6 +446,100 @@ static void Select_LoadColors(Ini *def, Stream *zip, const char *dir, SpriteSet 
     ci->pal_free = ci->pal_mask = mask ? mask : 1;
 }
 
+/* SelectCells allocated: the grid (rows * columns) followed by one cell per hidden character. */
+int g_selectAllocated;
+
+/* Characters that are not hidden: all of them, unless every entry is hidden. */
+int Select_PlayableTotal(void)
+{
+    GameVars *g = g_game;
+    int i, n = 0;
+
+    for (i = 0; i < g->char_count; i++) {
+        if (!g->char_info[i].hidden) {
+            n++;
+        }
+    }
+    return n != 0 ? n : g->char_count;
+}
+
+/* The rank-th (from 0) character that is not hidden. Without any hidden character this is rank itself. */
+int Select_PlayableChar(int rank)
+{
+    GameVars *g = g_game;
+    int i;
+
+    if (Select_PlayableTotal() == g->char_count) {
+        return rank;
+    }
+    for (i = 0; i < g->char_count; i++) {
+        if (!g->char_info[i].hidden && rank-- == 0) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+/* Position of a character among those that are not hidden, 0 for a hidden one. */
+static int Select_PlayableRank(int char_index)
+{
+    GameVars *g = g_game;
+    int i, rank = 0;
+
+    if (Select_PlayableTotal() == g->char_count) {
+        return char_index;
+    }
+    for (i = 0; i < char_index && i < g->char_count; i++) {
+        if (!g->char_info[i].hidden) {
+            rank++;
+        }
+    }
+    return rank;
+}
+
+/* A random character of those that are not hidden. */
+int Select_RandomChar(void)
+{
+    return Select_PlayableChar(Random_Next() % Select_PlayableTotal());
+}
+
+/* The random cell moves on to another character that is not hidden. */
+static int Select_RandomOther(int char_index)
+{
+    int n = Select_PlayableTotal();
+
+    if (n < 2) {
+        return char_index;
+    }
+    return Select_PlayableChar((Random_Next() % (n - 1) + Select_PlayableRank(char_index) + 1) % n);
+}
+
+/* A new cell after the grid for a hidden character; the cells may move. NULL when out of memory. */
+static SelectCell *Select_AddHiddenCell(int *index)
+{
+    SelectCell *cells = realloc(g_selectCells, (g_selectAllocated + 1) * sizeof(SelectCell));
+
+    if (cells == NULL) {
+        return NULL;
+    }
+    memset(&cells[g_selectAllocated], 0, sizeof(SelectCell));
+    cells[g_selectAllocated].char_index = SELECT_CELL_EMPTY;
+    g_selectCells = g_selectInfo->cells = cells;
+    *index = g_selectAllocated++;
+    return &cells[*index];
+}
+
+/* Whether a [Characters] line names the hidden parameter (what is read after the grid is full). */
+static int Select_LineHasHidden(const char *line)
+{
+    for (; *line != '\0'; line++) {
+        if (_strnicmp(line, "hidden", 6) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /*
  * 0x004038D0: reads select.def: [Options], [Characters] into the grid and
  * GameVars.char_info, then the stage list from the characters' stages and
@@ -472,6 +566,7 @@ int Select_LoadDef(void)
     const char *line;
     const char *value;
     int row = 0, col = 0, extra = 0;
+    int grid_full = 0;
     int i, n, k;
 
     if (Ini_SelectGroup(g_selectIni, "Options") == -1) {
@@ -496,6 +591,7 @@ int Select_LoadDef(void)
         return 0;
     }
     n = g_selectColumns * g_selectRows;
+    g_selectAllocated = n;
     for (i = 0; i < n; i++) {
         g_selectCells[i].char_index = SELECT_CELL_EMPTY;
     }
@@ -505,7 +601,13 @@ int Select_LoadDef(void)
         Ini *def = NULL;
         int is_zip = 0;
         int param;
+        int hidden;
+        int cell_index;
+        int after_name;
 
+        if (grid_full && !Select_LineHasHidden(line)) {
+            continue;       /* no room on the grid: only hidden characters still have a cell */
+        }
         zip[0] = '\0';
         g = g_game;
         if (g->char_count >= g->char_capacity) {
@@ -527,7 +629,6 @@ int Select_LoadDef(void)
             memset(&order[g->char_capacity - 8], 0, 8 * sizeof(int));
             g->char_info_2 = order;
         }
-        cell = &g_selectCells[g_selectColumns * row + col];
         ci = &g->char_info[g->char_count];
         memset(ci, 0, sizeof(CharInfo));
         ci->boss = -1;
@@ -546,6 +647,7 @@ int Select_LoadDef(void)
             }
         }
         name[i] = '\0';
+        after_name = i;
         if (line[i] != '\0') {
             i++;
         }
@@ -558,6 +660,12 @@ int Select_LoadDef(void)
             i++;
         }
         ci->stage[n] = '\0';
+        if (strchr(ci->stage, '=') != NULL) {
+            /* "kfm, hidden=1": the stage was left out, so this is already a parameter */
+            ci->stage[0] = '\0';
+            n = 0;
+            i = after_name;
+        }
         if (n > 0 && _stricmp(ci->stage, "random") != 0) {
             ci->include_stage = 3;
         }
@@ -573,6 +681,8 @@ int Select_LoadDef(void)
                 param = 2;
             } else if (_stricmp(word, "boss") == 0) {
                 param = 3;
+            } else if (_stricmp(word, "hidden") == 0) {
+                param = 4;
             } else {
                 Error_Printf("\n[Characters]: On line: %s\n-- Unknown flag: %s", line, word);
                 return 0;
@@ -611,8 +721,26 @@ int Select_LoadDef(void)
                 }
                 ci->boss = atoi(word) - 1;
                 break;
+            case 4:
+                ci->hidden = atoi(word) != 0;
+                break;
             }
             i = Select_SkipSpaces(line, i);
+        }
+
+        hidden = ci->hidden && _stricmp(name, "randomselect") != 0;
+        ci->hidden = hidden;
+        if (hidden) {
+            cell = Select_AddHiddenCell(&cell_index);
+            if (cell == NULL) {
+                Select_OutOfMemory();
+                return 0;
+            }
+        } else if (row >= g_selectRows) {
+            continue;       /* a line that only looked like it mentioned hidden */
+        } else {
+            cell_index = g_selectColumns * row + col;
+            cell = &g_selectCells[cell_index];
         }
 
         if (_stricmp(name, "randomselect") == 0) {
@@ -809,7 +937,7 @@ int Select_LoadDef(void)
         strncat(ci->def_file, cell->def_file, 0x1FF);
         ci->dir[0] = '\0';
         strncat(ci->dir, cell->dir, 0x1FF);
-        ci->cell = g_selectColumns * row + col;
+        ci->cell = cell_index;
         g_game->char_count++;
         memcpy(select, sprite_select, sizeof(sprite_select));
         MotifUI_Preview(def, is_zip ? zs : NULL, dir, ci->cell, select);
@@ -844,18 +972,20 @@ int Select_LoadDef(void)
         cell->char_index = SELECT_CELL_EMPTY;
 
     next:
-        col++;
         name[0] = '\0';
-        if (col >= g_selectColumns) {
-            row++;
-            col = 0;
+        if (!hidden) {
+            col++;
+            if (col >= g_selectColumns) {
+                row++;
+                col = 0;
+            }
         }
         if (is_zip && zs != NULL) {
             Stream_Close(zs);
             zs = NULL;
         }
         if (row >= g_selectRows) {
-            break;
+            grid_full = 1;      /* the rest is skipped, except hidden characters */
         }
     }
 
@@ -1467,13 +1597,12 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                             int ci = g_selectCells[cur->sel_row * g_selectColumns + cur->sel_col].char_index;
                             int t = info->cell_random_switchtime;
                             if (ci < 0) {
-                                ci = Random_Next() % g2->char_count;
+                                ci = Select_RandomChar();
                                 Select_FindCell(ci, &cur->sel_col, &cur->sel_row);
                             }
                             if (screen->ticks % t == t / 2 * side) {
                                 if (g2->char_count != 1) {
-                                    int n = g2->char_count;
-                                    ci = (Random_Next() % (n - 1) + ci + 1) % n;
+                                    ci = Select_RandomOther(ci);
                                 }
                                 Select_FindCell(ci, &cur->sel_col, &cur->sel_row);
                                 Select_PlaySnd(&info->random_move_snd[0][side], &info->random_move_snd[1][side],
@@ -2823,6 +2952,7 @@ int Select_LoadLayout(Ini *ini)
         Error_Printf("Out of memory\n");
         return 0;
     }
+    g_selectAllocated = info->columns * info->rows;
     return 1;
 }
 
@@ -3101,7 +3231,7 @@ void Team_Randomize(TeamSel *team, int side, int keep)
             int ci;
             slot->side = side;
             slot->player = player;
-            ci = Random_Next() % g->char_count;
+            ci = Select_RandomChar();
             slot->char_index = ci;
             if (g->ai_random_color) {
                 slot->pal = Random_Next() % SELECT_PAL_COUNT;

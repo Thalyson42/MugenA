@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
@@ -63,6 +64,25 @@ static void screen_format_persistence(void)
 }
 int unzClose(unzFile f) { abort(); }
 int unzCloseCurrentFile(unzFile f) { abort(); }
+unzFile unzOpen(const char *path) { abort(); }
+int unzLocateFile(unzFile f, const char *name, int sensitive) { abort(); }
+int unzGetCurrentFileInfo(unzFile f, unz_file_info *info, char *name, uLong name_size, void *extra, uLong extra_size,
+                          char *comment, uLong comment_size) { abort(); }
+int unzOpenCurrentFile(unzFile f) { abort(); }
+int unzReadCurrentFile(unzFile f, voidp buf, unsigned len) { abort(); }
+int unzeof(unzFile f) { abort(); }
+/* select.def loading: the sprites and palettes of the characters in the fixtures do not exist. */
+const char *Mugen_ResolvePathTmp(const char *path) { return path; }
+int g_bufferedRead;
+Ini *g_selectIni;
+const char *g_palKeymapKeys[12] = {"a", "b", "c", "x", "y", "z", "a2", "b2", "c2", "x2", "y2", "z2"};
+void TextRing_Printf(TextRing *ring, const char *fmt, ...) {}
+SpriteSet *Sff_LoadSelected(Stream *s, const int *select) { return NULL; }
+int Pal_Init(Palette *pal, int count, void *colors, int flags) { abort(); }
+void Pal_Free(Palette *pal) { abort(); }
+int Pal_ReadAct(Stream *s, unsigned char *out) { abort(); }
+int SpriteSet_AddPalette(SpriteSet *set, const Palette *pal, int group, int number) { abort(); }
+Palette *SpriteSet_FindPalette(SpriteSet *set, int group, int number) { abort(); }
 char g_iniLang[3];
 int g_outOfMemory, g_streamError;
 TitleExtras g_titleExtras;
@@ -175,7 +195,8 @@ static void ui_extensions(void)
     Ini_Free(large);
     Ini_Free(classic);
 }
-int Random_Next(void) { return 5; }
+static int random_value = 5;
+int Random_Next(void) { return random_value; }
 int Mugen_snprintf(char *buf, size_t size, const char *fmt, ...)
 {
     va_list args;
@@ -604,6 +625,88 @@ static void TestOnlineTeams(void)
     }
 }
 
+
+/* [Characters] "name, hidden=1": no grid cell, never picked at random, still an arcade opponent by order=. */
+static void write_text(const char *path, const char *text)
+{
+    FILE *file = fopen(path, "w");
+    CHECK(file && fputs(text, file) >= 0 && fclose(file) == 0);
+}
+
+static void hidden_characters(void)
+{
+    char root[] = "/tmp/mugena-hidden-XXXXXX", old[512], path[600];
+    CHECK(mkdtemp(root) && getcwd(old, sizeof(old)));
+    CHECK(chdir(root) == 0);
+    CHECK(mkdir("chars", 0700) == 0);
+    static const char *const names[] = {"a", "boss", "b", "c", "late", "overflow"};
+    for (int i = 0; i < 6; i++) {
+        char def[256];
+        sprintf(path, "chars/%s", names[i]);
+        CHECK(mkdir(path, 0700) == 0);
+        sprintf(path, "chars/%s/%s.def", names[i], names[i]);
+        sprintf(def, "[Info]\nname = \"%c%s\"\n[Files]\nsprite = none.sff\n", names[i][0] - 32, names[i] + 1);
+        write_text(path, def);
+    }
+    /* The grid has four cells; boss and late do not use one, overflow does not fit and is ignored. */
+    write_text("select.def",
+               "[Options]\narcade.maxmatches = 1,0,1,0,0,0,0,0,0,0\n"
+               "[Characters]\na\nboss, hidden=1, order=3\nb\nrandomselect\nc\nlate,,hidden=1\noverflow\n"
+               "[ExtraStages]\n");
+
+    MotifUI_Free();
+    int groups[] = {0};
+    char data[] = "[Select Info]|rows=1|columns=4";
+    char *lines[4];
+    Ini ini = {0};
+    ini.text = data;
+    ini.lines = lines;
+    ini.group_lines = groups;
+    ini.group_count = 1;
+    lines[ini.line_count++] = data;
+    for (char *c = data; *c; c++) {
+        if (*c == '|') {
+            *c = 0;
+            lines[ini.line_count++] = c + 1;
+        }
+    }
+    CHECK(Ini_SelectGroup(&ini, "Select Info") >= 0 && Select_LoadLayout(&ini));
+    CHECK(g_selectAllocated == 4);
+    game.char_count = 0;
+    game.char_capacity = 32;
+    game.char_info = calloc(32, sizeof(CharInfo));
+    game.char_info_2 = calloc(32 + 90, sizeof(int));
+    game.stage_count = 0;
+    CHECK(Select_OpenDef("select.def") && Select_LoadDef());
+
+    CharInfo *ci = game.char_info;
+    CHECK(game.char_count == 5);                       /* a, boss, b, c, late */
+    for (int i = 0; i < 5; i++) CHECK(ci[i].hidden == (i == 1 || i == 4));
+    CHECK(!ci[1].stage[0] && !ci[1].include_stage && ci[1].order == 2);
+    CHECK(g_selectCells[0].char_index == 0 && g_selectCells[1].char_index == 2);
+    CHECK(g_selectCells[2].char_index == SELECT_CELL_RANDOM && g_selectCells[3].char_index == 3);
+    CHECK(g_selectAllocated == 6 && ci[1].cell == 4 && ci[4].cell == 5);
+    CHECK(g_selectCells[4].char_index == 1 && !strcmp(g_selectCells[4].name, "Boss"));
+    CHECK(g_selectCells[5].char_index == 4 && !strcmp(g_selectCells[5].name, "Late"));
+    int col, row;
+    CHECK(Select_FindCell(1, &col, &row) == 0 && Select_FindCell(4, &col, &row) == 0);
+    CHECK(Select_FindCell(3, &col, &row) == 1 && col == 3 && row == 0);
+
+    /* Random picks skip the hidden fighters, and keep the old order when none is hidden. */
+    CHECK(Select_PlayableTotal() == 3);
+    CHECK(Select_PlayableChar(0) == 0 && Select_PlayableChar(1) == 2 && Select_PlayableChar(2) == 3);
+    for (random_value = 0; random_value < 40; random_value++) CHECK(!ci[Select_RandomChar()].hidden);
+    ci[1].hidden = ci[4].hidden = 0;
+    CHECK(Select_PlayableTotal() == 5);
+    for (random_value = 0; random_value < 40; random_value++)
+        CHECK(Select_RandomChar() == random_value % 5 && Select_PlayableChar(random_value % 5) == random_value % 5);
+    random_value = 5;
+
+    CHECK(chdir(old) == 0);
+    sprintf(path, "rm -rf '%s'", root);
+    CHECK(system(path) == 0);
+}
+
 int main(void)
 {
     TestOnlineTeams();
@@ -621,6 +724,7 @@ int main(void)
     power();
     ui_extensions();
     screen_format_persistence();
+    hidden_characters();
     puts("Selection, variations, voices, timeout, transition and power OK");
     return 0;
 }

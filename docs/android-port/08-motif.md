@@ -73,6 +73,28 @@ A numeração começa em 1 no canto superior esquerdo, da esquerda para a direit
 - **Tempo**. `select.timer` em segundos a 60 ticks por segundo limita cada escolha de equipe, personagem e cenário. Ao expirar, confirma a opção atual. Uma célula vazia leva ao primeiro personagem. Cada novo integrante recebe o prazo completo. O padrão é zero, sem limite. `select.hold` define a duração mínima em ticks depois que os dois lados terminam, antes de sair. Demonstrações automáticas ignoram os limites.
 - **Vozes**. Os pares `.snd` são grupo e número do SND do motif. O anúncio do cenário usa o grupo escolhido e o índice na lista de cenários, começando em zero. Na escolha aleatória, o anúncio usa o cenário sorteado para a luta.
 
+## Personagens escondidos
+
+No `select.def`, `hidden=1` esconde o personagem da seleção, como `music`, `stage` e `order`. A palavra do stage pode ser omitida:
+
+```ini
+[Options]
+arcade.maxmatches = 6,0,1,0,0,0,0,0,0,0
+
+[Characters]
+kfm
+boss, hidden=1, order=3
+kfm2, stages/arena.def, hidden=1, order=3, music=sound/boss.mp3
+```
+
+- O personagem escondido é carregado, mas não ocupa casa da grade. O cursor, o sorteio **Random** e as páginas da seleção nunca o encontram. No online, o outro aparelho também não consegue escolhê-lo.
+- Ele continua sendo um adversário do Arcade pelo `order=`. No exemplo, o Arcade enfrenta 6 lutadores de `order=1` e termina com 1 de `order=3`. Sem `order=`, ele entra no sorteio comum do Arcade, como qualquer outro personagem. Use `arcade.maxmatches` (ou `team.maxmatches`) para dizer quantos de cada ordem aparecem.
+- O Survival, o modo Demo e os sorteios de equipe da CPU também ignoram os escondidos.
+- O VS e a vitória mostram o retrato e o nome dele normalmente. A engine guarda a casa dele depois do fim da grade.
+- A linha pode vir em qualquer ponto de `[Characters]`, inclusive depois de a grade encher. Os personagens normais que não cabem na grade continuam ignorados.
+- `hidden=0` ou a ausência da chave mantém o comportamento de sempre. `randomselect` não pode ser escondido.
+- Os dois aparelhos do online precisam ter o mesmo `select.def`, como já acontece com a ordem do elenco.
+
 ## HUD e equipes simultâneas
 
 Em `fight.def`, cada lado usa o layout da sua quantidade de lutadores. À esquerda ficam P1, P3, P5 e P7. À direita, P2, P4, P6 e P8. Uma luta 3×4 pode combinar o layout 3 na esquerda com o 4 na direita.
