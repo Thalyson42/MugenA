@@ -504,6 +504,17 @@ static void *raster_capture(void)
     CHECK(g_targetHeight==raster_height && g_targetWidth==raster_height*1560/720);
     return calloc((size_t)g_targetWidth*g_targetHeight,4);
 }
+void BgElem_DrawParallaxSoftMasked(Bg *bg,BgElem *element,float sx,float sy)
+{
+    double scale=raster_height/720.0;
+    CHECK(g_targetHeight==raster_height && g_targetWidth==raster_height*1560/720);
+    CHECK(fabs(element->scale_x-2*scale)<.001 && fabs(element->scale_y-3*scale)<.001);
+    CHECK(element->x==12 && element->y==34 && sx==1 && sy==1);
+}
+void BgElem_DrawParallaxSoft(Bg *bg,BgElem *element,float sx,float sy)
+{
+    BgElem_DrawParallaxSoftMasked(bg,element,sx,sy);
+}
 static void raster_clip(void) { CHECK(g_targetHeight==raster_height); }
 static void test_render_resolution_isolation(void)
 {
@@ -535,6 +546,10 @@ static void test_render_resolution_isolation(void)
             render->draw_sprite(NULL,0,&draw);
             render->fill_rect(100,50,199,99,255);
             render->clip_changed();
+            BgElem floor={.scale_x=2,.scale_y=3,.x=12,.y=34};
+            BgElem saved_floor=floor;
+            RenderScale_DrawParallax(NULL,&floor,1,1,f%2);
+            CHECK(!memcmp(&floor,&saved_floor,sizeof(floor)));
             CHECK(!memcmp(&saved,&draw,sizeof(draw)));
             CHECK(!memcmp(&untouched,g_game,sizeof(untouched)) && !memcmp(coords,g_gameCoord,sizeof(coords)));
             CHECK(g_targetWidth==1560 && g_targetHeight==720 && g_targetPixels==1560*720);

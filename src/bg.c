@@ -37,6 +37,7 @@
  *   element processed (or 0, 0 when there is none yet).
  */
 #include "mugen.h"
+#include "render/render_scale.h"
 
 #define BG_PI           3.141592653589793
 #define BG_FIXED_ONE    65536.0             /* 16.16 fixed point steps of the software parallax */
@@ -1128,7 +1129,7 @@ int BgElem_InitParallax(int tile, BgElem *e, Bg *bg, float width_top, float widt
 #ifdef MUGEN_PLATFORM_ANDROID
 /* Paint continuations of the backdrop only in the added side bands. The
  * normal draw still owns the original frame and all foreground layers. */
-static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, const DrawParams *dp)
+static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, SpriteSet *sprites,int sprite,const DrawParams *dp)
 {
     int base = Ftol(g_gameCoord[0]);
     if (base < 1 || g_targetWidth <= base || dp->scale_x <= 0 || dp->scale_y <= 0)
@@ -1144,10 +1145,13 @@ static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, const DrawParams *dp)
         e->width * dp->scale_x <= base || e->height * dp->scale_y < g_targetHeight))
         return;
 
-    const Sprite *spr = Bg_SpriteAt(bg->sprites, e->sprite);
-    float axis_x = spr->x * dp->scale_x, axis_y = spr->y * dp->scale_y;
+    const Sprite *spr = Bg_SpriteAt(sprites,sprite);
+    float sx=dp->scale_x*dp->scale2_x,sy=dp->scale_y*dp->scale2_y;
+    unsigned flip=dp->flip^dp->flip2;
+    float axis_x = ((flip&DRAW_FLIP_H)?spr->w-spr->x:spr->x)*sx;
+    float axis_y = ((flip&DRAW_FLIP_V)?spr->h-spr->y:spr->y)*sy;
     float left = dp->x - axis_x, top = dp->y - axis_y;
-    float width = spr->w * dp->scale_x, height = spr->h * dp->scale_y;
+    float width = spr->w*sx,height = spr->h*sy;
     if (!distant && left <= 0 && left + width >= g_targetWidth) return;
     int x1 = g_clipX1, y1 = g_clipY1, x2 = g_clipX2, y2 = g_clipY2;
     int centre_left = g_targetWidth / 2 - base / 2;
@@ -1177,7 +1181,7 @@ static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, const DrawParams *dp)
                     mirror.y = tile_y + height - axis_y - 1;
                     mirror.flip ^= DRAW_FLIP_V;
                 }
-                Sprite_Draw(bg->sprites, e->sprite, &mirror);
+                Sprite_Draw(sprites,sprite,&mirror);
             }
         }
     }
@@ -1238,7 +1242,7 @@ void BgElem_Draw(BgElem *e, Bg *bg)
     case BG_TYPE_NORMAL:
 #ifdef MUGEN_PLATFORM_ANDROID
         if (bg->smartfit_backdrop && bg == g_game->stage_bg && g_game->screen_kind == 4)
-            Bg_DrawSmartFitSides(bg, e, &dp);
+            Bg_DrawSmartFitSides(bg,e,bg->sprites,e->sprite,&dp);
 #endif
         if (e->tile_x == 0 && e->tile_y == 0) {
             Sprite_Draw(bg->sprites, e->sprite, &dp);
@@ -1252,6 +1256,14 @@ void BgElem_Draw(BgElem *e, Bg *bg)
         BgElem_DrawParallax(e, bg, &dp);
         break;
     case BG_TYPE_ANIM:
+#ifdef MUGEN_PLATFORM_ANDROID
+        if(e==bg->smartfit_backdrop&&bg==g_game->stage_bg&&g_game->screen_kind==4&&e->anim&&e->anim->sprite>=0) {
+            DrawParams frame=e->anim->dp;
+            DrawParams_ScalePos(&dp,&frame);
+            DrawParams_Combine(&dp,&frame);
+            Bg_DrawSmartFitSides(bg,e,e->anim->sprites,e->anim->sprite,&frame);
+        }
+#endif
         if (e->tile_x == 0 && e->tile_y == 0) {
             Anim_Draw(e->anim, &dp, 1.0f, 1.0f);
         } else {
@@ -1380,11 +1392,15 @@ void BgElem_DrawParallax(BgElem *e, Bg *bg, const DrawParams *dp)
     if ((g_targetBpp != 15 && g_targetBpp != 16) || spr->bpp != 8) {
         return;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    RenderScale_DrawParallax(bg,e,scale_x,scale_y,e->mask==1);
+#else
     if (e->mask == 1) {
         BgElem_DrawParallaxSoftMasked(bg, e, scale_x, scale_y);
     } else {
         BgElem_DrawParallaxSoft(bg, e, scale_x, scale_y);
     }
+#endif
 }
 
 /*

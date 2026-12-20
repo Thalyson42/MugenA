@@ -6,6 +6,7 @@
  * points, which dispatch to the OpenGL renderer or to the software one.
  */
 #include "mugen.h"
+#include "stage_coverage.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 extern SDL_Surface *MUGEN_CDECL zoomSurface(SDL_Surface *src, double zoomx, double zoomy, int smooth);
 #endif
@@ -98,33 +99,11 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
     }
     spr->format = format;
 #ifdef MUGEN_PLATFORM_ANDROID
-    /* Keep the opacity result across both software and GPU sprite storage.
-     * Only images large enough to serve as a stage backdrop are candidates. */
-    if (format == SPRITE_FORMAT_RAW && bpp == 8 && w >= 320 && h >= 240 &&
-        (size_t)w <= size / (size_t)h) {
-        size_t count = (size_t)w * h;
-        size_t transparent = 0, tolerance = count / 100;
-        const unsigned char *indices = data;
-        for (size_t i = 0; i < count && transparent <= tolerance; ++i)
-            transparent += indices[i] == 0;
-        spr->mostly_opaque = transparent <= tolerance;
-    }
-    /* Record rows with no transparent pixels before software or GPU storage. */
-    if (format == SPRITE_FORMAT_RAW && bpp == 8 && w >= 320 && h > 0 && h <= 65535 &&
-        (size_t)w <= size / (size_t)h) {
-        const unsigned char *row = data;
-        int start = -1, band = 0;
-        for (int y = 0; y <= h && band < SPRITE_OPAQUE_BANDS; ++y) {
-            if (y < h && !memchr(row + (size_t)y * w, 0, w)) {
-                if (start < 0) start = y;
-            } else if (start >= 0) {
-                spr->opaque_rows[band][0] = start;
-                spr->opaque_rows[band][1] = y;
-                ++band;
-                start = -1;
-            }
-        }
-    }
+    /* Wide scenery and smaller Hires/tiled panels. Analyse once, before
+     * software storage or GPU upload loses the original alpha information. */
+    if (format==SPRITE_FORMAT_RAW && w>=128 && h>0)
+        StageSpriteOpacity(spr,data,size,bpp);
+
 #endif
 
     if (!(flags & SPRITE_INIT_NO_TEXTURE) && gl && format == SPRITE_FORMAT_RAW) {

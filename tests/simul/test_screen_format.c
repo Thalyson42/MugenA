@@ -1,6 +1,7 @@
 /* Real stage activation, world projection and motif target restoration. */
 #include "mugen.h"
 #include "screen_format.h"
+#include "stage_coverage.h"
 #include "render/render_scale.h"
 #include <stdlib.h>
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
@@ -68,8 +69,110 @@ int Gfx_SetRenderTarget(SpriteSet *target, int index) {
     return 1;
 }
 
+static void test_coverage_geometry(void)
+{
+    StageRect view={0,0,100,100};
+    StageRect panels[]={{0,0,50,100},{50,0,100,50},{50,50,100,100}};
+    CHECK(StageRectsCover(panels,3,view));
+    panels[2].t=50.01;
+    CHECK(!StageRectsCover(panels,3,view));
+    panels[2].t=50;panels[1].l=50.01;
+    CHECK(!StageRectsCover(panels,3,view));
+    unsigned char rgba[8*8*4]={0};
+    for(int i=0;i<64;++i) rgba[i*4+3]=255;
+    Sprite s={.w=8,.h=8};
+    StageSpriteOpacity(&s,rgba,sizeof(rgba),32);
+    CHECK(s.mostly_opaque && s.opaque_rows[0][0]==0 && s.opaque_rows[0][1]==8);
+    rgba[(3*8+4)*4+3]=254;
+    StageSpriteOpacity(&s,rgba,sizeof(rgba),32);
+    CHECK(s.opaque_rows[0][1]==3 && s.opaque_rows[1][0]==4 && s.opaque_rows[1][1]==8);
+    StageSpriteOpacity(&s,rgba,sizeof(rgba)-1,32);
+    CHECK(!s.mostly_opaque && !s.opaque_rows[0][1]); /* truncated data is not read */
+    unsigned char rgb[8*8*3]={0};
+    StageSpriteOpacity(&s,rgb,sizeof(rgb),24);
+    CHECK(s.mostly_opaque && s.opaque_rows[0][1]==8); /* RGB black is not a transparent index */
+    unsigned char indexed[64];memset(indexed,1,sizeof(indexed));indexed[16]=0;
+    StageSpriteOpacity(&s,indexed,sizeof(indexed),8);
+    CHECK(s.opaque_rows[0][1]==2 && s.opaque_rows[1][0]==3);
+}
+
+static void test_composite_stages(void)
+{
+    memset(&game,0,sizeof(game));
+    Stage *st=&game.stage;
+    game.game_width=1280;game.game_height=720;game.motif_coord[0]=1280;
+    st->loaded=1;st->unit=320;st->height=240;st->zoffset=190;st->zoffsetlink=-1;
+    st->startzoom=st->zoomout=st->zoomin=1;st->xscale=st->yscale=1;
+    st->boundleft=-224;st->boundright=224;
+    g_androidAdaptScreen=FORMAT_SMART;g_androidWideWidth=1600;
+    unsigned char *pixels=calloc(800*480,3);CHECK(pixels);
+    Sprite images[3]={{.w=400,.h=240,.x=400},{.w=400,.h=240},{.w=420,.h=260,.x=20,.y=10}};
+    for(int i=0;i<3;++i) StageSpriteOpacity(&images[i],pixels,800*480*3,24);
+    KeyedArraySlot image_slots[]={{.used=1},{.used=1,.key2=1},{.used=1,.key2=2},{0}};
+    KeyedArray image_list={.capacity=3,.count=3,.first=0,.last=2,.elem_size=sizeof(Sprite),
+                          .slots=image_slots,.data=(unsigned char *)images,.cache_size=KEYED_CACHE_SIZE,.cache_pos=KEYED_CACHE_SIZE};
+    SpriteSet set={.sprites=&image_list};
+    BgElem parts[3]={
+        {.enabled=1,.visible=1,.type=BG_TYPE_NORMAL,.mask=1,.sprite=0,.delta_x=-1,.scalestart_x=1,.scalestart_y=1,.width=400,.height=240,.id=1},
+        {.enabled=1,.visible=1,.type=BG_TYPE_NORMAL,.mask=1,.sprite=1,.delta_x=-1,.scalestart_x=1,.scalestart_y=1,.width=400,.height=240,.id=2},
+        {.enabled=1,.visible=1,.type=BG_TYPE_PARALLAX,.id=77}
+    };
+    KeyedArraySlot slots[]={{.used=1},{.used=1},{.used=1}};
+    KeyedArray list={.capacity=3,.first=0,.last=2,.slots=slots,.data=(unsigned char *)parts,.elem_size=sizeof(BgElem)};
+    BgCtrl ctrl={.ids={77,-1}};
+    Bg bg={.sprites=&set,.elems=&list,.ctrls=&ctrl,.ctrl_count=1};
+    st->bg=&bg;
+    CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    /* The same mosaic in a Hires stage must be scaled once, not twice. */
+    st->hires=1;st->xscale=st->yscale=.5;
+    for(int i=0;i<2;++i) {
+        images[i].w=800;images[i].h=480;images[i].x=i?0:800;
+        StageSpriteOpacity(&images[i],pixels,800*480*3,24);
+        parts[i].delta_x=-2;parts[i].width=800;parts[i].height=480;
+    }
+    CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    st->hires=0;st->xscale=st->yscale=1;
+    for(int i=0;i<2;++i) {
+        images[i].w=400;images[i].h=240;images[i].x=i?0:400;
+        StageSpriteOpacity(&images[i],pixels,800*480*3,24);
+        parts[i].delta_x=-1;parts[i].width=400;parts[i].height=240;
+    }
+    AnimElem frames[]={{.time=2,.number=1},{.time=3,.number=2,.dp={.x=20,.y=10,.flags=DRAW_POS}}};
+    KeyedArray elems={.capacity=2,.data=(unsigned char *)frames,.elem_size=sizeof(AnimElem)};
+    AnimAction action={.elems=&elems,.elem_count=2};
+    KeyedArray actions={.capacity=1,.data=(unsigned char *)&action,.elem_size=sizeof(AnimAction)};
+    Anim anim={.actions=&actions};
+    AnimState state={.anim=&anim,.sprites=&set};
+    parts[1].type=BG_TYPE_ANIM;parts[1].anim=&state;
+    CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    /* Changing axis, offsets and facing still preserves common opacity. */
+    frames[1].dp.flags|=DRAW_FLIP;frames[1].dp.flip=DRAW_FLIP_H;frames[1].dp.x=400;
+    CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    /* An actual hole in just one frame must reject the native proof. */
+    images[2].opaque_rows[0][0]=100;
+    CHECK(Stage_Activate(st) && bg.smartfit_backdrop);
+    /* A large authored 640x480 backdrop also covers camera travel and
+     * zoom-out. It does not need the reflected fallback. */
+    parts[0].type=BG_TYPE_NORMAL;parts[0].mask=0;parts[0].delta_x=-1;parts[0].delta_y=-1;
+    parts[0].zoomdelta=1;parts[0].sprite=0;
+    list.capacity=1;list.last=0;
+    images[0]=(Sprite){.w=3000,.h=3200,.x=1500,.y=1600};
+    st->unit=640;st->height=480;st->boundleft=-400;st->boundright=400;st->boundhigh=-1160;
+    st->zoffset=432;st->zoomout=.6;
+    CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    /* A centred, stationary trapezoid can contribute its narrowest span. */
+    parts[0].type=BG_TYPE_PARALLAX;parts[0].centered=1;parts[0].delta_x=0;
+    parts[0].width_top=3000;parts[0].width_bottom=4000;parts[0].yscale_start=1;
+    CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    free(pixels);
+    st->bg=NULL;memset(&game,0,sizeof(game));
+    g_androidAdaptScreen=FORMAT_SMART;
+}
+
 int main(void)
 {
+    test_coverage_geometry();
+    test_composite_stages();
     Sprite art = {.w=320, .h=240};
     DrawParams frame = {.scale_x=3, .scale_y=3, .scale2_x=1, .scale2_y=1,
                         .width_ratio=1, .top_stretch=1, .bottom_stretch=1};
@@ -178,7 +281,7 @@ int main(void)
     KeyedArray back_frames = {.elem_size=sizeof(AnimElem), .data=(unsigned char *)frames};
     KeyedArray front_frames = {.elem_size=sizeof(AnimElem), .data=(unsigned char *)(frames+1)};
     AnimAction sewer_actions[] = {{.elems=&back_frames,.elem_count=1}, {.elems=&front_frames,.elem_count=2}};
-    KeyedArray action_list = {.elem_size=sizeof(AnimAction), .data=(unsigned char *)sewer_actions};
+    KeyedArray action_list = {.capacity=2,.elem_size=sizeof(AnimAction), .data=(unsigned char *)sewer_actions};
     Anim sewer_anim = {.actions=&action_list};
     AnimState back = {.anim=&sewer_anim,.sprites=&tile_set};
     AnimState front = {.anim=&sewer_anim,.sprites=&tile_set,.action=1};
@@ -206,7 +309,8 @@ int main(void)
     CHECK(Stage_Activate(stage) && game.game_coord[0] == 1600);
     CHECK(!sewer.smartfit_backdrop);
     tiles[2].opaque_rows[2][0] = 430;
-    CHECK(Stage_Activate(stage) && game.game_coord[0] == 960);
+    CHECK(Stage_Activate(stage) && game.game_coord[0] == 1600);
+    CHECK(sewer.smartfit_backdrop==&scenery[0]);
 
     /* The output stays 20:9 while the menu reallocates its render target. */
     game.motif_coord[1] = 720;

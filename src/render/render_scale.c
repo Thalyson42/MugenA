@@ -58,6 +58,17 @@ static void Leave(Raster r)
     g_clipW=r.cw; g_clipH=r.ch; g_clipRowSkip=r.skip;
     --nesting;
 }
+/* Software parallax writes rows directly, bypassing Sprite_Draw. Keep its
+ * local element copy and target stride in physical pixels for that call. */
+void RenderScale_DrawParallax(Bg *bg,BgElem *element,float sx,float sy,int masked)
+{
+    Raster r=Enter();
+    BgElem draw=*element;
+    if(r.active) {draw.scale_x=(float)(draw.scale_x*r.x);draw.scale_y=(float)(draw.scale_y*r.y);}
+    if(masked) BgElem_DrawParallaxSoftMasked(bg,&draw,sx,sy);
+    else BgElem_DrawParallaxSoft(bg,&draw,sx,sy);
+    Leave(r);
+}
 static int X(Raster r, int x) { return r.active ? (int)floor(x*r.x+.5) : x; }
 static int Y(Raster r, int y) { return r.active ? (int)floor(y*r.y+.5) : y; }
 static void ScaledSprite(SpriteSet *set, int sprite, const DrawParams *dp)

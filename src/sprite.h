@@ -33,7 +33,7 @@
 #define SPRITE_SOFT_BPP         16
 
 #ifdef MUGEN_PLATFORM_ANDROID
-#define SPRITE_OPAQUE_BANDS 4
+#define SPRITE_OPAQUE_BANDS 8
 #endif
 
 typedef struct Sprite {
@@ -53,7 +53,7 @@ typedef struct Sprite {
     float scale_x;          /* 0x34 >1 when the texture was downscaled */
     float scale_y;          /* 0x38 */
 #ifdef MUGEN_PLATFORM_ANDROID
-    int mostly_opaque;      /* almost all indices are nonzero before texture upload */
+    int mostly_opaque;      /* at least 99% of pixels are fully opaque before upload */
     unsigned short opaque_rows[SPRITE_OPAQUE_BANDS][2]; /* full-width [start, end) opaque bands */
 #endif
 } Sprite;

@@ -121,6 +121,22 @@ Os formatos offline são **Smart Fit**, **4:3**, **16:9** e **19.5:9**. Original
 
 Teste Arctic com o movimento do chão após cerca de 19 segundos e Daily Bugle durante as trocas de camadas após cerca de 35 segundos e os movimentos posteriores do cenário. Verifique também os dois cantos, saltos, especiais que substituem o fundo e partidas online com formatos offline diferentes salvos nos aparelhos.
 
+### Compatibilidade de cenários
+
+A análise de cobertura combina faixas opacas de imagens normais e animadas. Painéis adjacentes com o mesmo movimento são unidos antes de avaliar os limites da câmera. Quadros de animação podem ter dimensões, eixos, offsets e orientação diferentes. Só a região opaca comum a todos os quadros conta como cobertura garantida.
+
+A verificação considera a escala do cenário, o formato Hires e o intervalo de zoom definido no DEF. Cada intervalo aceito usa a interseção dos limites de desenho em toda sua extensão. Quando necessário, o intervalo de câmera/zoom é subdividido, com orçamento limitado de verificações para evitar análise excessiva no carregamento. Controles sobre decorações independentes não invalidam automaticamente as outras camadas.
+
+A opacidade é registrada antes de enviar a textura à GPU ou converter seu armazenamento. Índice zero é transparente em imagens indexadas, RGB é opaco e RGBA exige alpha 255 para garantir cobertura. A análise armazena até oito faixas opacas de largura completa por sprite. Transparência parcial não é tratada como cobertura garantida.
+
+O preenchimento de apoio também pode usar um fundo animado, acompanhando o quadro atual, seus offsets e flips. O cálculo de escala dos fundos Hires foi corrigido para não aplicar a redução duas vezes. O piso parallax do System agora usa a resolução física local durante o desenho das linhas, mantendo as coordenadas originais da luta.
+
+O log `Stage view:` registra a largura pedida, a largura visível e o caminho usado. `composite` indica cobertura confirmada pela composição, `reflected` indica apoio refletido, `width-check` indica a verificação simples de largura e `unverified` indica que a visão fixa foi preservada sem confirmação de cobertura nativa. No online a decisão visual nunca modifica o campo de visão compartilhado.
+
+Casos com 3D, janelas de recorte, positionlink, controladores que mudam a cobertura e interpolações complexas continuam conservadores. Nem toda máscara pode ser representada pelas faixas armazenadas. Isso pode exigir preenchimento ou uma visão menor no Smart Fit offline. O código não presume compatibilidade universal.
+
+Testes automatizados cobrem mosaicos RGB, lacunas reais em RGBA, animações com eixos/offsets/flips diferentes, Hires, zoom autoral, um parallax centrado estático e a composição animada do tipo ManhattanSewer. O desenho parallax do System também é verificado em 540p, 720p, 900p e 1080p sem alterar os hashes da luta. Validar nos aparelhos os cenários enviados, incluindo cantos, saltos altos, especiais e mudanças tardias de animação.
+
 ## Melhorias planejadas do netcode
 
 O host via EOS escolhe o atraso durante a seleção. O protocolo 10 permite recuperar divergências transitórias em LAN e EOS.

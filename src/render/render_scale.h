@@ -4,6 +4,9 @@
 #ifdef MUGEN_PLATFORM_ANDROID
 struct Renderer;
 struct SpriteSet;
+struct Bg;
+struct BgElem;
+void RenderScale_DrawParallax(struct Bg *bg,struct BgElem *element,float sx,float sy,int masked);
 const struct Renderer *RenderScale_Wrap(const struct Renderer *backend);
 void RenderScale_SetTarget(struct SpriteSet *target, int logical_w, int logical_h, int pixel_w, int pixel_h);
 void RenderScale_Reset(void);
