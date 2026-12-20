@@ -15,6 +15,8 @@ typedef struct { size_t from, to; } Range;
 static const Range g_ranges[] = {
     RANGE(bg_palfx_def, palgroup_200_palfx),            /* PalFX definitions of the stage / screen */
     RANGE(frames, frames),
+    RANGE(teams, match_members),
+    RANGE(draw_offset_y, stage_zoffset),
     RANGE(fade, fade),  /* Round_RunState waits for the intro fade to finish */
     RANGE(round_reset_pending, round_reset_pending),
     RANGE(session_rng, session_rng_mul),
@@ -81,7 +83,7 @@ static int KaLoad(R *r, KeyedArray *a, const unsigned char **old_base, size_t *b
 
     *old_base = NULL; *bytes = 0;
     if (r->err) return r->err;
-    if (!present) return ONLINE_STATE_OK;
+    if (!present) { if (a) r->err = ONLINE_STATE_MISMATCH; return r->err; }
     if (a == NULL) { r->err = ONLINE_STATE_MISMATCH; return r->err; }
     h = Rget(r, sizeof(*a));
     if (h == NULL) return r->err;
@@ -193,12 +195,170 @@ static void LoadVisuals(R *r, GameVars *g)
     }
 }
 
+static void SaveDrawList(W *w, const SysDrawList *list)
+{
+    size_t i;
+    if (list == NULL) {
+        Wu32(w, 0);
+    } else {
+        const SysDrawList *l = list;
+        Wu32(w, (uint32_t)l->capacity + 1);
+        Wu32(w, (uint32_t)l->count);
+        Wput(w, l->items, (size_t)l->capacity * sizeof(SysDrawItem));
+        for (i = 0; i < (size_t)l->capacity; i++) Wput(w, l->items[i].anim, sizeof(AnimState));
+    }
+}
+
+static void LoadDrawList(R *r, SysDrawList *list)
+{
+    size_t i;
+    if (!r->err) {
+        uint32_t cap = Ru32(r);
+        SysDrawList *l = list;
+        if (!r->err && cap == 0) {
+            if (l != NULL) r->err = ONLINE_STATE_MISMATCH;
+        } else if (!r->err) {
+            if (l == NULL || (uint32_t)l->capacity + 1 != cap) {
+                r->err = ONLINE_STATE_MISMATCH;
+            } else {
+                /* Keep live slot ownership. Online removal retains the private
+                 * SpriteSet, but an earlier offline match may have released it. */
+                l->count = (int)Ru32(r);
+                for (i = 0; i < (size_t)l->capacity && !r->err; i++) {
+                    SysDrawItem *item = &l->items[i];
+                    SpriteSet *owned = item->sprites;
+                    AnimState *anim = item->anim;
+                    ReadInto(r, item, sizeof(*item));
+                    item->sprites = owned;
+                    item->anim = anim;
+                }
+                for (i = 0; i < (size_t)l->capacity && !r->err; i++)
+                    ReadInto(r, l->items[i].anim, sizeof(AnimState));
+            }
+        }
+    }
+}
+
+/* Background assets and layout live for the match. Only playback and controller
+ * state are rewound; render caches and GPU resources retain their live ownership. */
+#define BG_RUNTIME_FROM offsetof(BgElem, enabled)
+#define BG_RUNTIME_SIZE (offsetof(BgElem, anim) - BG_RUNTIME_FROM)
+
+static void SaveBackground(W *w, const Bg *bg)
+{
+    Wu32(w, bg != NULL);
+    if (!bg) return;
+    Wput(w, &bg->ticks, sizeof(bg->ticks));
+    Wu32(w, bg->ctrl_count);
+    for (int i = 0; i < bg->ctrl_count; ++i) Wu32(w, bg->ctrls[i].timer);
+    KeyedArray *a = bg->elems;
+    Wu32(w, a ? a->capacity : 0);
+    for (int i = 0; a && i < a->capacity; ++i) {
+        Wu32(w, a->slots[i].used);
+        if (!a->slots[i].used) continue;
+        BgElem *e = (BgElem *)(a->data + (size_t)i * a->elem_size);
+        Wput(w, (char *)e + BG_RUNTIME_FROM, BG_RUNTIME_SIZE);
+        Wput(w, &e->action, sizeof(e->action));
+        Wu32(w, e->anim != NULL);
+        if (e->anim) Wput(w, e->anim, sizeof(*e->anim));
+    }
+}
+
+static void LoadBackground(R *r, Bg *bg)
+{
+    if (Ru32(r) != (uint32_t)(bg != NULL)) { r->err = ONLINE_STATE_MISMATCH; return; }
+    if (!bg || r->err) return;
+    ReadInto(r, &bg->ticks, sizeof(bg->ticks));
+    if (Ru32(r) != (uint32_t)bg->ctrl_count) { r->err = ONLINE_STATE_MISMATCH; return; }
+    for (int i = 0; i < bg->ctrl_count; ++i) bg->ctrls[i].timer = (int)Ru32(r);
+    KeyedArray *a = bg->elems;
+    if (Ru32(r) != (uint32_t)(a ? a->capacity : 0)) { r->err = ONLINE_STATE_MISMATCH; return; }
+    for (int i = 0; a && i < a->capacity && !r->err; ++i) {
+        if (Ru32(r) != (uint32_t)a->slots[i].used) { r->err = ONLINE_STATE_MISMATCH; return; }
+        if (!a->slots[i].used) continue;
+        BgElem *e = (BgElem *)(a->data + (size_t)i * a->elem_size);
+        ReadInto(r, (char *)e + BG_RUNTIME_FROM, BG_RUNTIME_SIZE);
+        ReadInto(r, &e->action, sizeof(e->action));
+        if (Ru32(r) != (uint32_t)(e->anim != NULL)) { r->err = ONLINE_STATE_MISMATCH; return; }
+        if (e->anim) ReadInto(r, e->anim, sizeof(*e->anim));
+    }
+}
+
+/* glTF playback also runs during Stage_UpdateBgCamera. Float channels can
+ * animate materials/lights outside the node array; preserve those targets too. */
+static void SaveModel(W *w)
+{
+    Model *m = g_stage3d.model;
+    Wu32(w, m != NULL);
+    if (!m) return;
+    Wu32(w, g_stage3d.time);
+    Wu32(w, m->anim_count); Wu32(w, m->node_count);
+    for (int i = 0; i < m->anim_count; ++i) {
+        ModelAnim *a = &m->anims[i];
+        Wput(w, &a->time, sizeof(a->time)); Wu32(w, a->loop); Wu32(w, a->enabled);
+        for (int k = 0; k < a->channel_count; ++k) {
+            ModelChannel *c = &a->channels[k];
+            if (c->path == MODEL_PATH_FLOATS) Wput(w, c->target, c->comps * sizeof(float));
+        }
+    }
+    for (int i = 0; i < m->node_count; ++i) {
+        ModelNode *n = &m->nodes[i];
+        Wput(w, n, sizeof(*n));
+        if (n->anim_weights) Wput(w, n->anim_weights, n->weight_count * sizeof(float));
+    }
+}
+
+static void LoadModel(R *r)
+{
+    Model *m = g_stage3d.model;
+    if (Ru32(r) != (uint32_t)(m != NULL)) { r->err = ONLINE_STATE_MISMATCH; return; }
+    if (!m || r->err) return;
+    g_stage3d.time = (int)Ru32(r);
+    uint32_t anims = Ru32(r), nodes = Ru32(r);
+    if (anims != (uint32_t)m->anim_count || nodes != (uint32_t)m->node_count) { r->err = ONLINE_STATE_MISMATCH; return; }
+    for (int i = 0; i < m->anim_count; ++i) {
+        ModelAnim *a = &m->anims[i];
+        ReadInto(r, &a->time, sizeof(a->time)); a->loop = (int)Ru32(r); a->enabled = (int)Ru32(r);
+        for (int k = 0; k < a->channel_count; ++k) {
+            ModelChannel *c = &a->channels[k];
+            if (c->path == MODEL_PATH_FLOATS) ReadInto(r, c->target, c->comps * sizeof(float));
+        }
+    }
+    for (int i = 0; i < m->node_count && !r->err; ++i) {
+        ModelNode *n = &m->nodes[i];
+        ReadInto(r, n, sizeof(*n));
+        if (n->anim_weights) ReadInto(r, n->anim_weights, n->weight_count * sizeof(float));
+        n->changed = 1;
+    }
+    /* Morph buffers may still contain a later predicted pose. */
+    for (int i = 0; i < m->prim_count; ++i) m->prims[i].applied_count = -1;
+}
+
+static size_t KaReserve(const KeyedArray *a)
+{
+    return 4 + (a ? sizeof(*a) + KaSlotBytes(a) + KaDataBytes(a) : 0);
+}
+
 size_t OnlineState_Reserve(void)
 {
     GameVars *g = g_game;
     size_t n = 64, i;
 
     for (i = 0; i < RANGE_COUNT; i++) n += g_ranges[i].to - g_ranges[i].from;
+    Bg *bg = g->stage_bg;
+    if (bg) n += 16 + bg->ctrl_count * 4 + (bg->elems ? bg->elems->capacity : 0) *
+        (12 + BG_RUNTIME_SIZE + sizeof(AnimState));
+    Model *m = g_stage3d.model;
+    if (m) {
+        n += 16 + m->anim_count * 12;
+        for (int j = 0; j < m->anim_count; ++j)
+            for (int k = 0; k < m->anims[j].channel_count; ++k) {
+                ModelChannel *c = &m->anims[j].channels[k];
+                if (c->path == MODEL_PATH_FLOATS) n += c->comps * sizeof(float);
+            }
+        for (int j = 0; j < m->node_count; ++j)
+            n += sizeof(ModelNode) + m->nodes[j].weight_count * sizeof(float);
+    }
     n += 16 * sizeof(int) + sizeof(g_palFx) + sizeof(s_screen->palgroup_masks);
     KeyedArray *pool = g->afterimages;
     for (int k = 0; pool && k < pool->capacity; ++k) {
@@ -208,15 +368,22 @@ size_t OnlineState_Reserve(void)
     for (i = 0; i <= (size_t)g->player_slots && i < MUGEN_PLAYERS_ARRAY; i++) {
         Player *p = g->players[i];
         if (p == NULL) { n += 8; continue; }
-        n += sizeof(Player) + sizeof(AnimState) + 64;
+        n += sizeof(Player) + sizeof(AnimState) + sizeof(ProjectileList) + 64;
         n += 2 * ((size_t)g->player_slots + 1) * sizeof(int);
-        if (p->targets) n += sizeof(KeyedArray) + 4 * (sizeof(KeyedArraySlot) + sizeof(TargetEntry)) * 8;
+        n += KaReserve(p->ai_data.tables[0]) + KaReserve(p->ai_data.tables[1]);
+        if (p->targets) {
+            int cap = p->targets->capacity > 32 ? p->targets->capacity : 32;
+            n += sizeof(KeyedArray) + (size_t)(cap + 1) * (sizeof(KeyedArraySlot) + sizeof(TargetEntry));
+        }
         if (ProjList(p)) {
             int cap = g->player_projectile_max > 0 ? g->player_projectile_max : 8;
+            if (cap < ProjList(p)->capacity) cap = ProjList(p)->capacity;
             n += sizeof(KeyedArray) + (size_t)(cap + 1) * (sizeof(KeyedArraySlot) + sizeof(Projectile));
         }
     }
     if (g->explods != NULL) n += 16 + (size_t)g->explods->capacity * (sizeof(SysDrawItem) + sizeof(AnimState));
+    if (g->sysexplods != NULL) n += 16 + (size_t)g->sysexplods->capacity * (sizeof(SysDrawItem) + sizeof(AnimState));
+    n += KaReserve(g->anims ? g->anims->list : NULL);
     return n + n / 4;
 }
 
@@ -238,6 +405,8 @@ int OnlineState_Save(void *buf, size_t cap)
     Wu32(&w, (uint32_t)g_nokoLatch);
     Wu32(&w, (uint32_t)g_helperCreatedFlag);
     SaveVisuals(&w, g);
+    SaveBackground(&w, g->stage_bg);
+    SaveModel(&w);
     for (i = 0; i <= (size_t)slots && i < MUGEN_PLAYERS_ARRAY; i++) {
         Player *p = g->players[i];
         if (p == NULL) { Wu32(&w, 0); continue; }
@@ -250,18 +419,14 @@ int OnlineState_Save(void *buf, size_t cap)
         if (p->hit_pending) Wput(&w, p->hit_pending, hit_bytes);
         Wu32(&w, p->anim != NULL);
         if (p->anim) Wput(&w, p->anim, sizeof(AnimState));
+        if (p->projectiles) Wput(&w, p->projectiles, sizeof(ProjectileList));
         KaSave(&w, p->targets);
         KaSave(&w, ProjList(p));
+        for (int t = 0; t < 2; ++t) KaSave(&w, p->ai_data.tables[t]);
     }
-    if (g->explods == NULL) {
-        Wu32(&w, 0);
-    } else {
-        SysDrawList *l = g->explods;
-        Wu32(&w, (uint32_t)l->capacity + 1);
-        Wu32(&w, (uint32_t)l->count);
-        Wput(&w, l->items, (size_t)l->capacity * sizeof(SysDrawItem));
-        for (i = 0; i < (size_t)l->capacity; i++) Wput(&w, l->items[i].anim, sizeof(AnimState));
-    }
+    SaveDrawList(&w, g->explods);
+    SaveDrawList(&w, g->sysexplods);
+    KaSave(&w, g->anims ? g->anims->list : NULL);
     Wu32(&w, MAGIC);
     return w.err;
 }
@@ -293,6 +458,8 @@ int OnlineState_Load(const void *buf, size_t len)
     g_nokoLatch = (int)Ru32(&r);
     g_helperCreatedFlag = (int)Ru32(&r);
     LoadVisuals(&r, g);
+    LoadBackground(&r, g->stage_bg);
+    LoadModel(&r);
     for (i = 0; i <= (size_t)slots && i < MUGEN_PLAYERS_ARRAY && !r.err; i++) {
         Player *p = g->players[i];
         uint32_t present = Ru32(&r);
@@ -320,35 +487,32 @@ int OnlineState_Load(const void *buf, size_t len)
         }
         {
             const unsigned char *ob; size_t nb;
+            if (p->projectiles) ReadInto(&r, p->projectiles, sizeof(ProjectileList));
             KaLoad(&r, p->targets, &ob, &nb);
             KaLoad(&r, ProjList(p), &ob, &nb);
             if (!r.err) FixProjectiles(ProjList(p), ob, nb);
-        }
-    }
-    if (!r.err) {
-        uint32_t cap = Ru32(&r);
-        SysDrawList *l = g->explods;
-        if (!r.err && cap == 0) {
-            if (l != NULL) r.err = ONLINE_STATE_MISMATCH;
-        } else if (!r.err) {
-            if (l == NULL || (uint32_t)l->capacity + 1 != cap) {
-                r.err = ONLINE_STATE_MISMATCH;
-            } else {
-                /* Keep live slot ownership. Online removal retains the private
-                 * SpriteSet, but an earlier offline match may have released it. */
-                l->count = (int)Ru32(&r);
-                for (i = 0; i < (size_t)l->capacity && !r.err; i++) {
-                    SysDrawItem *item = &l->items[i];
-                    SpriteSet *owned = item->sprites;
-                    AnimState *anim = item->anim;
-                    ReadInto(&r, item, sizeof(*item));
-                    item->sprites = owned;
-                    item->anim = anim;
+            const unsigned char *bases[2]; size_t sizes[2];
+            for (int t = 0; t < 2; ++t) KaLoad(&r, p->ai_data.tables[t], &bases[t], &sizes[t]);
+            if (!r.err) {
+                AiMove **refs[52] = { &p->ai_state.move, &p->ai_state.current };
+                for (int c = 0; c < 50; ++c) refs[c + 2] = &p->ai_state.candidates[c];
+                for (int c = 0; c < 52; ++c) {
+                    for (int t = 0; t < 2; ++t) {
+                        KeyedArray *a = p->ai_data.tables[t];
+                        if (a && bases[t] && (uintptr_t)*refs[c] - (uintptr_t)bases[t] < sizes[t]) {
+                            Reloc((void **)refs[c], bases[t], sizes[t], a->data);
+                            break;
+                        }
+                    }
                 }
-                for (i = 0; i < (size_t)l->capacity && !r.err; i++)
-                    ReadInto(&r, l->items[i].anim, sizeof(AnimState));
             }
         }
+    }
+    LoadDrawList(&r, g->explods);
+    LoadDrawList(&r, g->sysexplods);
+    {
+        const unsigned char *ob; size_t nb;
+        KaLoad(&r, g->anims ? g->anims->list : NULL, &ob, &nb);
     }
     if (!r.err && Ru32(&r) != MAGIC) r.err = ONLINE_STATE_CORRUPT;
     return r.err;
@@ -369,6 +533,36 @@ static void H(Hs *s, const void *d, size_t n)
 #define DBGH(s, label) ((void)0)
 #endif
 #define HV(s, v) do { __typeof__(v) t_ = (v); H(s, &t_, sizeof(t_)); } while (0)
+
+static void HashMember(Hs *s, const TeamMember *m)
+{
+    HV(s, m->mode); HV(s, m->simul_mode); HV(s, m->count);
+    for (int i = 0; i < m->count && i < 4; ++i) {
+        const TeamSlot *slot = &m->slots[i];
+        /* select.def order is local; the handshake verifies character content. */
+        HV(s, slot->player); HV(s, slot->pal); HV(s, slot->side); HV(s, slot->ai);
+    }
+}
+
+static void HashAi(Hs *s, const Player *p)
+{
+    const AiState *a = &p->ai_state;
+    H(s, a, offsetof(AiState, move));
+    HV(s, a->move ? a->move->state_no : -1);
+    HV(s, a->move_statetype); HV(s, a->move_started);
+    HV(s, a->current ? a->current->state_no : -1);
+    HV(s, a->threat_owner ? a->threat_owner->id : -1);
+    H(s, &a->threat, sizeof(a->threat));
+    HV(s, a->threat_valid); HV(s, a->threat_ticks); HV(s, a->no_threat_ticks);
+    HV(s, a->cooldown); HV(s, a->guard_crouch); HV(s, a->candidate_count);
+    for (int i = 0; i < a->candidate_count && i < 50; ++i) HV(s, a->candidates[i] ? a->candidates[i]->state_no : -1);
+    HV(s, a->msg_count); HV(s, a->state_msg_sent);
+    for (int i = 0; i < a->msg_count && i < 10; ++i) {
+        HV(s, a->msgs[i].from ? a->msgs[i].from->id : -1);
+        HV(s, a->msgs[i].type); HV(s, a->msgs[i].value);
+    }
+    H(s, &p->ai_record, sizeof(p->ai_record));
+}
 
 static void HashProjectile(Hs *s, const Projectile *pr)
 {
@@ -471,6 +665,27 @@ uint32_t OnlineState_Hash(void)
     HV(&s, g->draws); HV(&s, g->match_rng); HV(&s, g->session_rng); HV(&s, g->slow_counter); HV(&s, g->pause_kind);
     for (k = 0; k < 2; k++) { HV(&s, g->pauses[k][6]); HV(&s, g->pauses[k][5]); }
     HV(&s, g->camera_x); HV(&s, g->camera_y); HV(&s, g->screen_left); HV(&s, g->screen_right); HV(&s, g->camera_zoom);
+    for (int t = 0; t < 2; ++t) {
+        const TeamSel *team = &g->teams[t];
+        HV(&s, team->cur_member); HV(&s, team->member_count); HV(&s, team->char_count);
+        for (int m = 0; m < team->member_count && m < 4; ++m) HashMember(&s, &team->members[m]);
+        H(&s, team->member_data, sizeof(team->member_data));
+        H(&s, &team->recovery_base, sizeof(*team) - offsetof(TeamSel, recovery_base));
+        HashMember(&s, &g->match_members[t]);
+    }
+    HV(&s, g->draw_offset_y);
+    /* Do not hash background draw coordinates, textures, mapped colours or GPU caches. */
+    Bg *bg = g->stage_bg;
+    if (bg) {
+        HV(&s, bg->ticks);
+        for (int c = 0; c < bg->ctrl_count; ++c) HV(&s, bg->ctrls[c].timer);
+        KeyedArray *a = bg->elems;
+        for (int c = 0; a && c < a->capacity; ++c) if (a->slots[c].used) {
+            BgElem *e = (BgElem *)(a->data + (size_t)c * a->elem_size);
+            H(&s, (char *)e + BG_RUNTIME_FROM, BG_RUNTIME_SIZE); HV(&s, e->action);
+            if (e->anim) { HV(&s, e->anim->action); HV(&s, e->anim->elem_index); HV(&s, e->anim->time); HV(&s, e->anim->ticks); }
+        }
+    }
     HV(&s, g->hitdef_serial); HV(&s, g->player_id_next);
     for (k = 0; k < 2; k++) { HV(&s, g->combo[k].hits); HV(&s, g->combo[k].timer); }
     DBGH(&s, "game");
@@ -492,6 +707,17 @@ uint32_t OnlineState_Hash(void)
         size_t hit_bytes = ((size_t)g->player_slots + 1) * sizeof(int);
         if (p->hit_ids) H(&s, p->hit_ids, hit_bytes);
         if (p->hit_pending) H(&s, p->hit_pending, hit_bytes);
+        H(&s, p->sctrl_wait, sizeof(p->sctrl_wait));
+        HashAi(&s, p);
+        H(&s, p->ai_data.bounds, sizeof(p->ai_data.bounds));
+        for (int t = 0; t < 2; ++t) {
+            KeyedArray *a = p->ai_data.tables[t];
+            HV(&s, a ? a->count : 0);
+            for (int c = 0; a && c < a->capacity; ++c) if (a->slots[c].used) {
+                HV(&s, a->slots[c].key1); HV(&s, a->slots[c].key2);
+                H(&s, a->data + (size_t)c * a->elem_size, sizeof(AiMove));
+            }
+        }
         DBGH(&s, "player scalars");
         pl = ProjList(p);
         if (pl) {

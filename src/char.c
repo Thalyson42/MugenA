@@ -13,6 +13,9 @@
  */
 #include "mugen.h"
 #include "fight_extras.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 #define LUA_REGISTRYINDEX   (-10000)
 #define LUA_TTABLE          5
@@ -2030,7 +2033,12 @@ Player *Player_Create(CharData *c)
         p->ai_level = Player_GetAiLevel();
         if (p->ai_learn) {
             Ai_Reset(&p->ai_data);
-            Ai_Merge(&p->ai_data, &c->ai);
+            /* Local .aib history differs between devices and is not match content.
+             * Online starts empty on both peers, then learns deterministically. */
+#ifdef MUGEN_PLATFORM_ANDROID
+            if (!Online_Active())
+#endif
+                Ai_Merge(&p->ai_data, &c->ai);
         }
     } else {
         p->projectiles = Projectiles_Create(g_game->player_projectile_max, NULL, NULL);

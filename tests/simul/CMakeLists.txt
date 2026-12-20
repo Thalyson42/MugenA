@@ -36,9 +36,24 @@ target_link_options(screen_format_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME screen_format_tests COMMAND screen_format_tests)
 
 add_executable(online_state_tests test_online_state.c
+    "${ROOT}/src/bg.c" "${ROOT}/src/keyedarray.c" "${ROOT}/src/model.c"
     "${ROOT}/src/explod.c" "${ROOT}/src/console.c" "${ROOT}/src/playerinput.c" "${ROOT}/src/online_state.c" "${ROOT}/src/rollback.c" "${ROOT}/src/render/render_scale.c")
+# model.c includes embedded shaders even when this test only calls CPU playback.
+set(state_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/state-shaders")
+file(MAKE_DIRECTORY "${state_shader_dir}")
+foreach(shader model.vert model.frag shadow.vert shadow.frag env.vert env_panorama.frag env_filter.frag)
+    string(REPLACE "." "_" shader_var "g_shader_${shader}")
+    set(shader_out "${state_shader_dir}/${shader}.h")
+    add_custom_command(OUTPUT "${shader_out}"
+        COMMAND "${CMAKE_COMMAND}" -DIN=${ROOT}/src/shaders/${shader} -DOUT=${shader_out}
+            -DNAME=${shader_var} -P "${ROOT}/cmake/EmbedShader.cmake"
+        DEPENDS "${ROOT}/src/shaders/${shader}" "${ROOT}/cmake/EmbedShader.cmake" VERBATIM)
+    target_sources(online_state_tests PRIVATE "${shader_out}")
+endforeach()
+target_include_directories(online_state_tests PRIVATE "${state_shader_dir}")
 target_compile_options(online_state_tests PRIVATE -ffunction-sections -fdata-sections)
-target_link_options(online_state_tests PRIVATE -Wl,--gc-sections)
+target_link_options(online_state_tests PRIVATE -Wl,--gc-sections
+    -Wl,--wrap=BgElem_DrawParallaxSoft,--wrap=BgElem_DrawParallaxSoftMasked)
 add_test(NAME online_state_tests COMMAND online_state_tests)
 
 foreach(test engine_tests motif_tests pause_tests screen_format_tests online_state_tests)

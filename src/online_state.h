@@ -7,7 +7,7 @@
  *
  * Save / Load work on the same device: pointers to objects that live for the whole match (characters,
  * animations, other players) are kept as they are; allocated parts that change during the fight
- * (targets, projectiles) are copied and re-created. The hash covers values only (no pointers), so it
+ * (targets, projectiles, AI tables and stage/effect playback) are copied and restored. The hash covers values only (no pointers), so it
  * is identical on both devices when the simulations agree.
  *
  * Active afterimage rings and screen PalFX are restored locally. Explods keep their live
@@ -34,11 +34,11 @@ size_t OnlineState_Reserve(void);
 /* Writes the snapshot into buf (cap bytes). Returns ONLINE_STATE_OK or a negative code. */
 int OnlineState_Save(void *buf, size_t cap);
 int OnlineState_Load(const void *buf, size_t len);
-/* Pointer-free fields for protocol 7. The packet layer encodes each word. */
+/* Pointer-free recovery fields for the current protocol. The packet layer encodes each word. */
 int OnlineState_Export(void *user, uint32_t *words, int capacity);
 int OnlineState_Import(void *user, const uint32_t *words, int count);
 
-/* Value-only hash of everything that decides the outcome of the fight. */
+/* Value-only diagnostics of the covered simulation fields; see docs/online/STATE_AUDIT.md. */
 uint32_t OnlineState_Hash(void);
 
 #endif

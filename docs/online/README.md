@@ -1,6 +1,6 @@
 # Online com rollback
 
-Atualize os dois aparelhos para o protocolo 10. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Usem a mesma dificuldade e as mesmas regras de equipe.
+Atualize os dois aparelhos para o protocolo 11. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Usem a mesma dificuldade e as mesmas regras de equipe.
 
 - **Single** — 1v1.
 - **Simul** — 2v2, 3v3 ou 4v4. Cada pessoa controla o primeiro lutador do seu lado, com parceiros da CPU.
@@ -99,12 +99,12 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 1. Durante a luta online, a remoção de um explod preserva o SpriteSet privado do slot para reutilização. O limite continua sendo a capacidade da lista. O snapshot restaura os campos de ownpal, RemapPal e PalFX. Os sprites de desenho pertencem ao personagem ou ao fightfx. Os testes cobrem remoção por dono, por golpe, por índice e limpeza da lista, seguida de reutilização e rollback.
 2. Os rastros ativos recuperam o histórico de quadros e o vínculo com o projétil. Os efeitos dos grupos ficam em Player e GameVars. O contador de série do renderizador continua avançando para evitar reutilização de identificadores. Validar em aparelhos com golpes que usam AfterImage e AllPalFX.
-3. Conferir se `Players_*`, `Pause`, `Camera_Update` e `Round_*` guardam estado em variaveis `static` (so `g_nokoLatch` e `g_helperCreatedFlag` foram incluidos).
+3. A revisão dos caminhos de round, jogadores, helpers, comandos, IA e câmera não encontrou outro contador estático de simulação além dos dois já capturados. Foram corrigidas omissões em cenários, IA, times e efeitos. Veja a [auditoria de estados](STATE_AUDIT.md), com cobertura, testes e limites.
 4. O motor inicializa Lua e popula as constantes de `CharData.lua_ref` no carregamento. A simulação atual não executa scripts Lua de personagem por quadro. A fila do console descarta comandos locais, inclusive `lexec`, durante a partida online. Se forem adicionados callbacks Lua por quadro, o estado mutável desses scripts precisará de suporte próprio antes de habilitá-los no online.
 
 ## Fit device
 
-No Android, a simulação online usa coordenadas fixas 1560×720 e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 10 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução de renderização agora é local. A escala só é aplicada às operações de desenho do rasterizador, sem alterar GameVars, as coordenadas da câmera ou os parâmetros originais dos sprites. O destino físico usa a altura escolhida no Options e largura proporcional a 19,5:9.
+No Android, a simulação online usa coordenadas fixas 1560×720 e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 11 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução de renderização agora é local. A escala só é aplicada às operações de desenho do rasterizador, sem alterar GameVars, as coordenadas da câmera ou os parâmetros originais dos sprites. O destino físico usa a altura escolhida no Options e largura proporcional a 19,5:9.
 
 | Opção local | Imagem renderizada online | Coordenadas da simulação |
 |---|---|---|
@@ -139,7 +139,7 @@ Testes automatizados cobrem mosaicos RGB, lacunas reais em RGBA, animações com
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 10 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 11 permite recuperar divergências transitórias em LAN e EOS.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -150,7 +150,7 @@ O host via EOS escolhe o atraso durante a seleção. O protocolo 10 permite recu
 - [x] Restaurar rastros de movimento, máscaras de tela e PalFX global no rollback local.
 - [x] Preservar a alocação privada dos explods e testar a restauração de remapeamento e PalFX.
 - [x] Isolar comandos locais do console e verificar o uso atual de Lua durante a simulação.
-- [ ] Ampliar a revisão de estado estático do motor com base nos logs de divergências persistentes.
+- [x] Revisar os caminhos restantes de estado do motor e ampliar snapshots de cenário, IA, times e efeitos. [Cobertura e limites](STATE_AUDIT.md); validação com conteúdo real continua necessária.
 - [x] Tentar resync automático a partir do último checkpoint comum, repetindo os comandos confirmados e verificando os hashes.
 - [x] Transferir campos do estado do host quando o replay falha e verificar o hash da luta antes de continuar.
 - [x] Mostrar RESYNCING durante a recuperação, registrar as tentativas e desconectar se o limite de tempo ou de tentativas for atingido.
@@ -243,7 +243,7 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 10. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 11. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
 O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade de até oito lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
 

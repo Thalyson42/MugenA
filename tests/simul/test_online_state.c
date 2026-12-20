@@ -15,6 +15,13 @@
 
 GameVars *g_game;
 PalFx g_palFx;
+Stage3D g_stage3d;
+/* BG controller/update code is real; artwork is replaced with a playback clock. */
+int Anim_Step(AnimState *a) { a->ticks++; a->time++; return 1; }
+int Anim_SetAction(AnimState *a, int action) { a->action = action; return 1; }
+void Anim_Reset(AnimState *a) { a->ticks = a->time = 0; }
+void Bg3D_Tick(const Bg *bg) { (void)bg; }
+
 double g_gameCoord[4] = { 320.0, 240.0, 1.0, 1.0 };
 int g_nokoLatch = 1;
 int g_helperCreatedFlag;
@@ -95,6 +102,7 @@ static void Step(void *u, const RbInput in[2], int replay)
         SysDrawItem *e = &g->explods->items[k];
         if (e->used) { e->pos.x += e->vel.x; e->started++; e->anim->ticks++; if (--e->time <= 0) { e->used = 0; g->explods->count--; } }
     }
+    if (g->stage_bg) Bg_Tick(g->stage_bg);
     g->frames++;
     g->match_rng = g->match_rng * g->match_rng_mul % g->match_rng_mod;
     g->camera_x += 0.25f;
@@ -504,14 +512,14 @@ static void *raster_capture(void)
     CHECK(g_targetHeight==raster_height && g_targetWidth==raster_height*1560/720);
     return calloc((size_t)g_targetWidth*g_targetHeight,4);
 }
-void BgElem_DrawParallaxSoftMasked(Bg *bg,BgElem *element,float sx,float sy)
+void __wrap_BgElem_DrawParallaxSoftMasked(Bg *bg,BgElem *element,float sx,float sy)
 {
     double scale=raster_height/720.0;
     CHECK(g_targetHeight==raster_height && g_targetWidth==raster_height*1560/720);
     CHECK(fabs(element->scale_x-2*scale)<.001 && fabs(element->scale_y-3*scale)<.001);
     CHECK(element->x==12 && element->y==34 && sx==1 && sy==1);
 }
-void BgElem_DrawParallaxSoft(Bg *bg,BgElem *element,float sx,float sy)
+void __wrap_BgElem_DrawParallaxSoft(Bg *bg,BgElem *element,float sx,float sy)
 {
     BgElem_DrawParallaxSoftMasked(bg,element,sx,sy);
 }
@@ -566,6 +574,107 @@ static void test_render_resolution_isolation(void)
     g_renderTarget=NULL;
 }
 
+static void test_remaining_state(void)
+{
+    Setup();
+    Bg bg = {0};
+    BgCtrl ctrl = {0};
+    ctrl.ids[0] = -1; ctrl.type = BGCTRL_VELADD; ctrl.start = 0; ctrl.end = 100;
+    ctrl.looptime = -1; ctrl.x = 0.25f; ctrl.y = BGCTRL_UNSET;
+    bg.ctrls = &ctrl; bg.ctrl_count = 1; bg.elems = KaNew(sizeof(BgElem));
+    BgElem *e = KaAdd(bg.elems);
+    AnimState anim = {0}; e->anim = &anim; e->enabled = e->visible = 1;
+    e->siny_period = 120; e->siny_amp = 20;
+    g_game->stage_bg = &bg; g_game->draw_offset_y = 200;
+    Player *p = g_game->players[1];
+    for (int t = 0; t < 2; ++t) p->ai_data.tables[t] = KaNew(sizeof(AiMove));
+    AiMove *move = KaAdd(p->ai_data.tables[0]);
+    move->state_no = 200; move->damage.avg = 13.0f;
+    p->ai_state.move = p->ai_state.current = p->ai_state.candidates[0] = move;
+    p->ai_state.candidate_count = 1;
+    p->sctrl_wait[17] = 8;
+    Anim projectile_anim = {0}; SpriteSet projectile_sprites = {0};
+    ProjectileList *projectiles = p->projectiles;
+    projectiles->anim = &projectile_anim; projectiles->sprites = &projectile_sprites;
+    g_game->sysexplods = MkExplods(2);
+    SysDrawItem *announcement = &g_game->sysexplods->items[0];
+    announcement->used = 1; announcement->time = 42; announcement->anim->ticks = 5;
+    g_game->sysexplods->count = 1;
+    AnimSet animset = {0}; animset.list = KaNew(sizeof(AnimInstance));
+    AnimInstance *spark = KaAdd(animset.list); spark->state.ticks = 7;
+    g_game->anims = &animset;
+    g_game->teams[0].member_data[2][1].vars.var[19] = 42;
+    g_game->teams[0].life_ratio = 0.625f;
+    g_game->match_members[1].count = 3;
+
+    /* Model_Step is real; one running animation without GPU dependencies. */
+    ModelAnim ma = {0}; ma.enabled = 1; ma.duration = 1; ma.loop_count = -1;
+    ModelNode node = {0}; node.visible = 1; float weights[2] = {0.25f, 0.75f};
+    node.anim_weights = weights; node.weight_count = 2;
+    ModelPrim prim = {0}; prim.applied_count = 2;
+    float material = 0.4f;
+    ModelChannel channel = {0}; channel.path = MODEL_PATH_FLOATS; channel.target = &material; channel.comps = 1;
+    /* Target restoration is separate from animation evaluation in this fixture. */
+    Model model = {0}; model.anims = &ma; model.anim_count = 1;
+    model.nodes = &node; model.node_count = 1; model.prims = &prim; model.prim_count = 1;
+    g_stage3d.model = &model; g_stage3d.time = 7;
+    Bg_Tick(&bg); Model_Step(&model);
+    ma.channels = &channel; ma.channel_count = 1;
+    size_t cap = OnlineState_Reserve(); void *saved = calloc(1, cap);
+    CHECK(OnlineState_Save(saved, cap) == ONLINE_STATE_OK);
+    CHECK(OnlineState_Save(saved, 4) == ONLINE_STATE_OVERFLOW);
+    CHECK(OnlineState_Save(saved, cap) == ONLINE_STATE_OK);
+    uint32_t hash = OnlineState_Hash();
+    move->damage.avg = 99; CHECK(OnlineState_Hash() != hash); move->damage.avg = 13;
+    CHECK(OnlineState_Hash() == hash);
+    g_game->match_members[1].slots[0].char_index = 99;
+    CHECK(OnlineState_Hash() == hash); /* roster order is local */
+    p->ai_state.cooldown++;
+    CHECK(OnlineState_Hash() != hash); p->ai_state.cooldown--;
+    e->pos_y++; CHECK(OnlineState_Hash() != hash); e->pos_y--;
+    /* Drawing and physical raster caches must never produce a peer mismatch. */
+    e->x = 999; e->draw_scale_y = 3; node.world[0] = 9;
+    CHECK(OnlineState_Hash() == hash);
+    for (int i = 0; i < 11; ++i) Bg_Tick(&bg);
+    KaGrow(p->ai_data.tables[0], 9);
+    KaAdd(p->ai_data.tables[0]);
+    ((AiMove *)p->ai_data.tables[0]->data)->damage.avg = 999;
+    g_game->teams[0].life_ratio = 0.1f;
+    g_game->teams[0].member_data[2][1].vars.var[19] = -1;
+    g_game->match_members[1].count = 1;
+    g_game->draw_offset_y = 1; p->sctrl_wait[17] = 0;
+    projectiles->anim = NULL; projectiles->sprites = NULL;
+    announcement->used = 0; announcement->time = 0; announcement->anim->ticks = 90;
+    g_game->sysexplods->count = 0;
+    spark->state.ticks = 99; KaDel(animset.list, 0);
+    ma.time = 0.8f; ma.enabled = 0; ma.loop = 3;
+    node.visible = 0; weights[0] = 99; material = 8; g_stage3d.time = 99;
+    CHECK(OnlineState_Load(saved, cap) == ONLINE_STATE_OK);
+    CHECK(OnlineState_Hash() == hash);
+    CHECK(bg.ticks == 1 && ctrl.timer == 1 && e->pos_x == 0.25f && e->siny_time == 1 && anim.ticks == 1);
+    CHECK(g_game->draw_offset_y == 200 && p->sctrl_wait[17] == 8);
+    CHECK(projectiles->anim == &projectile_anim && projectiles->sprites == &projectile_sprites);
+    CHECK(announcement->used == 1 && announcement->time == 42 && announcement->anim->ticks == 5 && g_game->sysexplods->count == 1);
+    CHECK(animset.list->count == 1 && animset.list->slots[0].used == 1 && spark->state.ticks == 7);
+    CHECK(g_game->teams[0].life_ratio == 0.625f && g_game->teams[0].member_data[2][1].vars.var[19] == 42);
+    CHECK(g_game->match_members[1].count == 3);
+    move = (AiMove *)p->ai_data.tables[0]->data;
+    CHECK(p->ai_data.tables[0]->capacity == 6 && p->ai_data.tables[0]->count == 1 && move->damage.avg == 13);
+    CHECK(p->ai_state.move == move && p->ai_state.current == move && p->ai_state.candidates[0] == move);
+    CHECK(g_stage3d.time == 7 && ma.time > 0 && ma.time < 0.02f && ma.enabled == 1 && ma.loop == 0);
+    CHECK(node.visible == 1 && weights[0] == 0.25f && material == 0.4f && node.changed == 1 && prim.applied_count == -1);
+    /* Restoring the same checkpoint twice must replay the actual BG controllers identically. */
+    for (int i = 0; i < 20; ++i) Bg_Tick(&bg);
+    uint32_t future = OnlineState_Hash();
+    CHECK(OnlineState_Load(saved, cap) == ONLINE_STATE_OK);
+    for (int i = 0; i < 20; ++i) Bg_Tick(&bg);
+    CHECK(OnlineState_Hash() == future);
+    /* Asset replacement must be rejected instead of reading the wrong layout. */
+    bg.ctrl_count = 0;
+    CHECK(OnlineState_Load(saved, cap) == ONLINE_STATE_MISMATCH);
+    free(saved); g_game->stage_bg = NULL; memset(&g_stage3d, 0, sizeof(g_stage3d));
+}
+
 int main(void)
 {
     g_game = (GameVars *)calloc(1, sizeof(GameVars));
@@ -582,6 +691,7 @@ int main(void)
     test_console_isolation();
     test_explod_reuse();
     test_roundtrip();
+    test_remaining_state();
     test_rollback_over_real_structs();
     test_render_resolution_isolation();
     printf("online_state_tests: %d checks, %d failed\n", g_checks, g_fail);
