@@ -118,6 +118,7 @@ static void Step(void *u, const RbInput in[2], int replay)
         if ((in[i - 1] & IN_SHOOT) && pl->count < 6) {
             Projectile *pr = (Projectile *)KaAdd(pl);
             if (pr == NULL) continue;
+            memset(pr, 0, sizeof(*pr));
             Fix(pr);
             pr->id = (int)g->frames; pr->state = PROJ_STATE_LIVE; pr->pos.x = p->pos.x; pr->vel.x = p->facing * 4.0;
             pr->time = 0; pr->removetime = 40;
@@ -188,22 +189,25 @@ static RbInput Script(int p, int32_t f)
 
 static size_t g_cap;
 static size_t SzCb(void *u) { (void)u; return g_cap; }
-static const void *g_sv_key[64]; static uint32_t g_sv_hash[64]; static int g_sv_n, g_restore_bad;
-static void SaveCb(void *u, void *b)
+static int g_restore_bad;
+static size_t SaveCb(void *u, void *b, size_t capacity)
 {
-    int i;
     (void)u;
-    if (OnlineState_Save(b, g_cap) != ONLINE_STATE_OK) { g_fail++; printf("FAIL save\n"); }
-    for (i = 0; i < g_sv_n; i++) if (g_sv_key[i] == b) break;
-    if (i == g_sv_n) g_sv_n++;
-    g_sv_key[i] = b; g_sv_hash[i] = OnlineState_Hash();
+    size_t size;
+    uint32_t hash = OnlineState_Hash();
+    if (capacity < sizeof(hash) ||
+        OnlineState_SaveSized(b, capacity - sizeof(hash), &size) != ONLINE_STATE_OK) return 0;
+    memcpy((char *)b + size, &hash, sizeof(hash));
+    return size + sizeof(hash);
 }
-static void LoadCb(void *u, const void *b)
+static int LoadCb(void *u, const void *b, size_t size)
 {
-    int i;
     (void)u;
-    if (OnlineState_Load(b, g_cap) != ONLINE_STATE_OK) { g_fail++; printf("FAIL load\n"); }
-    for (i = 0; i < g_sv_n; i++) if (g_sv_key[i] == b && g_sv_hash[i] != OnlineState_Hash()) g_restore_bad++;
+    uint32_t hash;
+    if (size < sizeof(hash) || OnlineState_Load(b, size - sizeof(hash)) != ONLINE_STATE_OK) return 0;
+    memcpy(&hash, (const char *)b + size - sizeof(hash), sizeof(hash));
+    if (hash != OnlineState_Hash()) g_restore_bad++;
+    return 1;
 }
 static uint32_t HashCb(void *u) { (void)u; return OnlineState_Hash(); }
 
@@ -296,6 +300,8 @@ static void test_roundtrip(void)
     KeyedArray *pl;
 
     Setup();
+    Bg bg = {.elems = KaNew(sizeof(BgElem))};
+    g_game->stage_bg = &bg;
     ScreenLoop screen = {0};
     OnlineState_SetScreen(&screen);
     screen.palgroup_masks[2] = 17;
@@ -330,34 +336,65 @@ static void test_roundtrip(void)
     frames[0].palfx.add[2] = 42;
     g_game->explods->items[0].palfx_own.color = 99;
     h0 = OnlineState_Hash();
-    uint32_t words[101];
+    uint32_t words[RB_RECOVERY_WORDS];
     Player *helper = g_game->players[3];
     static Player extras[6];
+    int *old_hit_ids[2], *old_hit_pending[2];
+    int hits[8][9] = {{0}}, pending[8][9] = {{0}};
     g_game->player_slots = 8;
-    for (int i = 3; i <= 8; ++i) {
-        g_game->players[i] = &extras[i-3];
-        extras[i-3] = *g_game->players[1];
-        extras[i-3].id = i;
-        extras[i-3].pos.x = i * 10;
+    for (int i = 1; i <= 8; ++i) {
+        if (i >= 3) {
+            g_game->players[i] = &extras[i-3];
+            extras[i-3] = *g_game->players[1];
+            extras[i-3].id = i;
+            extras[i-3].pos.x = i * 10;
+            extras[i-3].projectiles = NULL;
+        } else {
+            old_hit_ids[i-1] = g_game->players[i]->hit_ids;
+            old_hit_pending[i-1] = g_game->players[i]->hit_pending;
+        }
+        g_game->players[i]->hit_ids = hits[i-1];
+        g_game->players[i]->hit_pending = pending[i-1];
     }
     CHECK(!OnlineState_Export(NULL, words, 100));
-    CHECK(OnlineState_Export(NULL, words, 101) == 101);
+    int count = OnlineState_Export(NULL, words, RB_RECOVERY_WORDS);
+    CHECK(count > 121);
     extras[5].pos.x = 0;
-    CHECK(OnlineState_Import(NULL, words, 101));
+    CHECK(OnlineState_Import(NULL, words, count));
     CHECK(extras[5].pos.x == 80);
+    for (int i = 1; i <= 2; ++i) {
+        g_game->players[i]->hit_ids = old_hit_ids[i-1];
+        g_game->players[i]->hit_pending = old_hit_pending[i-1];
+    }
     for (int i = 4; i <= 8; ++i) g_game->players[i] = NULL;
     g_game->players[3] = helper;
     g_game->player_slots = 3;
-    int count = OnlineState_Export(NULL, words, 48);
+    helper->active = 1;
+    uint32_t active_hash = OnlineState_Hash();
+    count = OnlineState_Export(NULL, words, RB_RECOVERY_WORDS);
     CHECK(count > 0);
     g_game->match_rng ^= 1;
     g_game->players[1]->pos.x += 1;
+    helper->var[10]++;
+    shot->pos.x += 42;
+    g_game->players[2]->hit_pending[3] = 3;
+    g_game->players[1]->hit_pending[3] = 0;
+    g_game->explods->items[0].pos.y += 32;
+    g_game->stage_bg->ticks++;
+    uint32_t divergent_hash = OnlineState_Hash();
+    CHECK(divergent_hash != active_hash);
     CHECK(!OnlineState_Import(NULL, words, count - 1));
+    CHECK(OnlineState_Hash() == divergent_hash);
     CHECK(OnlineState_Import(NULL, words, count));
-    CHECK(OnlineState_Hash() == h0);
-    words[count - 1] = 0x7ff00000u;
+    CHECK(OnlineState_Hash() == active_hash);
+    words[0] ^= 1;
     CHECK(!OnlineState_Import(NULL, words, count));
+    CHECK(OnlineState_Hash() == active_hash);
+    helper->active = 0;
     CHECK(OnlineState_Hash() == h0);
+    size_t used = 0;
+    CHECK(OnlineState_SaveSized(buf, g_cap, &used) == ONLINE_STATE_OK);
+    CHECK(used > 0 && used < g_cap);
     CHECK(OnlineState_Save(buf, g_cap) == ONLINE_STATE_OK);
     screen.palgroup_masks[2] = 0;
     g_palFx.add[1] = 0;
@@ -417,6 +454,10 @@ static void test_roundtrip(void)
         CHECK(OnlineState_Load(buf, 50) != ONLINE_STATE_OK);
     }
     OnlineState_SetScreen(NULL);
+    g_game->stage_bg = NULL;
+    free(bg.elems->data);
+    free(bg.elems->slots);
+    free(bg.elems);
 }
 
 #define FRAMES 3600
@@ -438,7 +479,7 @@ static void test_rollback_over_real_structs(void)
     }
     for (lat = -1; lat <= 5; lat += 2) {
         uint32_t checked = 0, rolled = 0;
-        bad = -1; g_restore_bad = 0; g_sv_n = 0;
+        bad = -1; g_restore_bad = 0;
         /* one process hosts both peers' states in turn: peer 0 only (the other side's inputs arrive late) */
         Setup();
         g_cap = OnlineState_Reserve();
@@ -481,6 +522,66 @@ static void test_rollback_over_real_structs(void)
         Rb_Free(&s[0]);
     }
     (void)queue_dest;
+}
+
+static void FreeTestArray(KeyedArray *a)
+{
+    free(a->slots);
+    free(a->data);
+    free(a);
+}
+
+static void test_simul_4_history(void)
+{
+    Setup();
+    g_game->player_slots = 8;
+    g_game->players[3]->active = 1;
+    for (int i = 1; i <= 8; ++i) {
+        Player *p = i <= 3 ? g_game->players[i] : mk(i, i % 2 ? 1 : 2);
+        free(p->hit_ids);
+        free(p->hit_pending);
+        p->hit_ids = calloc(9, sizeof(int));
+        p->hit_pending = calloc(9, sizeof(int));
+        for (int j = 0; j < 2; ++j) {
+            p->ai_data.tables[j] = KaNew(sizeof(AiMove));
+            KaGrow(p->ai_data.tables[j], j ? 40 : 80);
+        }
+    }
+    g_cap = OnlineState_Reserve();
+    RbCallbacks cb = {.state_size=SzCb,.save=SaveCb,.load=LoadCb,.step=Step,.hash=HashCb};
+    RbSession rb;
+    CHECK(Rb_Init(&rb, &cb, 0, 8, 0) == RB_OK);
+    for (int f = 0; f < 64; ++f) {
+        Rb_AddLocal(&rb, Script(0, f));
+        Rb_AddRemote(&rb, f, Script(1, f));
+        CHECK(Rb_Advance(&rb) == RB_OK);
+    }
+    size_t budget = g_cap * RB_MAX_SNAPSHOTS;
+    size_t allocated = g_cap;
+    for (int i = 0; i < RB_MAX_SNAPSHOTS; ++i) {
+        CHECK(rb.snap[i].size > 0 && rb.snap[i].size <= rb.snap[i].capacity);
+        allocated += rb.snap[i].capacity;
+    }
+    printf("  4v4 history + scratch: %zu bytes, full-slot budget: %zu bytes\n", allocated, budget);
+    CHECK(allocated < budget / 2);
+    uint32_t hash = OnlineState_Hash();
+    CHECK(Rb_Recover(&rb, 32, 48));
+    CHECK(OnlineState_Hash() == hash);
+    Rb_Free(&rb);
+    Explods_Free(g_game->explods);
+    for (int i = 1; i <= 8; ++i) {
+        Player *p = g_game->players[i];
+        ProjectileList *pr = p->projectiles;
+        FreeTestArray(pr->list);
+        free(pr);
+        FreeTestArray(p->targets);
+        FreeTestArray(p->ai_data.tables[0]);
+        FreeTestArray(p->ai_data.tables[1]);
+        free(p->hit_ids);
+        free(p->hit_pending);
+        free(p->anim);
+        free(p);
+    }
 }
 
 /* Raster operations use local pixels, while a fight over real engine structs
@@ -693,6 +794,7 @@ int main(void)
     test_roundtrip();
     test_remaining_state();
     test_rollback_over_real_structs();
+    test_simul_4_history();
     test_render_resolution_isolation();
     printf("online_state_tests: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail != 0;

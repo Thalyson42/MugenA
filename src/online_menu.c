@@ -13,11 +13,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <cgltf.h>
 
 int g_onlineQuickVs;
 static int online_fighters[8], online_palettes[8];
 int g_onlineStage = -1;
 static char match_stage[sizeof(((NpMatchConfig *)0)->stage)];
+static uint32_t match_stage_hash;
 
 #define ONLINE_PORT_DEFAULT 7777
 #define ONLINE_DELAY 2
@@ -68,6 +70,7 @@ static uint32_t FnvFile(uint32_t h, const char *path, int *ok)
     FILE *f = fopen(path, "rb");
     if (!f) { *ok = 0; return h; }
     while ((n = fread(buf, 1, sizeof(buf), f)) > 0) h = Fnv(h, buf, n);
+    if (ferror(f)) *ok = 0;
     fclose(f);
     return h;
 }
@@ -101,46 +104,128 @@ static int HasPalette(int index, unsigned pal)
     return ((mask ? mask : 1) >> (pal - 1)) & 1;
 }
 
+/* Resolve dependencies using the loaders' local and common directories. */
+static uint32_t HashAsset(uint32_t hash, const char *file, const char *dir,
+                          int search, char *resolved, int *ok)
+{
+    char path[1536];
+    const char *roots[] = {dir, g_game->motif_dir, "./", "data/"};
+    if (search && file[1] == ':') file += 2;
+    if (!*file) { *ok = 0; return hash; }
+    int absolute = file[0] == '/' || file[0] == '\\' || file[1] == ':';
+    for (int i = 0; i < (search ? 4 : 1); ++i) {
+        const char *root = absolute && i == 0 ? "" : roots[i];
+        if (!root) continue;
+        size_t n = strlen(root);
+        const char *slash = n && root[n-1] != '/' && root[n-1] != '\\' ? "/" : "";
+        if (snprintf(path, sizeof(path), "%s%s%s", root, slash, file) >= (int)sizeof(path)) continue;
+        int found = 1;
+        uint32_t result = FnvFile(hash, path, &found);
+        if (found) {
+            if (resolved) strcpy(resolved, path); /* caller uses the same path capacity */
+            return result;
+        }
+    }
+    *ok = 0;
+    return hash;
+}
+
+static uint32_t HashDependency(uint32_t hash, Ini *ini, const char *key,
+                               const char *dir, int search, int *ok)
+{
+    const char *file = Ini_GetValue(ini, key);
+    if (!*ok || !file || !*file) return hash;
+    uint32_t tagged = Fnv(hash, key, strlen(key) + 1);
+    uint32_t result = HashAsset(tagged, file, dir, search, NULL, ok);
+    return *ok ? result : hash;
+}
+
+static uint32_t HashModelAsset(uint32_t hash, const char *uri, const char *dir,
+                               int search, int *ok)
+{
+    if (!*ok || !uri || !*uri || !strncmp(uri, "data:", 5)) return hash;
+    char relative[1536];
+    if (strlen(uri) >= sizeof(relative)) {
+        *ok = 0;
+        return hash;
+    }
+    strcpy(relative, uri);
+    cgltf_decode_uri(relative);
+    return HashAsset(Fnv(hash, uri, strlen(uri) + 1), relative, dir, search, NULL, ok);
+}
+
+static uint32_t HashModel(uint32_t hash, const char *file, const char *dir, int *ok)
+{
+    if (!*ok || !file || !*file) return hash;
+    char path[1536], assets[1536];
+    hash = HashAsset(hash, file, dir, 1, path, ok);
+    if (!*ok) return hash;
+    cgltf_options options = {0};
+    cgltf_data *model = NULL;
+    if (cgltf_parse_file(&options, path, &model) != cgltf_result_success) {
+        *ok = 0;
+        return hash;
+    }
+    Path_Split(path, assets, NULL);
+    for (size_t i = 0; i < model->buffers_count && *ok; ++i)
+        hash = HashModelAsset(hash, model->buffers[i].uri, assets, 0, ok);
+    for (size_t i = 0; i < model->images_count && *ok; ++i)
+        hash = HashModelAsset(hash, model->images[i].uri, assets, 1, ok);
+    cgltf_free(model);
+    return hash;
+}
+
 static uint32_t CharHash(int index)
 {
-    char def[1024], line[1024], path[1536];
-    uint32_t h = 2166136261u;
-    int ok = 1;
-    FILE *f;
     const CharInfo *ci = &g_game->char_info[index];
-    const char *dir = ci->dir;
+    char def[1024];
+    int ok = 1;
+    uint32_t hash = 2166136261u;
     if (g_selectCells[ci->cell].is_zip) {
-        h = FnvFile(h, dir, &ok);
-        return ok ? (h ? h : 1) : 0;
+        hash = FnvFile(hash, ci->dir, &ok);
+        if (!ok) return 0;
+        Stream *archive = Stream_OpenZip(ci->dir, ci->def_file);
+        if (!archive) return 0;
+        Ini *ini = Ini_Parse(archive, INI_MODE_READ);
+        if (ini && Ini_SelectGroup(ini, "Files") != -1) {
+            const char *common = Ini_GetValue(ini, "stcommon");
+            if (common && *common) {
+                Stream_ZipUnload(archive);
+                if (!Stream_ZipLoad(archive, common))
+                    hash = HashDependency(hash, ini, "stcommon", NULL, 1, &ok);
+            }
+        } else {
+            ok = 0;
+        }
+        if (ini) Ini_Free(ini);
+        Stream_Close(archive);
+        return ok ? (hash ? hash : 1) : 0;
     }
-    snprintf(def, sizeof(def), "%s%s", dir, ci->def_file);
-    h = FnvFile(h, def, &ok);
+    if (snprintf(def, sizeof(def), "%s%s", ci->dir, ci->def_file) >= (int)sizeof(def)) return 0;
+    hash = FnvFile(hash, def, &ok);
     if (!ok) return 0;
-    f = fopen(def, "rb");
-    if (!f) return 0;
-    while (fgets(line, sizeof(line), f)) {
-        char key[32], val[1024];
-        char *eq = strchr(line, '=');
-        size_t k = 0, v = 0;
-        const char *p;
-        if (!eq || line[0] == ';') continue;
-        for (p = line; p < eq && k < sizeof(key) - 1; p++) if (!isspace((unsigned char)*p)) key[k++] = (char)tolower((unsigned char)*p);
-        key[k] = 0;
-        if (strcmp(key, "cmd") && strcmp(key, "cns") && strcmp(key, "anim") && strncmp(key, "st", 2)) continue;
-        if (!strcmp(key, "stcommon")) continue;        /* data/common1.cns: part of the shared hash */
-        p = eq + 1;
-        while (isspace((unsigned char)*p)) p++;
-        for (; *p && *p != ';' && v < sizeof(val) - 1; p++)
-            if (*p != '"') val[v++] = *p == '\\' ? '/' : *p;
-        while (v && isspace((unsigned char)val[v-1])) --v;
-        val[v] = 0;
-        if (!val[0]) continue;
-        snprintf(path, sizeof(path), "%s%s", dir, val);
-        h = Fnv(h, key, strlen(key));
-        h = FnvFile(h, path, &ok);
+    Ini *ini = Ini_Open(def);
+    if (!ini) return 0;
+    if (Ini_SelectGroup(ini, "Files") != -1) {
+        static const char *const files[] = {"cmd", "cns", "anim", "st", "sprite", "sound"};
+        for (size_t i = 0; i < sizeof(files)/sizeof(files[0]); ++i)
+            hash = HashDependency(hash, ini, files[i], ci->dir, 0, &ok);
+        for (int i = 0; i <= 9; ++i) {
+            char key[8];
+            snprintf(key, sizeof(key), "st%d", i);
+            hash = HashDependency(hash, ini, key, ci->dir, 0, &ok);
+        }
+        hash = HashDependency(hash, ini, "stcommon", ci->dir, 1, &ok);
+        for (int i = 1; i <= 12; ++i) {
+            char key[8];
+            snprintf(key, sizeof(key), "pal%d", i);
+            /* Stale ACT entries are common when the palette lives in the SFF. */
+            int present = 1;
+            hash = HashDependency(hash, ini, key, ci->dir, 0, &present);
+        }
     }
-    fclose(f);
-    return ok ? (h ? h : 1) : 0;
+    Ini_Free(ini);
+    return ok ? (hash ? hash : 1) : 0;
 }
 
 /* Only resolve peer votes against local entries. Keep the relative DEF
@@ -203,12 +288,32 @@ static int RandomStage(void)
 
 static uint32_t StageHash(const char *stage)
 {
-    char path[160];
+    char path[160], dir[160];
     int ok = 1;
-    uint32_t h;
     snprintf(path, sizeof(path), "stages/%s", stage);
-    h = FnvFile(2166136261u, path, &ok);
-    return ok ? (h ? h : 1) : 0;
+    uint32_t hash = FnvFile(2166136261u, path, &ok);
+    if (!ok) return 0;
+    Ini *ini = Ini_Open(path);
+    if (!ini) return 0;
+    Path_Split(path, dir, NULL);
+    if (Ini_SelectGroup(ini, "BGdef") != -1) {
+        hash = HashDependency(hash, ini, "spr", dir, 0, &ok);
+        const char *model = Ini_GetValue(ini, "model");
+        if (model && *model) {
+            hash = HashModel(hash, model, dir, &ok);
+            if (Ini_SelectGroup(ini, "Model") != -1)
+                hash = HashDependency(hash, ini, "environment", dir, 1, &ok);
+        }
+    }
+    Ini_Free(ini);
+    return ok ? (hash ? hash : 1) : 0;
+}
+
+static int StageFileExists(const char *stage)
+{
+    char path[160];
+    snprintf(path, sizeof(path), "stages/%s", stage);
+    return File_Exists(path);
 }
 
 static uint32_t SharedHash(void)
@@ -325,7 +430,7 @@ static const char *ArcadeStage(const int *cpu, int size)
 {
     for (int k = size - 1; k >= 0; --k) {
         const char *name = StageRelativePath(g_game->char_info[cpu[k]].stage);
-        if (name && StageHash(name)) return name;
+        if (name && StageFileExists(name)) return name;
     }
 
     /* Rank by path and shared seed so changing the stage list order on one
@@ -337,7 +442,7 @@ static const char *ArcadeStage(const int *cpu, int size)
         const char *name = StageName(i);
         if (!name) continue;
         uint32_t rank = CampaignRank(StageKey(name) ^ seed);
-        if ((!best || rank < best_rank) && StageHash(name)) {
+        if ((!best || rank < best_rank) && StageFileExists(name)) {
             best = name;
             best_rank = rank;
         }
@@ -352,6 +457,7 @@ static uint32_t SetMatchStage(const char *name)
     if (!hash) return 0;
     g_onlineStage = FindStage(StageKey(name));
     snprintf(match_stage, sizeof(match_stage), "%s", name);
+    match_stage_hash = hash;
     return hash;
 }
 
@@ -437,10 +543,24 @@ static void CampaignResult(OnlineMenuState *st)
     if (!np->next_match_hash) st->campaign_error = 1;
 }
 
+/* A repeated fighter needs one read per roster, even with different pal
+ * selections. The handshake still binds each individual slot and palette. */
+static uint32_t RosterContent(int index, int ids[8], uint32_t hashes[8], int *count)
+{
+    for (int i = 0; i < *count; ++i)
+        if (ids[i] == index) return hashes[i];
+    uint32_t hash = CharHash(index);
+    ids[*count] = index;
+    hashes[(*count)++] = hash;
+    return hash;
+}
+
 /* The guest computes the hashes of what the host named, with its own files. */
 static int ResolveRoster(const NpSession *np, NpMatchConfig *cfg)
 {
     if (!cfg->mode || cfg->mode > NP_LAST_MODE) return 0;
+    int ids[8], count = 0;
+    uint32_t hashes[8];
     for (int side = 0; side < 2; ++side) {
         const NpPick *pick = &np->picks[side];
         if (!pick->locked || pick->selected + 1 != Np_PickCount(cfg->mode, side)) return 0;
@@ -450,7 +570,7 @@ static int ResolveRoster(const NpSession *np, NpMatchConfig *cfg)
             int palette = k < pick->selected ? pick->colors[k] : pick->palette;
             int index = FindFighter(key);
             if (!HasPalette(index, palette)) return 0;
-            uint32_t content = CharHash(index);
+            uint32_t content = RosterContent(index, ids, hashes, &count);
             if (!content) return 0;
             uint32_t entry[] = { key, palette, content };
             hash = Fnv(hash, entry, sizeof(entry));
@@ -473,7 +593,7 @@ static uint32_t PrepareSelectionStage(const NpSession *np, NpMatchConfig *cfg)
     }
     if (cfg->mode >= NP_ARCADE_2) {
         if (!CampaignStart(cfg, stage)) return 0;
-        return StageHash(match_stage);
+        return match_stage_hash;
     }
     return SetMatchStage(StageName(stage));
 }

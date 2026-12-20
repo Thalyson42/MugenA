@@ -224,15 +224,21 @@ void Online_Cancel(void)
 /* ---------------------------------------------------------------- fight phase */
 
 static size_t CbSize(void *u) { (void)u; return s_on.state_cap; }
-static void CbSave(void *u, void *b)
+static size_t CbSave(void *u, void *b, size_t capacity)
 {
     (void)u;
-    if (!s_on.snapshot_error) s_on.snapshot_error = OnlineState_Save(b, s_on.state_cap);
+    size_t written = 0;
+    if (s_on.snapshot_error) return 0;
+    int result = OnlineState_SaveSized(b, capacity, &written);
+    if (result != ONLINE_STATE_OVERFLOW || capacity == s_on.state_cap)
+        s_on.snapshot_error = result;
+    return written;
 }
-static void CbLoad(void *u, const void *b)
+static int CbLoad(void *u, const void *b, size_t size)
 {
     (void)u;
-    if (!s_on.snapshot_error) s_on.snapshot_error = OnlineState_Load(b, s_on.state_cap);
+    if (!s_on.snapshot_error) s_on.snapshot_error = OnlineState_Load(b, size);
+    return s_on.snapshot_error == ONLINE_STATE_OK;
 }
 static uint32_t CbHash(void *u)
 {
@@ -448,7 +454,8 @@ void Online_Frame(ScreenLoop *screen)
 #ifdef MUGEN_ANDROID_DIAG
             s_on.diag_advancing = 1;
 #endif
-            Rb_Advance(&s_on.rb);
+            if (Rb_Advance(&s_on.rb) == RB_ERR_SNAPSHOT && !s_on.snapshot_error)
+                s_on.snapshot_error = RB_ERR_SNAPSHOT;
 #ifdef MUGEN_ANDROID_DIAG
             s_on.diag_advancing = 0;
 #endif
@@ -537,6 +544,13 @@ void Online_MatchEnded(void)
                    s_on.np.stats.loss_pct, s_on.rb.stats.rollbacks, s_on.rb.stats.frames_replayed,
                    s_on.rb.stats.max_depth, s_on.rb.stats.stalls, s_on.rb.delay, s_on.np.stats.jitter_ms,
                    g_onlineAudio.recovered, s_on.np.pace_holds);
+        size_t history = 0, payload = 0;
+        for (int i = 0; i < RB_MAX_SNAPSHOTS; ++i) {
+            history += s_on.rb.snap[i].capacity;
+            payload += s_on.rb.snap[i].size;
+        }
+        Log_Printf("Online: rollback history=%zu bytes, saved=%zu bytes, scratch=%zu bytes.\n",
+                   history, payload, s_on.rb.state_size);
         s_on.np.rb = NULL;
         Rb_Free(&s_on.rb);
         s_on.rb_ready = 0;

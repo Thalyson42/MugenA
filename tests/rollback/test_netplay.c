@@ -33,8 +33,8 @@ static int ChSend(void *u, const void *d, int len)
 {
     End *e = (End *)u; Chan *c = e->c;
     c->sent++;
-    /* Recovery datagrams have an eight-byte header and four 32-bit fields. */
-    if (len == 28 && c->drop_state) {
+    /* Protocol packet type 16 carries a host state chunk. */
+    if (len > 28 && ((const uint8_t *)d)[3] == 16 && c->drop_state) {
         c->drop_state--;
         return 0;
     }
@@ -389,16 +389,20 @@ static void TestDesync(void)
     }
 }
 
+enum { TEST_STATE_WORDS = 243 };
+
 static int ExportLife(void *user, uint32_t *words, int capacity)
 {
-    if (!capacity) return 0;
+    if (capacity < TEST_STATE_WORDS) return 0;
     words[0] = ((Toy *)user)->st.f[0].life;
-    return 1;
+    for (int i = 1; i < TEST_STATE_WORDS; ++i) words[i] = (uint32_t)i ^ words[0];
+    return TEST_STATE_WORDS;
 }
 
 static int ImportLife(void *user, const uint32_t *words, int count)
 {
-    if (count != 1) return 0;
+    if (count != TEST_STATE_WORDS) return 0;
+    for (int i = 1; i < count; ++i) if (words[i] != ((uint32_t)i ^ words[0])) return 0;
     ((Toy *)user)->st.f[0].life = (int32_t)words[0];
     return 1;
 }
@@ -425,6 +429,7 @@ static void TestHostState(void)
         (side ? &h : &g)->rb.cb.step = DivergentStep;
         ch.drop_state = 2;
         ch.dup_pct = 15;
+        ch.jitter_ms = 20;
         Run(&h, &g, 320);
         CHECK(!ch.drop_state, "host state retries missing");
         if (side == 2) {

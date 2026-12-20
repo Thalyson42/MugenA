@@ -33,6 +33,7 @@ void OnlineState_SetScreen(struct ScreenLoop *screen);
 size_t OnlineState_Reserve(void);
 /* Writes the snapshot into buf (cap bytes). Returns ONLINE_STATE_OK or a negative code. */
 int OnlineState_Save(void *buf, size_t cap);
+int OnlineState_SaveSized(void *buf, size_t cap, size_t *written);
 int OnlineState_Load(const void *buf, size_t len);
 /* Pointer-free recovery fields for the current protocol. The packet layer encodes each word. */
 int OnlineState_Export(void *user, uint32_t *words, int capacity);

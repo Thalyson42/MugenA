@@ -154,13 +154,20 @@ RbInput Toy_Script(int player, int32_t frame)
 }
 
 static size_t Sz(void *u) { (void)u; return sizeof(ToyState); }
-static void Sv(void *u, void *b)
+static size_t Sv(void *u, void *b, size_t capacity)
 {
     Toy *t = (Toy *)u;
+    if (capacity < sizeof(ToyState)) return 0;
     memcpy(b, &t->st, sizeof(ToyState));
     if (t->broken_save) memset(((ToyState *)b)->pr, 0, sizeof(((ToyState *)b)->pr));
+    return sizeof(ToyState);
 }
-static void Ld(void *u, const void *b) { memcpy(&((Toy *)u)->st, b, sizeof(ToyState)); }
+static int Ld(void *u, const void *b, size_t size)
+{
+    if (size != sizeof(ToyState)) return 0;
+    memcpy(&((Toy *)u)->st, b, sizeof(ToyState));
+    return 1;
+}
 static void St(void *u, const RbInput in[2], int r) { Toy_Step((Toy *)u, in, r); }
 static uint32_t Hs(void *u) { return Toy_Hash(&((Toy *)u)->st); }
 

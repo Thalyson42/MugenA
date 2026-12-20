@@ -720,16 +720,36 @@ static int SmartStageWidth(const Stage *stage, int base, int requested)
     return covered ? (int)fmax(base, floor(limit)) : base;
 }
 
-static int SmartStageControlled(const Bg *bg, const BgElem *e)
+/* Position controllers with a bounded set of offsets can still guarantee
+ * coverage. Other controllers may remove opacity or introduce drift. */
+static int SmartStageOffsets(const Bg *bg, const BgElem *e, StageRect *offset)
 {
-    if(!bg->ctrls) return bg->ctrl_count!=0;
+    *offset = (StageRect){e->pos_x, e->pos_y, e->pos_x, e->pos_y};
+    if (!bg->ctrls) return bg->ctrl_count == 0;
     for (int j = 0; j < bg->ctrl_count; ++j) {
-        const BgCtrl *ctrl = &bg->ctrls[j];
-        if (ctrl->ids[0] == -1) return 1;
-        for (int k = 0; k < BGCTRL_MAX_IDS && ctrl->ids[k] != -1; ++k)
-            if (ctrl->ids[k] == e->id) return 1;
+        const BgCtrl *c = &bg->ctrls[j];
+        int match = c->ids[0] == -1;
+        for (int k = 0; k < BGCTRL_MAX_IDS && c->ids[k] != -1; ++k)
+            if (c->ids[k] == e->id) match = 1;
+        if (!match || c->type == BGCTRL_NULL || c->type == BGCTRL_DUMMY ||
+            c->type >= BGCTRL_TYPE_LIMIT) continue;
+        if ((c->type == BGCTRL_ENABLE || c->type == BGCTRL_VISIBLE) && c->value) continue;
+        if (c->type == BGCTRL_POSSET) {
+            if (c->x != (float)BGCTRL_UNSET) {
+                offset->l = fmin(offset->l, c->x);
+                offset->r = fmax(offset->r, c->x);
+            }
+            if (c->y != (float)BGCTRL_UNSET) {
+                offset->t = fmin(offset->t, c->y);
+                offset->b = fmax(offset->b, c->y);
+            }
+            continue;
+        }
+        if ((c->type == BGCTRL_POSADD || c->type == BGCTRL_VELADD || c->type == BGCTRL_VELSET) &&
+            (!c->x || c->x == (float)BGCTRL_UNSET) && (!c->y || c->y == (float)BGCTRL_UNSET)) continue;
+        return 0;
     }
-    return 0;
+    return 1;
 }
 
 /* All usable opaque areas of a sprite in element coordinates. */
@@ -802,6 +822,9 @@ static int SmartElementRects(const Bg *bg,const BgElem *e,StageRect out[STAGE_CO
 typedef struct SmartSource {
     StageRect r;
     double dx,dy,zoomdelta;
+    StageRect clip;
+    double clip_dx,clip_dy,clip_offset;
+    int clipped;
 } SmartSource;
 
 /* Merge adjacent panels moving together before computing the envelope.
@@ -810,7 +833,7 @@ static void SmartMergeSources(SmartSource *sources,int *count)
 {
     for(int i=0;i<*count;++i) for(int j=i+1;j<*count;) {
         SmartSource *a=&sources[i],*b=&sources[j];
-        int same=a->dx==b->dx&&a->dy==b->dy&&a->zoomdelta==b->zoomdelta;
+        int same=!a->clipped&&!b->clipped&&a->dx==b->dx&&a->dy==b->dy&&a->zoomdelta==b->zoomdelta;
         int horizontal=a->r.t==b->r.t&&a->r.b==b->r.b&&a->r.l<=b->r.r&&b->r.l<=a->r.r;
         int vertical=a->r.l==b->r.l&&a->r.r==b->r.r&&a->r.t<=b->r.b&&b->r.t<=a->r.b;
         if(same&&(horizontal||vertical)) {
@@ -835,6 +858,13 @@ static int SmartEnvelopeCover(const SmartSource *sources,int count,StageRect vie
             double dx=s->dx*xs[x],dy=s->dy*ys[y];
             StageRect here={(s->r.l+dx)*factor,(s->r.t+dy)*factor+zoffset*(1-factor),
                             (s->r.r+dx)*factor,(s->r.b+dy)*factor+zoffset*(1-factor)};
+            if(s->clipped) {
+                double cx=s->clip_dx*xs[x],cy=s->clip_dy*ys[y];
+                double ox=s->clip_offset,oy=zoffset*(1-factor);
+                StageRect clip={(s->clip.l+cx)*factor+ox,(s->clip.t+cy)*factor+oy,
+                                (s->clip.r+cx)*factor+ox,(s->clip.b+cy)*factor+oy};
+                here=StageRectIntersect(here,clip);
+            }
             r=StageRectIntersect(r,here);
         }
         if(StageRectValid(r)) guaranteed[n++]=r;
@@ -866,7 +896,7 @@ static int SmartStageCompositeCover(const Stage *stage,int base,int requested)
 {
     const Bg *bg=stage->bg;
     if(!bg||!bg->elems||stage->xscale<=0||stage->yscale<=0||stage->unit<=0||
-       stage->zoomout<=0||stage->zoomin<=0||stage->startzoom<=0||stage->zoffsetlink!=-1||g_stage3d.model) return 0;
+       stage->zoomout<=0||stage->zoomin<=0||stage->startzoom<=0||stage->zoffsetlink!=-1) return 0;
     double k=base/stage->unit;
     double minzoom=fmin(stage->zoomout,fmin(stage->startzoom,stage->zoomin));
     double maxzoom=fmax(stage->zoomout,fmax(stage->startzoom,stage->zoomin));
@@ -878,17 +908,30 @@ static int SmartStageCompositeCover(const Stage *stage,int base,int requested)
     SmartSource sources[STAGE_COVER_MAX];int count=0;
     const KeyedArray *layers=bg->elems;
     double hires=stage->hires?.5:1;
+    const BgElem *root=NULL;
     for(int i=layers->first;i>=0&&i<=layers->last&&i<layers->capacity;++i) {
         if(!layers->slots[i].used) continue;
         const BgElem *e=(const BgElem *)(layers->data+i*layers->elem_size);
-        if(e->layer||!e->enabled||!e->visible||e->window||e->positionlink||
+        if(!e->positionlink) root=e;
+        const BgElem *motion=e->positionlink?root:e;
+        StageRect offsets,parent_offsets;
+        if(e->layer||!e->enabled||!e->visible||
             (e->type!=BG_TYPE_NORMAL&&e->type!=BG_TYPE_ANIM&&e->type!=BG_TYPE_PARALLAX)||
             e->scaledelta_x||e->scaledelta_y||e->scalestart_x<=0||e->scalestart_y<=0||
-            (e->trans!=-1&&e->trans!=TRANS_NONE)||SmartStageControlled(bg,e)) continue;
+            (e->trans!=-1&&e->trans!=TRANS_NONE)||!SmartStageOffsets(bg,e,&offsets)||
+            (motion&&motion!=e&&!SmartStageOffsets(bg,motion,&parent_offsets))) continue;
         /* Moving parallax trapezoids require their real shear. Leave them
          * to the dedicated width check, rather than certify a bounding box. */
         if(e->type==BG_TYPE_PARALLAX&&(!e->centered||e->delta_x||e->start_x||e->sinx_amp||
-            e->velocity_x||e->yscale_delta||e->yscale_start<=0)) continue;
+            e->velocity_x||e->positionlink||e->yscale_delta||e->yscale_start<=0||
+            offsets.l||offsets.r)) continue;
+        double start_x=e->start_x,start_y=e->start_y;
+        double wave_x=fabs(e->sinx_amp),wave_y=fabs(e->siny_amp);
+        if(motion&&motion!=e) {
+            start_x+=motion->start_x;start_y+=motion->start_y;
+            wave_x+=fabs(motion->sinx_amp);wave_y+=fabs(motion->siny_amp);
+        }
+        double delta_x=motion?motion->delta_x:0,delta_y=motion?motion->delta_y:0;
         StageRect parts[STAGE_COVER_MAX];int n=SmartElementRects(bg,e,parts);
         double sx=stage->xscale*e->scalestart_x,sy=stage->yscale*e->scalestart_y;
         if(e->type==BG_TYPE_PARALLAX) sy/=e->yscale_start;
@@ -904,17 +947,30 @@ static int SmartStageCompositeCover(const Stage *stage,int base,int requested)
             }
             int tiled_x=e->tile_x==1&&e->tilespacing_x<=0&&e->width+e->tilespacing_x>0&&r.r-r.l>=e->width;
             int tiled_y=e->tile_y==1&&e->tilespacing_y<=0&&e->height+e->tilespacing_y>0&&r.b-r.t>=e->height;
-            if((e->velocity_x&&!tiled_x)||(e->velocity_y&&!tiled_y)) continue;
-            r.l=r.l*sx+e->start_x*stage->xscale;r.r=r.r*sx+e->start_x*stage->xscale;
-            r.t=r.t*sy+e->start_y*stage->yscale;r.b=r.b*sy+e->start_y*stage->yscale;
-            double round_x=bg->legacy?fabs(e->delta_x*stage->xscale):0;
-            r.l+=fabs(e->sinx_amp*stage->xscale)+round_x;r.r-=fabs(e->sinx_amp*stage->xscale)+round_x;
-            r.t+=fabs(e->siny_amp*stage->yscale);r.b-=fabs(e->siny_amp*stage->yscale);
+            if((!tiled_x&&(e->vel_x||(motion&&motion->velocity_x)))||
+               (!tiled_y&&(e->vel_y||(motion&&motion->velocity_y)))) continue;
+            double round_x=bg->legacy?stage->xscale:0;
+            r.l=r.l*sx+(start_x+offsets.r+wave_x)*stage->xscale+round_x*fabs(delta_x);
+            r.r=r.r*sx+(start_x+offsets.l-wave_x)*stage->xscale-round_x*fabs(delta_x);
+            r.t=r.t*sy+(start_y+offsets.b+wave_y)*stage->yscale;
+            r.b=r.b*sy+(start_y+offsets.t-wave_y)*stage->yscale;
             if(tiled_x) {r.l=-1e12;r.r=1e12;}
             if(tiled_y) {r.t=-1e12;r.b=1e12;}
             if(!StageRectValid(r)) continue;
             if(count==STAGE_COVER_MAX) return 0;
-            sources[count++]=(SmartSource){r,e->delta_x*hires,e->delta_y*hires,e->zoomdelta};
+            SmartSource source={.r=r,.dx=delta_x*hires,.dy=delta_y*hires,.zoomdelta=e->zoomdelta};
+            if(e->window) {
+                source.clipped=1;
+                source.clip=(StageRect){e->window_x1*stage->xscale,e->window_y1*stage->yscale,
+                                        e->window_x2*stage->xscale,e->window_y2*stage->yscale};
+                /* Legacy camera coordinates round before moving the window. */
+                source.clip.l+=round_x*fabs(e->windowdelta_x);
+                source.clip.r-=round_x*fabs(e->windowdelta_x);
+                source.clip_dx=-e->windowdelta_x*hires;
+                source.clip_dy=-e->windowdelta_y*hires;
+                if(e->window_unshifted) source.clip_offset=-requested/(2*k);
+            }
+            sources[count++]=source;
         }
     }
     SmartMergeSources(sources,&count);

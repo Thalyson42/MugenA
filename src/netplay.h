@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 15
+#define NP_PROTO_VERSION 16
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
@@ -67,6 +67,8 @@ static inline int Np_RosterIndex(int mode, int team, int slot)
 }
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 512
+#define NP_STATE_CHUNK_WORDS ((NP_MAX_PACKET - 28) / 4)
+#define NP_STATE_CHUNKS ((RB_RECOVERY_WORDS + NP_STATE_CHUNK_WORDS - 1) / NP_STATE_CHUNK_WORDS)
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
 #define NP_REMATCH_MS 30000u
 #define NP_RESEND_MS 100
@@ -176,6 +178,9 @@ typedef struct NpSession {
     unsigned resync_attempts, resync_successes;
     int32_t recovery_base, recovery_frame;
     uint32_t recovery_base_hash, recovery_hash, recovery_started, recovery_sent;
+    uint32_t transfer_hash;
+    uint16_t transfer_words, transfer_chunks;
+    uint8_t transfer_seen[NP_STATE_CHUNKS];
     int32_t desync_frame;       /* first checkpoint whose hash differed */
     int32_t desync_after;       /* last checkpoint that still matched: the divergence is in (desync_after, desync_frame] */
     NpMatchConfig cfg;          /* host: what it offers; guest: what it received */

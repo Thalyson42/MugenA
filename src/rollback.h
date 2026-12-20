@@ -23,6 +23,7 @@
 
 #define RB_PLAYERS 2
 #define RB_INPUT_CAP 256        /* input history per player (frames) */
+#define RB_RECOVERY_WORDS 8192
 #define RB_MAX_SNAPSHOTS 32     /* snapshot ring size (frames) */
 #define RB_HASH_CAP 256         /* per-frame hash history */
 
@@ -34,16 +35,18 @@ enum RbStatus {
     RB_ERR_ARGS = -1,
     RB_ERR_TOO_OLD = -2,        /* remote input older than the input history: ignored */
     RB_ERR_TOO_NEW = -3,        /* input too far in the future: ignored */
-    RB_ERR_ALLOC = -4
+    RB_ERR_ALLOC = -4,
+    RB_ERR_SNAPSHOT = -5
 };
 
 typedef struct RbCallbacks {
     void *user;
-    /* Size in bytes of one full snapshot (constant for the match). */
+    /* Maximum snapshot size in bytes for this match. */
     size_t (*state_size)(void *user);
-    /* Copy the complete mutable fight state into buf / restore it from buf. */
-    void (*save)(void *user, void *buf);
-    void (*load)(void *user, const void *buf);
+    /* Save returns the bytes used. A short buffer may be retried with the
+     * maximum capacity, so saving must leave the live state untouched. */
+    size_t (*save)(void *user, void *buf, size_t capacity); /* 0 on failure */
+    int (*load)(void *user, const void *buf, size_t size); /* nonzero on success */
     /* Advance exactly one frame. replay != 0: re-execution after a rollback, so the adapter must
      * not start sounds or other external effects. */
     void (*step)(void *user, const RbInput inputs[RB_PLAYERS], int replay);
@@ -74,13 +77,19 @@ typedef struct RbSession {
     int (*export_state)(void *user, uint32_t *words, int capacity);
     int (*import_state)(void *user, const uint32_t *words, int count);
     int32_t export_frame;
-    uint32_t exported[101]; /* five match words and twelve per fighter, up to 4v4 */
+    uint32_t exported[RB_RECOVERY_WORDS]; /* portable fields, reused for receive on the guest */
     int exported_count;
     int local;                  /* local player index (0 or 1) */
     int max_prediction;         /* frames the simulation may run ahead of the remote */
     int delay;                  /* local input delay in frames */
     size_t state_size;
-    uint8_t *snap;              /* RB_MAX_SNAPSHOTS * state_size */
+    uint8_t *scratch;
+    struct {
+        uint8_t *data;
+        size_t size, capacity;
+        int32_t frame;
+    } snap[RB_MAX_SNAPSHOTS];
+    int snapshot_failed;
     int32_t frame;              /* next frame to simulate */
     int32_t first_bad;          /* earliest simulated frame with a wrong prediction, -1 none */
     int32_t next_local;         /* first frame without local input */
@@ -109,7 +118,7 @@ int Rb_AddLocal(RbSession *s, RbInput in);
 int Rb_AddRemote(RbSession *s, int32_t frame, RbInput in);
 
 /* Run one tick: roll back and re-run if needed, then simulate one new frame.
- * Returns RB_OK when a frame ran, RB_STALL when it had to wait. */
+ * Returns RB_OK, RB_STALL or RB_ERR_SNAPSHOT. */
 int Rb_Advance(RbSession *s);
 
 /* Restore the state after a matched checkpoint and replay to the current

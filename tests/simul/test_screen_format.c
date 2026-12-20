@@ -171,6 +171,22 @@ static void test_composite_stages(void)
     parts[0].type=BG_TYPE_PARALLAX;parts[0].centered=1;parts[0].delta_x=0;
     parts[0].width_top=3000;parts[0].width_bottom=4000;parts[0].yscale_start=1;
     CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    /* An unrendered root gives a linked panel its velocity and origin.
+     * The child stays inside a camera-dependent window and can be shifted
+     * by a PosSet controller without exposing an edge. */
+    list.capacity=2;list.last=1;
+    parts[0]=(BgElem){.type=BG_TYPE_DUMMY,.start_x=440,.delta_x=-1};
+    parts[1]=(BgElem){.type=BG_TYPE_NORMAL,.enabled=1,.visible=1,.id=77,
+        .positionlink=1,.start_x=-440,.delta_x=9,.scalestart_x=1,.scalestart_y=1,
+        .zoomdelta=1,.window=1,.window_x1=-1600,.window_x2=1600,
+        .window_y1=-1600,.window_y2=1600,.windowdelta_x=1};
+    ctrl.type=BGCTRL_POSSET;ctrl.x=140;ctrl.y=BGCTRL_UNSET;
+    CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    parts[1].window_x2=5;
+    CHECK(Stage_Activate(st) && game.game_coord[0]<1600);
+    parts[1].window_x2=1600;
+    ctrl.type=BGCTRL_POSADD;
+    CHECK(Stage_Activate(st) && game.game_coord[0]<1600);
     free(pixels);
     st->bg=NULL;memset(&game,0,sizeof(game));
     g_androidAdaptScreen=FORMAT_SMART;

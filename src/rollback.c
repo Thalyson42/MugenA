@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SNAP(s, f) ((s)->snap + (size_t)((f) % RB_MAX_SNAPSHOTS) * (s)->state_size)
 #define SLOT(f) ((f) % RB_INPUT_CAP)
 
 int Rb_Init(RbSession *s, const RbCallbacks *cb, int local, int max_prediction, int delay)
@@ -21,8 +20,8 @@ int Rb_Init(RbSession *s, const RbCallbacks *cb, int local, int max_prediction, 
     s->max_prediction = max_prediction;
     s->delay = delay;
     s->state_size = cb->state_size(cb->user);
-    s->snap = (uint8_t *)calloc(RB_MAX_SNAPSHOTS, s->state_size ? s->state_size : 1);
-    if (s->snap == NULL) {
+    s->scratch = s->state_size ? malloc(s->state_size) : NULL;
+    if (!s->scratch) {
         return RB_ERR_ALLOC;
     }
     s->first_bad = -1;
@@ -51,8 +50,12 @@ int Rb_Init(RbSession *s, const RbCallbacks *cb, int local, int max_prediction, 
 void Rb_Free(RbSession *s)
 {
     if (s != NULL) {
-        free(s->snap);
-        s->snap = NULL;
+        free(s->scratch);
+        s->scratch = NULL;
+        for (int i = 0; i < RB_MAX_SNAPSHOTS; ++i) {
+            free(s->snap[i].data);
+            s->snap[i].data = NULL;
+        }
     }
 }
 
@@ -131,18 +134,60 @@ static void Rb_Collect(RbSession *s, int32_t f, RbInput out[RB_PLAYERS])
     }
 }
 
-static void Rb_RunFrame(RbSession *s, int32_t f, int replay)
+static int Rb_SaveFrame(RbSession *s, int32_t frame)
+{
+    int slot = frame % RB_MAX_SNAPSHOTS;
+    size_t used = 0;
+    if (s->snap[slot].capacity) {
+        used = s->cb.save(s->cb.user, s->snap[slot].data, s->snap[slot].capacity);
+        if (used && used <= s->snap[slot].capacity) {
+            s->snap[slot].size = used;
+            s->snap[slot].frame = frame;
+            return 1;
+        }
+        if (s->snap[slot].capacity == s->state_size) return 0;
+    }
+    used = s->cb.save(s->cb.user, s->scratch, s->state_size);
+    if (!used || used > s->state_size) return 0;
+    if (used > s->snap[slot].capacity) {
+        size_t headroom = used / 4;
+        size_t capacity = headroom < s->state_size - used ? used + headroom : s->state_size;
+        uint8_t *data = realloc(s->snap[slot].data, capacity);
+        if (!data) return 0;
+        s->snap[slot].data = data;
+        s->snap[slot].capacity = capacity;
+    }
+    memcpy(s->snap[slot].data, s->scratch, used);
+    s->snap[slot].size = used;
+    s->snap[slot].frame = frame;
+    return 1;
+}
+
+static int Rb_LoadFrame(RbSession *s, int32_t frame)
+{
+    int slot = frame % RB_MAX_SNAPSHOTS;
+    if (s->snap[slot].frame == frame && s->snap[slot].size &&
+        s->cb.load(s->cb.user, s->snap[slot].data, s->snap[slot].size)) return 1;
+    s->snapshot_failed = 1;
+    return 0;
+}
+
+static int Rb_RunFrame(RbSession *s, int32_t f, int replay)
 {
     RbInput in[RB_PLAYERS];
     int h = f % RB_HASH_CAP;
 
-    s->cb.save(s->cb.user, SNAP(s, f));
+    if (!Rb_SaveFrame(s, f)) {
+        s->snapshot_failed = 1;
+        return 0;
+    }
     Rb_Collect(s, f, in);
     s->cb.step(s->cb.user, in, replay);
     if (s->export_state && replay && f == s->export_frame)
         s->exported_count = s->export_state(s->cb.user, s->exported, sizeof(s->exported) / sizeof(s->exported[0]));
     s->hash_tag[h] = f;
     s->hash_val[h] = s->cb.hash(s->cb.user);
+    return 1;
 }
 
 static void Rb_UpdateConfirmed(RbSession *s)
@@ -160,12 +205,12 @@ static void Rb_UpdateConfirmed(RbSession *s)
     }
 }
 
-static void ReplayFrom(RbSession *s, int32_t first)
+static int ReplayFrom(RbSession *s, int32_t first)
 {
     int32_t f, depth = s->frame - first;
 
     for (f = first; f < s->frame; f++) {
-        Rb_RunFrame(s, f, 1);
+        if (!Rb_RunFrame(s, f, 1)) return 0;
         if ((s->finished && s->finished(s->cb.user)) ||
             (f + 1 >= s->next_remote && s->needs_confirmed && s->needs_confirmed(s->cb.user))) {
             /* Discard speculative frames after the corrected ending. */
@@ -184,6 +229,7 @@ static void ReplayFrom(RbSession *s, int32_t first)
         s->stats.max_depth = (uint32_t)depth;
     }
     s->first_bad = -1;
+    return 1;
 }
 
 int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target)
@@ -198,12 +244,13 @@ int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target)
     }
     uint32_t expected;
     if (!Rb_FrameHash(s, checkpoint, &expected)) return 0;
-    s->cb.load(s->cb.user, SNAP(s, first));
+    if (!Rb_LoadFrame(s, first)) return 0;
     if (s->cb.hash(s->cb.user) != expected) return 0;
     s->export_frame = target;
     s->exported_count = 0;
-    ReplayFrom(s, first);
+    int replayed = ReplayFrom(s, first);
     s->export_frame = -1;
+    if (!replayed) return 0;
     if (s->frame <= s->confirmed) return 0;
     Rb_UpdateConfirmed(s);
     return 1;
@@ -216,10 +263,10 @@ int Rb_ApplyHostState(RbSession *s, int32_t frame, uint32_t expected, const uint
     if (!s->import_state || frame < s->history_start - 1 || frame < 0 || frame > s->confirmed || frame >= s->frame ||
         s->frame - frame - 1 > RB_MAX_SNAPSHOTS || !words || count <= 0) return 0;
     int32_t next = frame + 1;
-    if (next < s->frame) s->cb.load(s->cb.user, SNAP(s, next));
+    if (next < s->frame && !Rb_LoadFrame(s, next)) return 0;
     if (!s->import_state(s->cb.user, words, count) || s->cb.hash(s->cb.user) != expected) return 0;
     s->hash_val[frame % RB_HASH_CAP] = expected;
-    if (next < s->frame) ReplayFrom(s, next);
+    if (next < s->frame && !ReplayFrom(s, next)) return 0;
     if (s->frame <= s->confirmed) return 0;
     Rb_UpdateConfirmed(s);
     return 1;
@@ -227,10 +274,9 @@ int Rb_ApplyHostState(RbSession *s, int32_t frame, uint32_t expected, const uint
 
 int Rb_Advance(RbSession *s)
 {
-    if (s->first_bad >= 0) {
-        s->cb.load(s->cb.user, SNAP(s, s->first_bad));
-        ReplayFrom(s, s->first_bad);
-    }
+    if (s->snapshot_failed) return RB_ERR_SNAPSHOT;
+    if (s->first_bad >= 0 &&
+        (!Rb_LoadFrame(s, s->first_bad) || !ReplayFrom(s, s->first_bad))) return RB_ERR_SNAPSHOT;
     /* Process corrections first. While the last frame is speculative,
      * keep receiving inputs without moving the confirmation target. */
     if ((s->finished && s->finished(s->cb.user)) ||
@@ -240,7 +286,7 @@ int Rb_Advance(RbSession *s)
         Rb_UpdateConfirmed(s);
         return RB_STALL;
     }
-    Rb_RunFrame(s, s->frame, 0);
+    if (!Rb_RunFrame(s, s->frame, 0)) return RB_ERR_SNAPSHOT;
     s->frame++;
     Rb_UpdateConfirmed(s);
     return RB_OK;

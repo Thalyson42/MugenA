@@ -2,8 +2,8 @@
 
 This review covers the fight path through `Online_Frame`, `Game_Tick`,
 `Round_Tick`, player state controllers, helpers/projectiles, AI and
-`Stage_UpdateBgCamera`. Both devices must use protocol **11**: the diagnostic
-hash now includes more simulation fields and online AI initialization changed.
+`Stage_UpdateBgCamera`. Both devices must use protocol **16** for the current
+content checks and multipart recovery.
 
 ## Corrections
 
@@ -51,17 +51,18 @@ controller waits, announcements, hit animations, projectile ownership and 3D
 morph/material restoration. Render-only cache changes leave the shared hash
 unchanged. These tests do not launch a complete match with third-party assets.
 
-Snapshot reservation includes the additional allocated state, with the existing
-25% headroom. The standard 80+40 AI move slots add about 144 KB of move data plus table metadata per main fighter
-before headroom; the 32-snapshot ring consequently uses more memory. A complex
-3D stage also adds its runtime node/weight state. No textures, geometry or SDK
-assets are duplicated per frame.
+The 32-frame history reuses buffers sized to the bytes saved. It retains
+the slot metadata and copies occupied entries in projectile, AI and effect
+tables. A single scratch buffer handles growth. No textures, geometry or
+SDK assets are duplicated per frame. The host regression fixture populates
+an eight-fighter roster and checks replay and history allocation against the
+previous fixed-slot budget.
 
-Recovery packets still transfer a bounded subset of fighter fields, not these
-pointer-bearing snapshots. Deterministic replay restores the newly covered
-state locally. A persistent divergence outside that authoritative subset can
-still fail recovery; this audit does not establish compatibility with every
-character or stage.
+Recovery first replays the local history. The host can then transfer selected
+runtime fields for matching fighters, helpers, projectiles, Explods and 2D
+background layers. Native pointers and AI tables stay local. A persistent
+difference in object identity, compiled states or other data outside that
+portable subset can still fail recovery.
 
 On devices, test coop with CPU opponents, Simul/Turns round changes and rematches,
 projectile/helper-heavy characters, moving-floor stages and, where available,

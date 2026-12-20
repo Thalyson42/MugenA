@@ -1,6 +1,6 @@
 # Online com rollback
 
-Atualize os dois aparelhos para o protocolo 15. O host escolhe o formato de tela ao criar a sala e o modo de jogo após a conexão por IP ou código. Cada sala tem dois jogadores. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
+Atualize os dois aparelhos para o protocolo 16. O host escolhe o formato de tela ao criar a sala e o modo de jogo após a conexão por IP ou código. Cada sala tem dois jogadores. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
 
 - **VS Mode** — 1v1.
 - **Team VS** — escolha Single, Simul ou Turns. Em Simul e Turns, use esquerda/direita para definir o tamanho de 2 a 4 por lado. No Simul, cada pessoa controla o primeiro lutador do seu lado. No Turns, a derrota passa o controle ao próximo lutador após confirmar os comandos e reiniciar o histórico de recuperação.
@@ -69,6 +69,7 @@ Os testes de `tests/rollback` usam uma luta de brinquedo deterministica (`tests/
 - Após o primeiro comando remoto, a luta retoma automaticamente quando os pacotes voltam, se a sessão continuar ativa. Durante a espera, segure START por 2 segundos para sair. Se a rede estiver indisponível, o outro jogador pode precisar sair manualmente também. Os limites de carregamento, recuperação de desync e revanche continuam em vigor.
 - A cada 16 quadros confirmados os dois lados trocam o hash do estado. Se diferirem, os dois entram em "dessincronizado" e o log informa `(ultimo checkpoint igual, primeiro diferente]`.
 - No inicio: protocolo, motor, regras, hashes de arquivos compartilhados, cenario e de cada personagem, largura logica; semente inicial escolhida pelo host. Qualquer diferenca gera uma mensagem especifica (`Np_ReasonText`).
+- A verificação inclui o DEF e o SFF do cenário, o modelo 3D com buffers e texturas externas e o ambiente declarado. Dos personagens, inclui DEF, CMD, CNS, AIR, estados, SFF, SND e paletas ACT encontradas. Personagens em ZIP são comparados pelo arquivo inteiro e pelo `stcommon` externo quando usado. A música do cenário e a arte do screenpack ficam locais.
 - Ping (RTT suavizado), rollbacks, quadros refeitos e tipo de conexao (`connection_type`, para o EOS informar direta/retransmitida) ficam em `NpStats`.
 
 ## Mapa do estado da luta (para o adaptador `save`/`load`)
@@ -132,11 +133,13 @@ O log `Stage view:` registra a largura pedida, a largura visível e o caminho us
 
 Casos com 3D, janelas de recorte, positionlink, controladores que mudam a cobertura e interpolações complexas continuam conservadores. Nem toda máscara pode ser representada pelas faixas armazenadas. Isso pode exigir preenchimento ou uma visão menor no Smart Fit offline. O código não presume compatibilidade universal.
 
+A análise inclui recortes por `window` e `maskwindow`, a posição e o movimento herdados por `positionlink` e os limites de deslocamento de `PosSet`. O preenchimento anterior continua disponível quando a cobertura não pode ser comprovada, como em modelos 3D e camadas com movimento ilimitado.
+
 Testes automatizados cobrem mosaicos RGB, lacunas reais em RGBA, animações com eixos/offsets/flips diferentes, Hires, zoom autoral, um parallax centrado estático e a composição animada do tipo ManhattanSewer. O desenho parallax do System também é verificado em 540p, 720p, 900p e 1080p sem alterar os hashes da luta. Validar nos aparelhos os cenários enviados, incluindo cantos, saltos altos, especiais e mudanças tardias de animação.
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 15 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 16 permite recuperar divergências transitórias em LAN e EOS.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -240,9 +243,11 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 15. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 16. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
-O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade de até oito lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
+O histórico cobre 32 quadros. Os buffers são dimensionados conforme o estado salvo e reutilizados durante a luta. As tabelas de projéteis, efeitos e IA gravam apenas os itens ocupados. O `mugen.log` registra o total alocado em `rollback history`, os bytes de snapshots salvos e o espaço temporário (`scratch`).
+
+Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia a correção em pacotes de até 512 bytes. A correção inclui RNG, relógio, variáveis, impactos e estado de movimento de lutadores, helpers, projéteis, Explods e animação 2D do cenário. O cliente reúne todos os pacotes, valida as identidades existentes e confere o hash da luta antes de avançar. Diferenças estruturais, como um helper que existe em apenas um aparelho ou a troca de lutador em Turns, dependem do replay local. Se faltar histórico, os hashes continuarem divergentes ou o prazo expirar, a partida termina. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
 
 O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
 

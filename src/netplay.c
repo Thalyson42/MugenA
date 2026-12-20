@@ -505,9 +505,19 @@ static void SendRecovery(NpSession *s, int reply, uint32_t now)
     P32(&p, s->recovery_base_hash);
     P32(&p, s->recovery_hash);
     if (transfer) {
-        for (int i = 0; i < s->rb->exported_count; ++i) P32(&p, s->rb->exported[i]);
+        int total = s->rb->exported_count;
+        if (total <= 0 || total > RB_RECOVERY_WORDS) return;
+        for (int offset = 0; offset < total; offset += NP_STATE_CHUNK_WORDS) {
+            uint8_t *chunk = p;
+            int end = total - offset > NP_STATE_CHUNK_WORDS ? offset + NP_STATE_CHUNK_WORDS : total;
+            P16(&chunk, (uint16_t)total);
+            P16(&chunk, (uint16_t)offset);
+            for (int i = offset; i < end; ++i) P32(&chunk, s->rb->exported[i]);
+            Send(s, packet, (int)(chunk - packet));
+        }
+    } else {
+        Send(s, packet, (int)(p - packet));
     }
-    Send(s, packet, (int)(p - packet));
     s->recovery_sent = now;
 }
 
@@ -521,6 +531,8 @@ static int StartRecovery(NpSession *s, int32_t base, int32_t frame, uint32_t now
         return 0;
     }
     s->transferring = 0;
+    s->transfer_words = s->transfer_chunks = 0;
+    memset(s->transfer_seen, 0, sizeof(s->transfer_seen));
     s->resync_attempts++;
     s->resyncing = 1;
     s->recovery_base = base;
@@ -529,6 +541,29 @@ static int StartRecovery(NpSession *s, int32_t base, int32_t frame, uint32_t now
     s->my_cp_frame = frame;
     s->my_cp_hash = s->recovery_hash;
     return 1;
+}
+
+/* Chunks are independently retransmitted by the host. Apply only a complete
+ * set for this checkpoint and fingerprint. No peer pointer is ever received. */
+static int CollectHostState(NpSession *s, const uint8_t *p, int count, uint32_t hash)
+{
+    unsigned total = G16(&p), offset = G16(&p);
+    if (!total || total > RB_RECOVERY_WORDS || offset >= total || offset % NP_STATE_CHUNK_WORDS) return 0;
+    unsigned words = total - offset;
+    if (words > NP_STATE_CHUNK_WORDS) words = NP_STATE_CHUNK_WORDS;
+    if ((unsigned)count != words) return 0;
+    if (!s->transfer_words) {
+        s->transfer_words = total;
+        s->transfer_hash = hash;
+    }
+    if (s->transfer_words != total || s->transfer_hash != hash) return 0;
+    unsigned chunk = offset / NP_STATE_CHUNK_WORDS;
+    if (!s->transfer_seen[chunk]) {
+        for (unsigned i = 0; i < words; ++i) s->rb->exported[offset + i] = G32(&p);
+        s->transfer_seen[chunk] = 1;
+        ++s->transfer_chunks;
+    }
+    return s->transfer_chunks == (total + NP_STATE_CHUNK_WORDS - 1) / NP_STATE_CHUNK_WORDS;
 }
 
 static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count, uint32_t now)
@@ -542,7 +577,9 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count,
     if (frame <= 0 || frame % NP_CHECKPOINT_EVERY || base < 0 ||
         base >= frame || base % NP_CHECKPOINT_EVERY) return;
     if (s->resync_attempts && frame == s->recovery_frame && !s->resyncing) {
-        if (!reply) SendRecovery(s, 1, now);
+        /* One acknowledgement covers the whole retransmitted burst. */
+        if (!reply && (type != T_HOST_STATE || now - s->recovery_sent >= NP_RESEND_MS / 2))
+            SendRecovery(s, 1, now);
         return;
     }
     if (s->state != NP_PLAYING || !s->rb || frame <= s->last_cp_checked) return;
@@ -560,8 +597,7 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count,
         /* One local replay, then one authoritative correction per incident.
          * Lost packets resend the same result without restarting the timer. */
         if (s->is_host && (s->rb->exported_count <= 0 ||
-            s->rb->exported_count > (NP_MAX_PACKET - HDR - 16) / 4 ||
-            (size_t)s->rb->exported_count > sizeof(s->rb->exported) / sizeof(uint32_t))) {
+            s->rb->exported_count > RB_RECOVERY_WORDS)) {
             EndDesync(s, base, frame);
             return;
         }
@@ -572,9 +608,8 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count,
             SendRecovery(s, 0, now);
         }
         if (type != T_HOST_STATE) return;
-        uint32_t words[(NP_MAX_PACKET - HDR - 16) / 4];
-        for (int i = 0; i < count; ++i) words[i] = G32(&p);
-        if (!Rb_ApplyHostState(s->rb, frame, result, words, count)) {
+        if (!CollectHostState(s, p, count, result)) return;
+        if (!Rb_ApplyHostState(s->rb, frame, result, s->rb->exported, s->transfer_words)) {
             EndDesync(s, base, frame);
             return;
         }
@@ -830,9 +865,9 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
     case T_HOST_STATE:
         if (proto != NP_PROTO_VERSION || (s->state != NP_PLAYING && s->state != NP_REMATCH)) return;
         if (type == T_HOST_STATE) {
-            if (len <= HDR + 16 || len > NP_MAX_PACKET || (len - HDR - 16) % 4) return;
+            if (len <= HDR + 20 || len > NP_MAX_PACKET || (len - HDR - 20) % 4) return;
         } else if (len != HDR + 16) return;
-        ReceiveRecovery(s, p, type, (len - HDR - 16) / 4, now);
+        ReceiveRecovery(s, p, type, type == T_HOST_STATE ? (len - HDR - 20) / 4 : 0, now);
         break;
     case T_DESYNC:
         if (len >= HDR + 8 && (s->state == NP_PLAYING || s->state == NP_REMATCH)) {

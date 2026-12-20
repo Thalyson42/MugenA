@@ -68,7 +68,11 @@ static void KaSave(W *w, const KeyedArray *a)
     Wu32(w, 1);
     Wput(w, a, sizeof(*a));
     Wput(w, a->slots, KaSlotBytes(a));
-    Wput(w, a->data, KaDataBytes(a));
+    for (int i = 0, remaining = a->count; i < a->capacity && remaining > 0; ++i)
+        if (a->slots[i].used) {
+            Wput(w, a->data + (size_t)i * a->elem_size, a->elem_size);
+            --remaining;
+        }
 }
 
 /* Restores into the live array: keeps its identity (the owner points to it). The blocks are only
@@ -79,7 +83,7 @@ static int KaLoad(R *r, KeyedArray *a, const unsigned char **old_base, size_t *b
     uint32_t present = Ru32(r);
     const void *h;
     KeyedArray saved;
-    const void *sl, *dt;
+    const void *sl;
 
     *old_base = NULL; *bytes = 0;
     if (r->err) return r->err;
@@ -90,7 +94,6 @@ static int KaLoad(R *r, KeyedArray *a, const unsigned char **old_base, size_t *b
     memcpy(&saved, h, sizeof(saved)); /* packed snapshot may be unaligned */
     if (saved.capacity < 0 || saved.elem_size <= 0 || saved.elem_size != a->elem_size) { r->err = ONLINE_STATE_CORRUPT; return r->err; }
     sl = Rget(r, KaSlotBytes(&saved));
-    dt = Rget(r, KaDataBytes(&saved));
     if (r->err) return r->err;
     *old_base = saved.data;
     *bytes = KaDataBytes(&saved);
@@ -104,7 +107,13 @@ static int KaLoad(R *r, KeyedArray *a, const unsigned char **old_base, size_t *b
         a->data = data;
     }
     memcpy(a->slots, sl, KaSlotBytes(&saved));
-    memcpy(a->data, dt, KaDataBytes(&saved));
+    for (int i = 0, remaining = saved.count; i < saved.capacity && remaining > 0; ++i) {
+        if (!a->slots[i].used) continue;
+        const void *item = Rget(r, saved.elem_size);
+        if (!item) return r->err;
+        memcpy(a->data + (size_t)i * a->elem_size, item, a->elem_size);
+        --remaining;
+    }
     saved.slots = a->slots;
     saved.data = a->data;
     *a = saved;
@@ -197,45 +206,41 @@ static void LoadVisuals(R *r, GameVars *g)
 
 static void SaveDrawList(W *w, const SysDrawList *list)
 {
-    size_t i;
-    if (list == NULL) {
-        Wu32(w, 0);
-    } else {
-        const SysDrawList *l = list;
-        Wu32(w, (uint32_t)l->capacity + 1);
-        Wu32(w, (uint32_t)l->count);
-        Wput(w, l->items, (size_t)l->capacity * sizeof(SysDrawItem));
-        for (i = 0; i < (size_t)l->capacity; i++) Wput(w, l->items[i].anim, sizeof(AnimState));
+    Wu32(w, list ? (uint32_t)list->capacity + 1 : 0);
+    if (!list) return;
+    Wu32(w, list->count);
+    for (int i = 0; i < list->capacity; ++i) {
+        const SysDrawItem *item = &list->items[i];
+        Wu32(w, item->used != 0);
+        if (!item->used) continue;
+        Wput(w, item, sizeof(*item));
+        Wput(w, item->anim, sizeof(AnimState));
     }
 }
 
 static void LoadDrawList(R *r, SysDrawList *list)
 {
-    size_t i;
-    if (!r->err) {
-        uint32_t cap = Ru32(r);
-        SysDrawList *l = list;
-        if (!r->err && cap == 0) {
-            if (l != NULL) r->err = ONLINE_STATE_MISMATCH;
-        } else if (!r->err) {
-            if (l == NULL || (uint32_t)l->capacity + 1 != cap) {
-                r->err = ONLINE_STATE_MISMATCH;
-            } else {
-                /* Keep live slot ownership. Online removal retains the private
-                 * SpriteSet, but an earlier offline match may have released it. */
-                l->count = (int)Ru32(r);
-                for (i = 0; i < (size_t)l->capacity && !r->err; i++) {
-                    SysDrawItem *item = &l->items[i];
-                    SpriteSet *owned = item->sprites;
-                    AnimState *anim = item->anim;
-                    ReadInto(r, item, sizeof(*item));
-                    item->sprites = owned;
-                    item->anim = anim;
-                }
-                for (i = 0; i < (size_t)l->capacity && !r->err; i++)
-                    ReadInto(r, l->items[i].anim, sizeof(AnimState));
-            }
+    uint32_t cap = Ru32(r);
+    if (r->err) return;
+    if (cap != (list ? (uint32_t)list->capacity + 1 : 0)) {
+        r->err = ONLINE_STATE_MISMATCH;
+        return;
+    }
+    if (!list) return;
+    list->count = (int)Ru32(r);
+    for (int i = 0; i < list->capacity && !r->err; ++i) {
+        SysDrawItem *item = &list->items[i];
+        if (!Ru32(r)) {
+            item->used = 0;
+            continue;
         }
+        /* Keep the slot's local allocations even when an Explod was removed. */
+        SpriteSet *sprites = item->sprites;
+        AnimState *anim = item->anim;
+        ReadInto(r, item, sizeof(*item));
+        item->sprites = sprites;
+        item->anim = anim;
+        ReadInto(r, anim, sizeof(*anim));
     }
 }
 
@@ -381,13 +386,13 @@ size_t OnlineState_Reserve(void)
             n += sizeof(KeyedArray) + (size_t)(cap + 1) * (sizeof(KeyedArraySlot) + sizeof(Projectile));
         }
     }
-    if (g->explods != NULL) n += 16 + (size_t)g->explods->capacity * (sizeof(SysDrawItem) + sizeof(AnimState));
-    if (g->sysexplods != NULL) n += 16 + (size_t)g->sysexplods->capacity * (sizeof(SysDrawItem) + sizeof(AnimState));
+    if (g->explods != NULL) n += 16 + (size_t)g->explods->capacity * (4 + sizeof(SysDrawItem) + sizeof(AnimState));
+    if (g->sysexplods != NULL) n += 16 + (size_t)g->sysexplods->capacity * (4 + sizeof(SysDrawItem) + sizeof(AnimState));
     n += KaReserve(g->anims ? g->anims->list : NULL);
     return n + n / 4;
 }
 
-int OnlineState_Save(void *buf, size_t cap)
+int OnlineState_SaveSized(void *buf, size_t cap, size_t *written)
 {
     GameVars *g = g_game;
     W w;
@@ -428,7 +433,13 @@ int OnlineState_Save(void *buf, size_t cap)
     SaveDrawList(&w, g->sysexplods);
     KaSave(&w, g->anims ? g->anims->list : NULL);
     Wu32(&w, MAGIC);
+    if (written) *written = w.err ? 0 : w.used;
     return w.err;
+}
+
+int OnlineState_Save(void *buf, size_t cap)
+{
+    return OnlineState_SaveSized(buf, cap, NULL);
 }
 
 int OnlineState_Load(const void *buf, size_t len)
@@ -572,86 +583,223 @@ static void HashProjectile(Hs *s, const Projectile *pr)
     HV(s, pr->anim.action); HV(s, pr->anim.elem_index); HV(s, pr->anim.time); HV(s, pr->anim.ticks);
 }
 
-/* All active main players. Preserve the exact IEEE-754 bits of coordinates.
- * Object identity, allocation, animations and script pointers stay local. */
-enum { PLAYER_WORDS = 12 };
+/* Host correction can repair values for objects that both peers rebuilt
+ * during replay. Require matching local identity, state and animation links.
+ * Validate the entire stream before mutating any object. */
+typedef struct RecoveryValues {
+    uint32_t *out;
+    const uint32_t *in;
+    int count, pos, apply, error;
+} RecoveryValues;
 
-static int MainFighters(const GameVars *g)
+static uint32_t RecoveryWord(RecoveryValues *v, uint32_t value)
 {
-    /* Symmetric online teams use consecutive slots, starting at P1. */
-    int n = 0;
-    while (n < MUGEN_MAIN_PLAYERS && n < g->player_slots &&
-           g->players[n+1] && g->players[n+1]->active) ++n;
-    return n;
+    if (v->error || v->pos >= v->count) {
+        v->error = 1;
+        return 0;
+    }
+    int i = v->pos++;
+    if (v->out) v->out[i] = value;
+    return v->in ? v->in[i] : value;
+}
+
+#define REC_MATCH(value) do { if (RecoveryWord(v, (uint32_t)(value)) != (uint32_t)(value)) v->error = 1; } while (0)
+#define REC_INT(value) do { int32_t next_ = (int32_t)RecoveryWord(v, (uint32_t)(value)); \
+    if (v->apply) (value) = next_; } while (0)
+#define REC_RANGE(value, lo, hi) do { int32_t next_ = (int32_t)RecoveryWord(v, (uint32_t)(value)); \
+    if (next_ < (lo) || next_ > (hi)) v->error = 1; else if (v->apply) (value) = next_; } while (0)
+
+static void RecoveryDouble(RecoveryValues *v, double *value)
+{
+    uint64_t bits;
+    memcpy(&bits, value, sizeof(bits));
+    uint32_t lo = RecoveryWord(v, (uint32_t)bits);
+    uint32_t hi = RecoveryWord(v, (uint32_t)(bits >> 32));
+    bits = lo | ((uint64_t)hi << 32);
+    double next;
+    memcpy(&next, &bits, sizeof(next));
+    if (!isfinite(next) || fabs(next) > 1000000.0) v->error = 1;
+    else if (v->apply) *value = next;
+}
+
+static void RecoveryFloat(RecoveryValues *v, float *value)
+{
+    uint32_t bits;
+    memcpy(&bits, value, sizeof(bits));
+    bits = RecoveryWord(v, bits);
+    float next;
+    memcpy(&next, &bits, sizeof(next));
+    if (!isfinite(next)) v->error = 1;
+    else if (v->apply) *value = next;
+}
+
+static void RecoveryAnim(RecoveryValues *v, AnimState *a)
+{
+    REC_MATCH(a->action); REC_MATCH(a->elem_index);
+    REC_INT(a->time); REC_INT(a->ticks);
+}
+
+static void RecoveryProjectile(RecoveryValues *v, Projectile *p)
+{
+    REC_MATCH(p->id); REC_MATCH(p->state); REC_MATCH(p->team_side);
+    REC_INT(p->hits); REC_INT(p->time); REC_INT(p->ticks);
+    REC_INT(p->hitpause_time); REC_INT(p->miss_time); REC_INT(p->removetime);
+    REC_MATCH(p->facing);
+    RecoveryDouble(v, &p->pos.x); RecoveryDouble(v, &p->pos.y);
+    RecoveryDouble(v, &p->vel.x); RecoveryDouble(v, &p->vel.y);
+    RecoveryDouble(v, &p->accel.x); RecoveryDouble(v, &p->accel.y);
+    RecoveryAnim(v, &p->anim);
+}
+
+/* Use one bitmap per 32 entries, then only the nonzero hit serials. */
+static void RecoveryHits(RecoveryValues *v, int *table, int count)
+{
+    REC_MATCH(table != NULL);
+    if (!table) return;
+    for (int first = 0; first < count && !v->error; first += 32) {
+        int n = count - first < 32 ? count - first : 32;
+        uint32_t mask = 0;
+        if (!v->in)
+            for (int i = 0; i < n; ++i)
+                if (table[first+i]) mask |= 1u << i;
+        mask = RecoveryWord(v, mask);
+        if (n < 32 && mask >> n) v->error = 1;
+        for (int i = 0; i < n && !v->error; ++i) {
+            if (mask & (1u << i)) {
+                REC_INT(table[first+i]);
+            } else if (v->apply) {
+                table[first+i] = 0;
+            }
+        }
+    }
+}
+
+static void RecoveryPlayer(RecoveryValues *v, Player *p, int slots)
+{
+    REC_MATCH(p->id); REC_MATCH(p->state_no); REC_MATCH(p->prev_state_no);
+    REC_MATCH(p->facing); REC_MATCH(p->alive);
+    REC_RANGE(p->life, 0, p->life_max);
+    REC_RANGE(p->power, 0, p->power_max);
+    RecoveryDouble(v, &p->pos.x); RecoveryDouble(v, &p->pos.y);
+    RecoveryDouble(v, &p->vel.x); RecoveryDouble(v, &p->vel.y);
+    REC_INT(p->state_time); REC_INT(p->hitpause_time); REC_INT(p->move_contact);
+    REC_INT(p->gethit_damage); REC_INT(p->gethit_hitcount);
+    REC_INT(p->gethit_shaketime); REC_INT(p->gethit_hittime);
+    REC_INT(p->gethit_fall);
+    RecoveryFloat(v, &p->gethit_vel_x); RecoveryFloat(v, &p->gethit_vel_y);
+    REC_INT(p->ko_time); REC_INT(p->nohit_time);
+    REC_INT(p->hitby_attr); REC_INT(p->nothitby_attr);
+    REC_MATCH(p->statetype); REC_MATCH(p->movetype); REC_MATCH(p->physics);
+    REC_MATCH(p->ctrl);
+    REC_MATCH(p->anim != NULL);
+    if (p->anim) RecoveryAnim(v, p->anim);
+    for (int i = 0; i < PLAYER_VAR_COUNT && !v->error; ++i) REC_INT(p->var[i]);
+    for (int i = 0; i < PLAYER_FVAR_COUNT && !v->error; ++i) RecoveryFloat(v, &p->fvar[i]);
+    for (int i = 0; i < 5 && !v->error; ++i) {
+        REC_INT(p->sysvar[i]); RecoveryFloat(v, &p->sysfvar[i]);
+    }
+    /* Hit tables are usually sparse. Differences in the hit serial itself
+     * indicate a different event history and require local replay. */
+    RecoveryHits(v, p->hit_ids, slots + 1);
+    RecoveryHits(v, p->hit_pending, slots + 1);
+    KeyedArray *a = ProjList(p);
+    REC_MATCH(a ? a->count : 0);
+    for (int i = 0; a && i < a->capacity && !v->error; ++i) {
+        if (!a->slots[i].used) continue;
+        REC_MATCH(i); REC_MATCH(a->slots[i].serial);
+        RecoveryProjectile(v, (Projectile *)(a->data + (size_t)i * a->elem_size));
+    }
+}
+
+static void RecoveryBackground(RecoveryValues *v, Bg *bg)
+{
+    REC_MATCH(bg != NULL);
+    if (!bg || v->error) return;
+    REC_RANGE(bg->ticks, 0, INT32_MAX);
+    REC_MATCH(bg->ctrl_count);
+    for (int i = 0; i < bg->ctrl_count && !v->error; ++i) REC_INT(bg->ctrls[i].timer);
+    KeyedArray *layers = bg->elems;
+    REC_MATCH(layers ? layers->count : 0);
+    for (int i = 0; layers && i < layers->capacity && !v->error; ++i) {
+        if (!layers->slots[i].used) continue;
+        BgElem *e = (BgElem *)(layers->data + (size_t)i * layers->elem_size);
+        REC_MATCH(i); REC_MATCH(e->id); REC_MATCH(e->action);
+        REC_MATCH(e->anim != NULL);
+        REC_INT(e->enabled); REC_INT(e->visible);
+        RecoveryFloat(v, &e->pos_x); RecoveryFloat(v, &e->pos_y);
+        RecoveryFloat(v, &e->vel_x); RecoveryFloat(v, &e->vel_y);
+        RecoveryFloat(v, &e->sinx_amp); RecoveryFloat(v, &e->siny_amp);
+        RecoveryFloat(v, &e->sinx_period); RecoveryFloat(v, &e->siny_period);
+        RecoveryFloat(v, &e->sinx_offset); RecoveryFloat(v, &e->siny_offset);
+        RecoveryFloat(v, &e->sinx_time); RecoveryFloat(v, &e->siny_time);
+        if (e->anim) RecoveryAnim(v, e->anim);
+    }
+}
+
+static void RecoveryExplods(RecoveryValues *v, SysDrawList *list)
+{
+    REC_MATCH(list ? list->count : 0);
+    for (int i = 0; list && i < list->capacity && !v->error; ++i) {
+        SysDrawItem *e = &list->items[i];
+        if (!e->used) continue;
+        REC_MATCH(i); REC_MATCH(e->kind); REC_MATCH(e->owner_id); REC_MATCH(e->id);
+        RecoveryDouble(v, &e->pos.x); RecoveryDouble(v, &e->pos.y);
+        RecoveryDouble(v, &e->vel.x); RecoveryDouble(v, &e->vel.y);
+        RecoveryDouble(v, &e->accel.x); RecoveryDouble(v, &e->accel.y);
+        REC_INT(e->started); REC_INT(e->time); REC_INT(e->bindtime);
+        REC_INT(e->pause_movetime[0]); REC_INT(e->pause_movetime[1]);
+        REC_MATCH(e->anim != NULL);
+        if (e->anim) RecoveryAnim(v, e->anim);
+    }
+}
+
+static int RecoveryWalk(RecoveryValues *v)
+{
+    GameVars *g = g_game;
+    REC_MATCH(g->frames); REC_MATCH(g->round_no); REC_MATCH(g->round_state);
+    REC_MATCH(g->player_slots); REC_MATCH(g->hitdef_serial); REC_MATCH(g->player_id_next);
+    REC_RANGE(g->match_rng, 0, 0x7ffffffe);
+    REC_RANGE(g->session_rng, 0, 0x7ffffffe);
+    REC_RANGE(g->round_time, g->round_time == -1 ? -1 : 0, g->round_time == -1 ? -1 : INT32_MAX);
+    REC_RANGE(g->round_state_time, 0, INT32_MAX);
+    REC_RANGE(g->round_ticks, 0, INT32_MAX);
+    for (int i = 0; i < 2; ++i) {
+        REC_INT(g->combo[i].hits); REC_INT(g->combo[i].timer);
+    }
+    RecoveryBackground(v, g->stage_bg);
+    int bodies = 0;
+    for (int i = 1; i <= g->player_slots && i < MUGEN_PLAYERS_ARRAY && !v->error; ++i) {
+        Player *p = g->players[i];
+        int active = p && p->active;
+        REC_MATCH(active);
+        if (!active || v->error) continue;
+        RecoveryPlayer(v, p, g->player_slots);
+        ++bodies;
+    }
+    RecoveryExplods(v, g->explods);
+    return !v->error && bodies >= 2;
 }
 
 int OnlineState_Export(void *user, uint32_t *words, int capacity)
 {
     (void)user;
-    GameVars *g = g_game;
-    int players = MainFighters(g);
-    int size = 5 + players * PLAYER_WORDS;
-    if (players < 2 || capacity < size || g->match_rng > UINT32_MAX || g->session_rng > UINT32_MAX) return 0;
-    words[0] = g->frames;
-    words[1] = g->round_no;
-    words[2] = g->match_rng;
-    words[3] = g->session_rng;
-    words[4] = g->round_time;
-    for (int i = 0; i < players; ++i) {
-        Player *p = g->players[i + 1];
-        if (!p || !p->active) return 0;
-        uint32_t *w = words + 5 + i * PLAYER_WORDS;
-        w[0] = p->id;
-        w[1] = p->state_no;
-        w[2] = p->life;
-        w[3] = p->power;
-        double motion[] = { p->pos.x, p->pos.y, p->vel.x, p->vel.y };
-        for (int k = 0; k < 4; ++k) {
-            uint64_t bits;
-            memcpy(&bits, &motion[k], sizeof(bits));
-            w[4 + 2*k] = (uint32_t)bits;
-            w[5 + 2*k] = (uint32_t)(bits >> 32);
-        }
-    }
-    return size;
+    RecoveryValues v = {.out = words, .count = capacity};
+    return RecoveryWalk(&v) ? v.pos : 0;
 }
 
 int OnlineState_Import(void *user, const uint32_t *words, int count)
 {
     (void)user;
-    GameVars *g = g_game;
-    double motion[MUGEN_MAIN_PLAYERS][4];
-    int players = MainFighters(g);
-    if (players < 2 || count != 5 + players * PLAYER_WORDS || words[0] != g->frames || words[1] != (uint32_t)g->round_no ||
-        words[2] >= 0x7fffffffu || words[3] >= 0x7fffffffu ||
-        (int32_t)words[4] < -1 || ((int32_t)words[4] == -1) != (g->round_time == -1)) return 0;
-    for (int i = 0; i < players; ++i) {
-        Player *p = g->players[i + 1];
-        const uint32_t *w = words + 5 + i * PLAYER_WORDS;
-        if (!p || !p->active || w[0] != (uint32_t)p->id || w[1] != (uint32_t)p->state_no ||
-            (int32_t)w[2] < 0 || (int32_t)w[2] > p->life_max ||
-            (int32_t)w[3] < 0 || (int32_t)w[3] > p->power_max) return 0;
-        for (int k = 0; k < 4; ++k) {
-            uint64_t bits = w[4 + 2*k] | ((uint64_t)w[5 + 2*k] << 32);
-            memcpy(&motion[i][k], &bits, sizeof(bits));
-            if (!isfinite(motion[i][k]) || fabs(motion[i][k]) > 1000000.0) return 0;
-        }
-    }
-    g->match_rng = words[2];
-    g->session_rng = words[3];
-    g->round_time = (int32_t)words[4];
-    for (int i = 0; i < players; ++i) {
-        Player *p = g->players[i + 1];
-        const uint32_t *w = words + 5 + i * PLAYER_WORDS;
-        p->life = (int32_t)w[2];
-        p->power = (int32_t)w[3];
-        p->pos.x = motion[i][0];
-        p->pos.y = motion[i][1];
-        p->vel.x = motion[i][2];
-        p->vel.y = motion[i][3];
-    }
-    return 1;
+    RecoveryValues v = {.in = words, .count = count};
+    if (!RecoveryWalk(&v) || v.pos != count) return 0;
+    v.pos = 0;
+    v.apply = 1;
+    return RecoveryWalk(&v);
 }
+
+#undef REC_MATCH
+#undef REC_INT
+#undef REC_RANGE
 
 uint32_t OnlineState_Hash(void)
 {
@@ -713,7 +861,8 @@ uint32_t OnlineState_Hash(void)
         for (int t = 0; t < 2; ++t) {
             KeyedArray *a = p->ai_data.tables[t];
             HV(&s, a ? a->count : 0);
-            for (int c = 0; a && c < a->capacity; ++c) if (a->slots[c].used) {
+            for (int c = 0, seen = 0; a && c < a->capacity && seen < a->count; ++c) if (a->slots[c].used) {
+                ++seen;
                 HV(&s, a->slots[c].key1); HV(&s, a->slots[c].key2);
                 H(&s, a->data + (size_t)c * a->elem_size, sizeof(AiMove));
             }
