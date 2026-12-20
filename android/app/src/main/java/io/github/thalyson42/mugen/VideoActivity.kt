@@ -85,15 +85,24 @@ class VideoActivity : Activity() {
 
         col.addView(TextView(this).apply { this.text = "Screen Format"; textSize = 18f; setPadding(0, 32, 0, 8) })
         val format = RadioGroup(this)
-        val formats = listOf("Original", "Fit device", "Smart Fit", "4:3", "16:9", "Stretch", "4:3 Expanded")
+        val formats = listOf("Smart Fit", "4:3", "16:9", "19.5:9")
         formats.forEachIndexed { index, label ->
             format.addView(RadioButton(this).apply { id = 300 + index; this.text = label })
         }
-        val selected = VideoCfg.get(text, "Video", "AdaptScreen")?.toIntOrNull() ?: 2
+        val stored = VideoCfg.get(text, "Video", "AdaptScreen")?.toIntOrNull() ?: 2
+        val version = VideoCfg.get(text, "Video", "ScreenFormatVersion")?.toIntOrNull() ?: 1
+        val selected = if (version >= 2) stored else when (stored) {
+            3 -> 1
+            4 -> 2
+            6 -> 3
+            else -> 0
+        }
         format.check(300 + if (selected in formats.indices) selected else 0)
         col.addView(format)
         format.setOnCheckedChangeListener { _, id ->
-            save("Video", "AdaptScreen", (id - 300).toString(), "Screen format saved")
+            var next = VideoCfg.set(text, "Video", "AdaptScreen", (id - 300).toString())
+            next = VideoCfg.set(next, "Video", "ScreenFormatVersion", "2")
+            write(next, "Screen format saved")
         }
 
         note = TextView(this).apply { textSize = 14f; setPadding(0, 32, 0, 0) }

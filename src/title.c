@@ -1772,10 +1772,8 @@ static void Options_DrawTabs(OptionsState *st)
     }
     if (ui->entered && ui->tab == TAB_VIDEO) {
         static const char *const tips[FORMAT_COUNT] = {
-            "Use the original game and stage settings", "Show more of the stage where possible",
-            "Adapt to stage art and soften the edges", "Classic 4:3 fight view",
-            "Widescreen 16:9 fight view", "Fill the screen by stretching the image",
-            "4:3 scale, up to 19.5:9 within stage bounds"
+            "Adapt the stage view and soften the edges", "Classic 4:3 fight view",
+            "16:9 view with 4:3 fighter scale", "19.5:9 view with 4:3 fighter scale"
         };
         char resolution_tip[80];
         const char *tip = tips[g_androidAdaptScreen];

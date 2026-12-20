@@ -59,6 +59,21 @@ static void screen_format_persistence(void)
         CHECK(g_androidAdaptScreen == format);
         CHECK(g_androidFormatDirty == 0);
     }
+    const int migrated[] = {FORMAT_SMART, FORMAT_SMART, FORMAT_SMART, FORMAT_4_3,
+                            FORMAT_16_9, FORMAT_SMART, FORMAT_19_5_9};
+    for (int old=0; old<7; ++old) {
+        file = fopen(path, "w");
+        CHECK(file);
+        fprintf(file, "[Video]\nAdaptScreen = %d\n", old);
+        CHECK(fclose(file)==0);
+        Options_Load();
+        CHECK(g_androidAdaptScreen==migrated[old]);
+        g_androidFormatDirty=1;
+        Options_Save();
+        Options_Load();
+        CHECK(g_androidAdaptScreen==migrated[old]);
+    }
+    CHECK(!strcmp(Options_FormatName(FORMAT_19_5_9), "19.5:9"));
     config_fixture = NULL;
     CHECK(unlink(path) == 0);
 }

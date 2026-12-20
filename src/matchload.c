@@ -590,6 +590,9 @@ int Stage_Load(Stage *st)
     {
         GameVars *g = g_game;
         float fz = g->force_stage_zoomout;
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (g_onlineQuickVs) fz = 0; /* local forced zoom cannot change online camera rules */
+#endif
         if (fz != 0.0f && !zoom_given) {
             int d = Ftol((1.0 / fz - 1.0) * st->unit * 0.5);
             st->boundleft += d;
@@ -828,94 +831,37 @@ static int SmartStageAnimationsCover(const Stage *stage, int base, int requested
     return 1;
 }
 
-/* A floor moving with the fighters can expose more of the stage than the
- * distant skyline. Camera_Set moves the centre inward as the view widens,
- * so the two outer edges stay at the original world bounds. */
-static int SmartStageHasWideFloor(const Stage *stage, int first)
-{
-    const Bg *bg = stage->bg;
-    const KeyedArray *layers = bg->elems;
-    double half = stage->unit * .5 / stage->zoomout;
-    for (int i = first; i <= layers->last && i < layers->capacity; ++i) {
-        if (!layers->slots[i].used) continue;
-        const BgElem *e = (const BgElem *)(layers->data + i * layers->elem_size);
-        if (e->layer || !e->visible || !e->enabled || e->type != BG_TYPE_NORMAL ||
-            e->delta_x != -1 || e->delta_y != -1 || e->window || e->positionlink ||
-            e->velocity_x || e->velocity_y || e->sinx_amp || e->siny_amp ||
-            e->scaledelta_x || e->scaledelta_y || e->tile_x || e->tile_y ||
-            (e->trans != -1 && e->trans != TRANS_NONE) || SmartStageControlled(bg, e))
-            continue;
-        const KeyedArray *sprites = bg->sprites->sprites;
-        if ((unsigned)e->sprite >= (unsigned)sprites->capacity || !sprites->slots[e->sprite].used)
-            continue;
-        const Sprite *spr = (const Sprite *)(sprites->data + e->sprite * sprites->elem_size);
-        double left = (e->start_x - spr->x * e->scalestart_x) * stage->xscale;
-        double right = left + spr->w * e->scalestart_x * stage->xscale;
-        double top = (e->start_y - spr->y * e->scalestart_y) * stage->yscale;
-        double bottom = top + spr->h * e->scalestart_y * stage->yscale;
-        if (left <= stage->boundleft - half && right >= stage->boundright + half &&
-            top <= stage->zoffset && bottom >= stage->height)
-            return 1;
-    }
-    return 0;
-}
-
-/* If the normal rules fell back to base, look for a masked, nearly opaque
- * backing image that can extend into the added margins. Use only the first
- * drawn layer so foreground tiles and decorative overlays never repeat. */
 static int SmartStageBackdrop(Stage *stage, int base, int requested)
 {
     Bg *bg = stage->bg;
-    if (!bg || !bg->elems || !bg->sprites || !bg->sprites->sprites || stage->hires ||
-        stage->zoomout < 1 || stage->xscale <= 0 || stage->yscale <= 0 || g_stage3d.model)
-        return base;
-
-    const KeyedArray *layers = bg->elems;
+    if (!bg || !bg->elems || !bg->sprites || !bg->sprites->sprites ||
+        stage->xscale <= 0 || stage->yscale <= 0 || g_stage3d.model) return base;
+    const KeyedArray *layers = bg->elems, *sprites = bg->sprites->sprites;
+    int target_height = g_onlineQuickVs ? NP_RENDER_HEIGHT : g_game->game_height;
     for (int i = layers->first; i >= 0 && i <= layers->last && i < layers->capacity; ++i) {
         if (!layers->slots[i].used) continue;
         const BgElem *e = (const BgElem *)(layers->data + i * layers->elem_size);
-        if (e->layer || !e->visible || !e->enabled || e->type == BG_TYPE_DUMMY || e->type == BG_TYPE_H)
+        if (e->layer || e->type != BG_TYPE_NORMAL || e->window || e->positionlink ||
+            (e->trans != -1 && e->trans != TRANS_NONE) ||
+            e->scalestart_x <= 0 || e->scalestart_y <= 0 ||
+            (unsigned)e->sprite >= (unsigned)sprites->capacity || !sprites->slots[e->sprite].used)
             continue;
-        if (e->type != BG_TYPE_NORMAL || !e->mask || (e->trans != -1 && e->trans != TRANS_NONE) ||
-            e->tile_x || e->tile_y || e->window || e->positionlink || e->scaledelta_x || e->scaledelta_y ||
-            e->velocity_x || e->velocity_y || e->sinx_amp || e->siny_amp ||
-            e->scalestart_x <= 0 || e->scalestart_y <= 0)
-            return base;
-
-        if (SmartStageControlled(bg, e)) return base;
-
-        const KeyedArray *sprites = bg->sprites->sprites;
-        if ((unsigned)e->sprite >= (unsigned)sprites->capacity || !sprites->slots[e->sprite].used)
-            return base;
         const Sprite *spr = (const Sprite *)(sprites->data + e->sprite * sprites->elem_size);
-        double scale_x = base * stage->xscale / stage->unit;
-        double scale_y = base * stage->yscale / stage->unit;
-        double art_width = spr->w * e->scalestart_x * scale_x;
-        double art_height = spr->h * e->scalestart_y * scale_y;
-        double left = (e->start_x - spr->x * e->scalestart_x) * scale_x;
-        double top = (e->start_y - spr->y * e->scalestart_y) * scale_y;
-        int height = g_game->game_height;
-        if (!spr->mostly_opaque || !isfinite(art_width) || !isfinite(art_height) ||
-            art_width <= base || art_height < height || left > -base / 2.0 ||
-            left + art_width < base / 2.0 || top > height / 8.0 ||
-            top + art_height < height * .875)
-            return base;
-
-        /* Bg_DrawSmartFitSides supplies one reflected copy per edge.
-         * Check its reach even at the extremes of the camera travel. */
-        if (requested > art_width && SmartStageHasWideFloor(stage, i + 1)) {
-            double pan = e->delta_x * base / stage->unit;
-            double max_left = left + fmax(stage->boundleft * pan, stage->boundright * pan);
-            double min_right = left + art_width + fmin(stage->boundleft * pan, stage->boundright * pan);
-            double reach = art_width + fmin(-max_left, min_right);
-            art_width = fmax(art_width, 2 * reach);
-        }
-        int width = (int)floor(fmin(art_width, requested));
-        if (width > base) bg->smartfit_backdrop = e;
-        return width;
+        double scale = base * stage->xscale / stage->unit * (stage->hires ? .5 : 1);
+        double w = spr->w * e->scalestart_x * scale;
+        double h = spr->h * e->scalestart_y * scale;
+        if ((!spr->mostly_opaque && e->mask) || !isfinite(w) || !isfinite(h) ||
+            w < base || h < target_height * .75) continue;
+        /* Large opaque sky/backdrop layers remain useful while scrolling,
+         * bobbing or controlled. Their current draw supplies reflected side
+         * bands. Native horizontal tiling already supplies unlimited sides.
+         * Foreground objects, the authored centre and physics are untouched. */
+        bg->smartfit_backdrop = e;
+        return requested;
     }
     return base;
 }
+
 #endif
 
 /*
@@ -937,40 +883,31 @@ int Stage_Activate(Stage *st)
     }
 #ifdef MUGEN_PLATFORM_ANDROID
     if (st->bg) st->bg->smartfit_backdrop = NULL;
-    if (g_onlineQuickVs) {
-        /* Identical pixel rounding and camera edges on both peers, even
-         * when their local output resolutions and StageFit settings differ. */
-        if (!Game_SetResolution(1280, 720)) return 0;
-    } else if (g_androidAdaptScreen == FORMAT_4_3 || g_androidAdaptScreen == FORMAT_16_9) {
+    if (!g_onlineQuickVs && g_androidAdaptScreen == FORMAT_4_3) {
         int h = g_game->game_height;
-        int w = (int)floor(h * (g_androidAdaptScreen == FORMAT_4_3 ? 4.0 / 3 : 16.0 / 9) + .5);
-        if (!Game_SetResolution(w, h)) return 0;
-    } else if ((g_androidWideWidth > 0 || g_androidAdaptScreen == FORMAT_4_3_EXPANDED) && st->unit > 0) {
-        int expanded = g_androidAdaptScreen == FORMAT_4_3_EXPANDED;
-        int base = g_game->game_width;
-        if (expanded) base = (int)floor(g_game->game_height * 4.0 / 3 + .5);
-        else if (g_game->stage_fit && st->height > 0)
-            base = (int)fmax(1, fmin(base, floor(g_game->game_height * st->unit / st->height + .5)));
-        /* The declared camera travel is the extra stage area available at
-         * maximum zoom-out. Limit the view before the camera reaches an edge. */
-        double travel = fmax(0, (double)st->boundright - st->boundleft);
-        double capacity = base + travel * base / st->unit * st->zoomout;
-        /* Fixed 19.5:9 request, independent of the phone. Coverage checks
-         * may reduce it for short stages without changing the 4:3 scale. */
-        int requested = expanded ? (int)floor(g_game->game_height * 19.5 / 9 + .5) : g_androidWideWidth;
-        int width = (int)fmin(requested, capacity);
-        if ((g_androidAdaptScreen == FORMAT_SMART || expanded) && width > base) {
-            int available = SmartStageWidth(st, base, width);
-            if (available <= base) {
-                available = SmartStageBackdrop(st, base, width);
-                if (available <= base && SmartStageAnimationsCover(st, base, width))
-                    available = width;
-            }
-            width = available;
+        if (!Game_SetResolution((int)floor(h*4.0/3+.5), h)) return 0;
+    } else if (st->unit > 0) {
+        /* Resolution never changes the agreed online world view. */
+        int online = g_onlineQuickVs;
+        int h = online ? NP_RENDER_HEIGHT : g_game->game_height;
+        int base = online ? NP_RENDER_SCALE : (int)floor(h * 4.0 / 3 + .5);
+        int smart = !online && g_androidAdaptScreen == FORMAT_SMART;
+        int requested = online ? NP_RENDER_WIDTH :
+            g_androidAdaptScreen == FORMAT_16_9 ? (int)floor(h * 16.0/9 + .5) :
+            g_androidAdaptScreen == FORMAT_19_5_9 ? (int)floor(h * 19.5/9 + .5) :
+            (int)fmax(base, g_androidWideWidth);
+        int width = requested;
+        if (smart) {
+            double travel = fmax(0, (double)st->boundright - st->boundleft);
+            width = (int)fmin(requested, base + travel * base / st->unit * st->zoomout);
         }
-        if (!Game_SetResolution(width, g_game->game_height)) return 0;
-        /* game_coord describes the viewport. Stage and character unit
-         * conversions use the configured render scale in g_gameCoord[0]. */
+        int available = width > base ? SmartStageWidth(st, base, width) : base;
+        if (width > base && available < width && (!smart || available <= base)) {
+            available = SmartStageBackdrop(st, base, width);
+            if (available <= base && SmartStageAnimationsCover(st, base, width)) available = width;
+        }
+        if (smart) width = available;
+        if (!Game_SetResolution(width, h)) return 0;
         g_gameCoord[0] = base;
     } else
 #endif

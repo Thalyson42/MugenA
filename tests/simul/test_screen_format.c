@@ -8,7 +8,7 @@ static GameVars game;
 Stage3D g_stage3d;
 GameVars *g_game = &game;
 double g_gameCoord[4], g_glNear, g_glFar, g_glZScale;
-int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_DEVICE;
+int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_SMART;
 int g_androidWideWidth, g_glProjection, g_renderTargetSprite;
 int g_videoWidth = 2400, g_videoHeight = 1080;
 static int wide_menu, reject_target;
@@ -23,6 +23,33 @@ void Log_Printf(const char *fmt, ...) {}
 void Error_Printf(const char *fmt, ...) { CHECK(reject_target); }
 int MotifUI_WideMenu(void) { return wide_menu && g_androidWideWidth > 0; }
 void Bgm_Stop(void) {}
+DrawParams *Player_UpdateDrawParams(Player *p, int bound) { return NULL; }
+float Math_Approach(float a, float b, float step, float t, float snap) { abort(); }
+
+static void check_fixed_camera(int width)
+{
+    static CharData data;
+    static Player fighters[2];
+    float low=game.stage.boundleft, high=game.stage.boundright;
+    game.stage.boundleft=game.stage.boundright=0;
+    data.localcoord[0]=320;
+    for (int i=0;i<2;++i) {
+        fighters[i].data=&data; fighters[i].active=1;
+        fighters[i].movecamera_x=fighters[i].movecamera_y=1;
+        fighters[i].pos.x=i?64:-64;
+        game.players[i+1]=&fighters[i];
+    }
+    game.players_first=1; game.players_last=2;
+    game.camera_mode=2; game.camera_zoom=1;
+    Camera_Set(10000,0);
+    CHECK(game.camera_offset_x==0);
+    Camera_Update();
+    CHECK(game.camera_zoom==1 && game.screen_right-game.screen_left==width);
+    game.players[1]=game.players[2]=NULL;
+    game.players_first=game.players_last=0;
+    game.stage.boundleft=low; game.stage.boundright=high;
+    Camera_Set(0,0);
+}
 int Bgm_Load(const BgmInfo *info) { abort(); }
 int SpriteSet_Free(SpriteSet *set) { return 1; }
 SpriteSet *Screen_Create(int depth, int w, int h)
@@ -51,193 +78,80 @@ int main(void)
     Stage *stage = &game.stage;
     game.motif_coord[0] = 1280;
     stage->loaded = 1;
-    stage->unit = 320;
-    stage->height = 240;
-    stage->zoffset = 190;
-    stage->startzoom = stage->zoomout = 1;
+    stage->unit = 320; stage->height = 240;
+    stage->zoffset = 190; stage->zoffsetlink = -1;
+    stage->startzoom = stage->zoomout = stage->zoomin = 1;
+    stage->xscale = stage->yscale = 1;
     game.camera_zoom = game.stage_scale = 1;
-    const int heights[] = {540, 720, 900, 1080};
-    for (unsigned i = 0; i < sizeof(heights) / sizeof(heights[0]); ++i) {
-        int h = heights[i], base = h * 16 / 9, wide = h * 20 / 9;
-        game.game_height = h;
-        game.game_width = base;
-        g_androidWideWidth = wide;
-        stage->boundleft = -150;
-        stage->boundright = 150;
-        CHECK(Stage_Activate(stage));
-        CHECK(game.game_coord[0] == wide && game.game_coord[1] == h);
-        CHECK(target_width == wide && target_height == h);
-        Coord world;
-        Coord_ScreenToGame(&world, wide / 2 + 64, 0, 0, 1, 0, 0);
-        CHECK(world.x == 64 && g_gameCoord[0] == base);
-        CHECK(game.stage_zoffset == (int)(base * 190.0 / 320));
-        Camera_Set(10000, 0);
-        CHECK(game.screen_right == base * 150.0 / 320 + base / 2.0);
-        CHECK(game.screen_right - game.screen_left == wide);
-        Camera_Set(0, 0);
-        stage->boundleft = stage->boundright = 0;
-        CHECK(Stage_Activate(stage));
-        CHECK(game.game_coord[0] == base);
-
-        stage->boundright = 10;
-        CHECK(Stage_Activate(stage));
-        CHECK(game.game_coord[0] == (int)(base + 10.0 * base / 320));
-        Gfx_SetCoordSpace(1280, 720, 0);
-        CHECK(game.game_coord[0] == base && g_gameCoord[0] == base);
-        game.stage_fit = 1;
-        stage->boundright = 300;
-        CHECK(Stage_Activate(stage));
-        CHECK(g_gameCoord[0] == h * 4 / 3 && game.game_coord[0] == wide);
-        game.stage_fit = 0;
-        g_androidAdaptScreen = FORMAT_SMART;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
-        BgElem layer = {.enabled=1, .visible=1, .tile_x=1, .width=320, .scalestart_x=1, .scalestart_y=1};
-        KeyedArraySlot slot = {.used=1};
-        KeyedArray layers = {.capacity=1, .slots=&slot, .data=(unsigned char *)&layer, .elem_size=sizeof(layer)};
-        Bg bg = {.elems=&layers};
-        stage->xscale = stage->yscale = 1;
-        stage->bg = &bg;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == wide);
-        layer.window = 1;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
-        /* A finite layer must cover the entire camera travel, even when
-         * the stage bounds alone permit a much wider viewport. */
-        Sprite backing = {.x=180, .w=360};
-        KeyedArray images = {.capacity=1, .slots=&slot, .data=(unsigned char *)&backing, .elem_size=sizeof(backing)};
-        SpriteSet set = {.sprites=&images};
-        bg.sprites = &set;
-        layer.window = layer.tile_x = 0;
-        layer.width = backing.w;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == base * 360 / 320);
-        layer.delta_x = 1;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
-        /* A static masked city backdrop can supply the new margins,
-         * even with a controller for a separate decoration. */
-        BgCtrl ctrl = {.ids={1,-1}};
-        bg.ctrls = &ctrl;
-        bg.ctrl_count = 1;
-        layer.mask = 1;
-        layer.trans = -1;
-        layer.id = 0;
-        backing.w = 390;
-        backing.h = 331;
-        backing.mostly_opaque = 1;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == base * 390 / 320);
-        CHECK(bg.smartfit_backdrop == &layer);
-        /* With a floor spanning both original camera edges, the skyline
-         * can be continued behind the real extra scenery. */
-        BgElem pair[] = {layer, {.enabled=1, .visible=1, .mask=1, .sprite=1,
-            .scalestart_x=1, .scalestart_y=1, .delta_x=-1, .delta_y=-1, .start_x=5}};
-        pair[0].delta_x = -.16f;
-        Sprite art_pair[] = {backing, {.x=384, .w=768, .h=240}};
-        KeyedArraySlot slots[] = {slot, slot};
-        layers.data = (unsigned char *)pair;
-        images.data = (unsigned char *)art_pair;
-        layers.slots = images.slots = slots;
-        layers.capacity = images.capacity = 2;
-        layers.last = images.last = 1;
-        stage->boundleft = -219;
-        stage->boundright = 229;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == wide);
-        CHECK(bg.smartfit_backdrop == pair);
-        art_pair[1].w--;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == base * 390 / 320);
-        layers.data = (unsigned char *)&layer;
-        images.data = (unsigned char *)&backing;
-        layers.capacity = images.capacity = 1;
-        layers.last = images.last = 0;
-        ctrl.ids[0] = 0;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
-        CHECK(bg.smartfit_backdrop == NULL);
-        ctrl.ids[0] = 1;
-        backing.mostly_opaque = 0;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
-        backing.mostly_opaque = 1;
-        CHECK(Stage_Activate(stage) && bg.smartfit_backdrop == &layer);
-        g_onlineQuickVs = 1;
-        CHECK(Stage_Activate(stage) && bg.smartfit_backdrop == NULL);
-        g_onlineQuickVs = 0;
-
-        /* Legacy Hires renders 1280-pixel sprites at half scale. A delta
-         * of 2 then tracks the camera, so widening keeps the world edges. */
-        game.stage_fit = 1;
-        stage->hires = 1;
-        stage->xscale = stage->yscale = .5f;
-        stage->zoomin = 1;
-        stage->boundleft = -150;
-        stage->boundright = 150;
-        bg.ctrl_count = 0;
-        layer.mask = 0;
-        layer.delta_x = -2;
-        layer.width = 1280;
-        backing.w = 1280;
-        backing.x = 650;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == wide);
-        CHECK(bg.smartfit_backdrop == NULL);
-        Camera_Set(10000, 0);
-        CHECK(game.screen_right == g_gameCoord[0] * 310 / 320);
-        Camera_Set(0, 0);
-        backing.x = 700;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == h * 4 / 3);
-        stage->hires = 0;
-        game.stage_fit = 0;
-        stage->bg = NULL;
-        for (int mode=0; mode<FORMAT_COUNT; ++mode) {
-            g_androidAdaptScreen = mode;
-            g_onlineQuickVs = 1;
-            CHECK(Stage_Activate(stage));
-            CHECK(game.game_coord[0] == 1280 && game.game_coord[1] == 720 && g_gameCoord[0] == 1280);
-            g_onlineQuickVs = 0;
+    const int heights[] = {540,720,900,1080};
+    const int phones[][2] = {{1280,720},{1560,720},{1600,720},{2400,1080}};
+    BgElem layer = {.type=BG_TYPE_NORMAL, .enabled=1,.visible=1,.mask=1,
+                   .scalestart_x=1,.scalestart_y=1,.width=512,.height=449};
+    Sprite backing = {.w=512,.h=449,.x=265,.y=3,.mostly_opaque=1};
+    KeyedArraySlot slot = {.used=1};
+    KeyedArray images = {.capacity=1,.first=0,.last=0,.slots=&slot,.data=(unsigned char *)&backing,.elem_size=sizeof(backing)};
+    KeyedArray layers = {.capacity=1,.first=0,.last=0,.slots=&slot,.data=(unsigned char *)&layer,.elem_size=sizeof(layer)};
+    SpriteSet set = {.sprites=&images};
+    Bg bg = {.elems=&layers,.sprites=&set};
+    for (unsigned hidx=0; hidx<sizeof(heights)/sizeof(heights[0]); ++hidx) {
+        int h=heights[hidx], base=h*4/3;
+        game.game_height=h; game.game_width=h*16/9;
+        for (unsigned phone=0; phone<sizeof(phones)/sizeof(phones[0]); ++phone) {
+            g_videoWidth=phones[phone][0]; g_videoHeight=phones[phone][1];
+            g_androidWideWidth=(int)floor((double)h*g_videoWidth/g_videoHeight+.5);
+            stage->bg=&bg; stage->boundleft=-224; stage->boundright=224;
+            for (int mode=0;mode<FORMAT_COUNT;++mode) {
+                g_androidAdaptScreen=mode; g_onlineQuickVs=1;
+                CHECK(Stage_Activate(stage));
+                CHECK(game.game_coord[0]==1560 && game.game_coord[1]==720 && g_gameCoord[0]==960);
+                check_fixed_camera(1560);
+                g_onlineQuickVs=0;
+            }
+            g_androidAdaptScreen=FORMAT_4_3;
+            CHECK(Stage_Activate(stage) && game.game_coord[0]==base);
+            int ground=game.stage_zoffset;
+            Coord classic;
+            Camera_Set(0,0);
+            Coord_ScreenToGame(&classic,base/2+64,0,0,1,0,0);
+            for (int mode=FORMAT_16_9;mode<=FORMAT_19_5_9;++mode) {
+                g_androidAdaptScreen=mode;
+                int width=(int)floor(h*(mode==FORMAT_16_9?16.0:19.5)/9+.5);
+                CHECK(Stage_Activate(stage) && game.game_coord[0]==width && game.game_coord[1]==h);
+                CHECK(g_gameCoord[0]==base && game.stage_zoffset==ground);
+                Camera_Set(0,0);
+                Coord visible;
+                Coord_ScreenToGame(&visible,width/2+64,0,0,1,0,0);
+                CHECK(visible.x==classic.x && visible.y==classic.y);
+                Camera_Set(10000,0);
+                CHECK(game.screen_right==base*224.0/320+base*.5);
+                check_fixed_camera(width);
+            }
         }
-        g_androidAdaptScreen = FORMAT_4_3;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == h * 4 / 3);
-        game.camera_zoom = 1;
-        int classic_zoffset = game.stage_zoffset;
-        Coord classic;
-        Coord_ScreenToGame(&classic, game.game_coord[0]/2 + 64, 0, 0, 1, 0, 0);
-        g_androidAdaptScreen = FORMAT_4_3_EXPANDED;
-        const int aspects[][2] = {{4,3}, {16,9}, {195,90}, {20,9}};
-        BgElem full_layer = {.enabled=1, .visible=1, .tile_x=1, .width=320,
-                             .scalestart_x=1, .scalestart_y=1};
-        Bg full_bg = {.elems=&layers};
-        layers.data = (unsigned char *)&full_layer;
-        stage->bg = &full_bg;
-        stage->boundleft = -300; stage->boundright = 300;
-        for (unsigned a = 0; a < sizeof(aspects)/sizeof(aspects[0]); ++a) {
-            g_videoWidth = aspects[a][0] * 120;
-            g_videoHeight = aspects[a][1] * 120;
-            CHECK(Stage_Activate(stage));
-            int expanded = (int)floor(h * 19.5 / 9 + .5);
-            CHECK(game.game_coord[0] == expanded && game.game_coord[1] == h);
-            CHECK(target_width == expanded && target_height == h);
-            CHECK(g_gameCoord[0] == (int)floor(h * 4.0/3 + .5));
-            CHECK(game.stage_zoffset == classic_zoffset);
-            Camera_Set(0, 0);
-            Coord revealed;
-            Coord_ScreenToGame(&revealed, expanded/2 + 64, 0, 0, 1, 0, 0);
-            CHECK(revealed.x == classic.x && revealed.y == classic.y);
-            Camera_Set(10000, 0);
-            CHECK(game.screen_right == g_gameCoord[0] * 300 / 320 + g_gameCoord[0]/2);
-            CHECK(game.camera_zoom == 1 && game.screen_right - game.screen_left == expanded);
-        }
-        /* A finite backdrop and zero travel constrain the new format just
-         * as Smart Fit does, preserving the 4:3 scale on each fallback. */
-        full_layer.tile_x = 0;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == h * 4 / 3);
-        full_layer.tile_x = 1;
-        stage->boundleft = stage->boundright = 0;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == h * 4 / 3);
-        stage->bg = NULL;
-        Camera_Set(0, 0);
-        g_videoWidth = 2400; g_videoHeight = 1080;
-        g_androidAdaptScreen = FORMAT_16_9;
-        CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
-        g_androidAdaptScreen = FORMAT_DEVICE;
-        g_androidWideWidth = 0;
-        CHECK(Stage_Activate(stage));
-        CHECK(game.game_coord[0] == base && game.game_coord[1] == h);
-        CHECK(target_width == base && target_height == h);
+        g_androidAdaptScreen=FORMAT_SMART;
+        g_androidWideWidth=h*20/9;
+        /* Arctic's opaque tiled sky remains usable with horizontal drift,
+         * bobbing, a linked ground and controllers for other scenery. */
+        layer.tile_x=1; layer.velocity_x=.2; layer.siny_amp=4;
+        stage->zoffsetlink=4; bg.ctrl_count=3;
+        CHECK(Stage_Activate(stage) && game.game_coord[0]==g_androidWideWidth);
+        CHECK(bg.smartfit_backdrop==&layer && g_gameCoord[0]==base);
+        /* Daily Bugle's opaque backdrop moves vertically through phases,
+         * uses non-unit zoom and is no longer rejected by the static test. */
+        layer.tile_x=0; layer.velocity_x=0; layer.siny_amp=0;
+        layer.velocity_y=.14; layer.delta_x=.3632142857;
+        backing.w=764; backing.h=382; layer.width=764; layer.height=382;
+        stage->zoomout=.8; stage->zoomin=1.15; stage->boundleft=-155; stage->boundright=160;
+        stage->zoffsetlink=-1;
+        CHECK(Stage_Activate(stage) && game.game_coord[0]==g_androidWideWidth);
+        CHECK(bg.smartfit_backdrop==&layer);
+        stage->zoomout=stage->zoomin=1; layer.velocity_y=0;
+        stage->bg=NULL;
+        CHECK(Stage_Activate(stage) && game.game_coord[0]==base);
+        backing.w=512; backing.h=449; layer.width=512; layer.height=449;
+        bg.ctrl_count=0;
+        Camera_Set(0,0);
     }
+    g_videoWidth=2400; g_videoHeight=1080;
     /* The sewer has two animated layers whose opaque rows overlap,
      * even though neither one covers the full height on its own. */
     Sprite tiles[] = {
@@ -295,7 +209,7 @@ int main(void)
     CHECK(g_videoWidth == 2400 && g_videoHeight == 1080);
     CHECK(game.game_width == 1920 && game.game_height == 1080 && g_androidWideWidth == 2400);
 
-    g_androidAdaptScreen = FORMAT_4_3_EXPANDED;
+    g_androidAdaptScreen = FORMAT_19_5_9;
     CHECK(Screen_ApplyMenuVideo(1920, 1080));
     CHECK(target_width == 2400 && target_height == 1080 && g_androidWideWidth == 2400);
     g_androidAdaptScreen = FORMAT_SMART;
@@ -306,7 +220,7 @@ int main(void)
     CHECK(game.game_coord[0] == 2400 && game.game_coord[1] == 1080 && g_renderTarget == game.screen);
     reject_target = 0;
 
-    g_androidAdaptScreen = FORMAT_ORIGINAL;
+    g_androidAdaptScreen = FORMAT_4_3;
     CHECK(Screen_ApplyMenuVideo(1920, 1080));
     CHECK(target_width == 1920 && target_height == 1080 && game.motif_scale == 1.5);
     CHECK(g_videoWidth == 2400 && g_videoHeight == 1080 && !g_androidWideWidth);

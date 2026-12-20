@@ -166,8 +166,7 @@ void Screen_Present(void)
     h = g_videoHeight;
     int keep = g->keep_aspect;
 #ifdef MUGEN_PLATFORM_ANDROID
-    if (g_androidAdaptScreen != FORMAT_ORIGINAL)
-        keep = g_androidAdaptScreen != FORMAT_STRETCH;
+    keep = 1;
 #endif
     if (keep) {
         float aspect, t;

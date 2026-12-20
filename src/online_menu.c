@@ -19,7 +19,7 @@ static int online_fighters[8], online_palettes[8];
 int g_onlineStage = -1;
 
 #define ONLINE_PORT_DEFAULT 7777
-#define ONLINE_LOGICAL_WIDTH 320
+#define ONLINE_LOGICAL_WIDTH NP_LOGICAL_WIDTH
 #define ONLINE_DELAY 2
 #define ONLINE_MAX_PRED 8
 

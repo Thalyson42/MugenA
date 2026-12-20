@@ -12,9 +12,14 @@
 /* The caller has selected [Video]. */
 static void Config_ReadScreenFormat(Ini *ini)
 {
-    g_androidAdaptScreen = FORMAT_SMART;
-    Ini_GetInt(ini, "AdaptScreen", &g_androidAdaptScreen);
-    if ((unsigned)g_androidAdaptScreen >= FORMAT_COUNT) g_androidAdaptScreen = FORMAT_ORIGINAL;
+    int format = 2, version = 1;
+    Ini_GetInt(ini, "AdaptScreen", &format);
+    Ini_GetInt(ini, "ScreenFormatVersion", &version);
+    if (version < 2) {
+        format = format == 3 ? FORMAT_4_3 : format == 4 ? FORMAT_16_9 :
+                 format == 6 ? FORMAT_19_5_9 : FORMAT_SMART;
+    }
+    g_androidAdaptScreen = (unsigned)format < FORMAT_COUNT ? format : FORMAT_SMART;
 }
 #endif
 
@@ -547,9 +552,9 @@ static const int s_androidRes[VIDEO_RES_COUNT][2] = {
 const char *Options_FormatName(int format)
 {
     static const char *const names[FORMAT_COUNT] = {
-        "Original", "Fit device", "Smart Fit", "4:3", "16:9", "Stretch", "4:3 Expanded"
+        "Smart Fit", "4:3", "16:9", "19.5:9"
     };
-    return names[(unsigned)format < FORMAT_COUNT ? format : FORMAT_ORIGINAL];
+    return names[(unsigned)format < FORMAT_COUNT ? format : FORMAT_SMART];
 }
 
 const char *Options_VideoRendererName(int renderer)
@@ -637,6 +642,7 @@ static void Options_VideoWrite(Ini *ini)
             char value[16];
             snprintf(value, sizeof(value), "%d", g_androidAdaptScreen);
             Options_VideoSet(ini, "AdaptScreen", value);
+            Options_VideoSet(ini, "ScreenFormatVersion", "2");
             g_androidFormatDirty = 0;
         }
         if (g_androidVideoDirty & VIDEO_DIRTY_RENDERER)

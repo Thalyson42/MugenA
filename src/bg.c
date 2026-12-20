@@ -1137,6 +1137,7 @@ static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, const DrawParams *dp)
     /* Large, slower scenery layers (and matching light overlays) may end
      * before the floor. Only reflect them horizontally at their own edge. */
     int distant = e == bg->smartfit_backdrop;
+    if (e->tile_x) return; /* native tiling follows the current controller position */
     if (!distant && (e->layer || !e->mask || e->tile_x || e->tile_y || e->window ||
         e->positionlink || e->velocity_x || e->velocity_y || e->vel_x || e->vel_y ||
         e->sinx_amp || e->siny_amp || fabs(e->delta_x) >= 1 ||
@@ -1156,21 +1157,25 @@ static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, const DrawParams *dp)
         int to = !side && centre_left < x2 ? centre_left : x2;
         if (from >= to) continue;
         Gfx_SetClipRect(from, y1, to, y2);
-        for (int col = -1; col <= 1; ++col) {
+        if (width < 1 || height < 1) continue;
+        int c0 = (int)floor((from-left)/width), c1 = (int)ceil((to-left)/width);
+        int r0 = distant ? (int)floor((y1-top)/height) : 0;
+        int r1 = distant ? (int)ceil((y2-top)/height) : 1;
+        for (int col = c0; col < c1; ++col) {
             float tile_x = left + col * width;
-            if (tile_x + width <= from || tile_x >= to) continue;
-            for (int row = -1; row <= 1; ++row) {
-                if ((!col && !row) || (!distant && row)) continue;
+            for (int row = r0; row < r1; ++row) {
+                if (!col && !row) continue;
                 float tile_y = top + row * height;
-                if (tile_y + height <= y1 || tile_y >= y2) continue;
                 DrawParams mirror = *dp;
-                if (col) {
+                mirror.x = tile_x + axis_x;
+                mirror.y = tile_y + axis_y;
+                if (col & 1) {
                     mirror.x = tile_x + width - axis_x - 1;
-                    mirror.flip |= DRAW_FLIP_H;
+                    mirror.flip ^= DRAW_FLIP_H;
                 }
-                if (row) {
+                if (row & 1) {
                     mirror.y = tile_y + height - axis_y - 1;
-                    mirror.flip |= DRAW_FLIP_V;
+                    mirror.flip ^= DRAW_FLIP_V;
                 }
                 Sprite_Draw(bg->sprites, e->sprite, &mirror);
             }

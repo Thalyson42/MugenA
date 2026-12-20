@@ -71,7 +71,7 @@ static NpMatchConfig BaseCfg(void)
     NpMatchConfig c;
     memset(&c, 0, sizeof(c));
     c.engine_version = 7; c.rules_hash = 0xAAAA; c.seed = 12345; c.hash_shared = 0x1111; c.hash_stage = 0x2222;
-    c.hash_char[0] = 0x3333; c.hash_char[1] = 0x4444; c.logical_width = 320; c.delay = 1; c.max_prediction = 8; c.rounds = 3;
+    c.hash_char[0] = 0x3333; c.hash_char[1] = 0x4444; c.logical_width = NP_LOGICAL_WIDTH; c.delay = 1; c.max_prediction = 8; c.rounds = 3;
     strcpy(c.char_name[0], "kfm"); strcpy(c.char_name[1], "kfm720"); strcpy(c.stage, "stages/kfm.def");
     return c;
 }

@@ -1,6 +1,6 @@
 # Online com rollback
 
-Atualize os dois aparelhos para o protocolo 9. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Usem a mesma dificuldade e as mesmas regras de equipe.
+Atualize os dois aparelhos para o protocolo 10. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Usem a mesma dificuldade e as mesmas regras de equipe.
 
 - **Single** — 1v1.
 - **Simul** — 2v2, 3v3 ou 4v4. Cada pessoa controla o primeiro lutador do seu lado, com parceiros da CPU.
@@ -22,7 +22,7 @@ Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segun
 | Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real) |
 | Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). Inclui rastros ativos, máscaras de tela e PalFX global. Mantém recursos privados dos explods e isola a fila de comandos locais. |
 | Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção de lutadores foi validada em aparelhos. A votação de cenário aguarda teste em aparelhos. |
-| Largura logica fixa para "Fit device" | Tela de luta fixa em 1280x720 no Android, validacao em dois aparelhos pendente |
+| Campo de visão online 19,5:9 | Alvo fixo 1560×720 e escala de referência 960, equivalente a 520×240 para cenário 320×240. Testado em host, validação visual em dois aparelhos pendente. |
 | Lobby LAN (`src/online_menu.c`) | Espelho com fundo animado, endereço local, editor de IPv4 por controle e tela de espera. Outros motifs usam a apresentação em texto. |
 | EOS (Connect, Lobbies, P2P) | Opcional, Android arm64. Login por Device ID, sala por código e P2P. Teste nos aparelhos pendente. |
 | Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilação nativa ARM64 validada localmente. |
@@ -104,11 +104,15 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 ## Fit device
 
-No Android, Stage_Activate usa 1280x720 durante a luta online (g_onlineQuickVs). A apresentacao local pode preencher as bordas ou esticar a imagem sem alterar a camera. O handshake continua comparando NpMatchConfig.logical_width.
+No Android, `Stage_Activate` usa 1560×720 durante a luta online e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 10 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução interna online permanece fixa nesta etapa.
+
+Os formatos offline são **Smart Fit**, **4:3**, **16:9** e **19.5:9**. Original, Fit device e Stretch foram retirados. Configurações antigas migram para Smart Fit, preservando as escolhas antigas de 4:3, 16:9 e 4:3 Expanded (agora 19.5:9). O preenchimento refletido atua nas faixas adicionais do fundo, acompanha a camada atual e não amplia personagens. Céus com repetição nativa continuam usando essa repetição. A câmera dos formatos fixos não fecha o zoom para caber nos limites de um cenário curto.
+
+Teste Arctic com o movimento do chão após cerca de 19 segundos e Daily Bugle durante as trocas de camadas após cerca de 35 segundos e os movimentos posteriores do cenário. Verifique também os dois cantos, saltos, especiais que substituem o fundo e partidas online com formatos offline diferentes salvos nos aparelhos.
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 9 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 10 permite recuperar divergências transitórias em LAN e EOS.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -212,7 +216,7 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 9. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 10. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
 O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade de até oito lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
 
