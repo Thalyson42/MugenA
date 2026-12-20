@@ -642,6 +642,53 @@ static void TestTeamSelection(void)
     }
 }
 
+/* A campaign loss sends both players back through the picker on the same
+ * transport. Recheck the new fighters through the original guest probe. */
+static void TestCampaignReselect(int mode)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    c.mode = mode;
+    c.team = (NpTeamRules){4, 0, 200};
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    Reference(c.delay, c.seed);
+    Run(&h, &g, 200);
+    FinishFight(&h);
+    FinishFight(&g);
+    uint32_t old_id = h.np.session_id;
+    h.np.reselect = g.np.reselect = 1;
+    h.np.next_match_hash = g.np.next_match_hash = 1234;
+    h.np.accepted = 1;
+    ch.loss_pct = 20;
+    ch.dup_pct = 25;
+    ch.jitter_ms = 50;
+    Run(&h, &g, 40);
+    CHECK(h.np.state == NP_REMATCH && g.np.state == NP_REMATCH, "one player restarted the campaign");
+    g.np.accepted = 1;
+    Run(&h, &g, 150);
+    CHECK(h.np.state == NP_SELECT && g.np.state == NP_SELECT, "campaign did not return to selection");
+    CHECK(h.np.session_id != old_id && h.np.session_id == g.np.session_id, "picker reused the old fight ID");
+    CHECK(h.np.cfg.mode == mode && g.np.cfg.mode == mode, "campaign mode lost after defeat");
+    CHECK(!h.np.picks[0].locked && !g.np.picks[1].locked, "old team was kept");
+    for (int side = 0; side < 2; ++side) {
+        NpPick *pick = side ? &g.np.picks[1] : &h.np.picks[0];
+        *pick = (NpPick){.fighter=801+side, .palette=4, .locked=1,
+                        .vote=Np_ArcadeCoop(mode) ? 0 : 71};
+    }
+    h.np.cfg.hash_char[0] = g.local.hash_char[0] = 999;
+    Run(&h, &g, 75);
+    Np_CommitSelection(&h.np, now_ms);
+    Reference(c.delay, h.np.cfg.seed);
+    Run(&h, &g, 220);
+    CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "reselected campaign did not start");
+    CHECK(g.np.cfg.hash_char[0] == 999 && g.np.probe == Probe, "new roster was not checked");
+    CHECK(h.rb.confirmed > 100 && g.rb.confirmed > 100, "campaign stalled after new roster");
+    Release(&h);
+    Release(&g);
+}
+
 static void TestSelection(void)
 {
     Peer h, g;
@@ -930,6 +977,8 @@ int main(void)
     TestUnevenFinish(1);
     TestSelection();
     TestTeamSelection();
+    TestCampaignReselect(NP_ARCADE_2);
+    TestCampaignReselect(NP_SURVIVAL_2);
     TestUdp();
     TestReplayAudio();
     TestFrameLead();

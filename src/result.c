@@ -4,14 +4,15 @@
  *
  * After a survival run the human team's players are put back on the stage in
  * a win (180) or lose (170) state, and the motif's [Survival Results Screen]
- * winstext is drawn with the number of matches won, until show.time or a
- * button press starts the fade out. The other team's players are
+ * winstext is drawn with the number of matches won. The player may start
+ * a new run from character select or return to the title. The other team's players are
  * deactivated and every palette group is darkened (mul halved) each tick.
  *
  * Quirk kept from the original: the second player is placed relative to the
  * first one's facing even when there is no first player.
  */
 #include "mugen.h"
+#include "motif_ui.h"
 
 
 /* x offset of a player from the centre: 50 in 320-wide units. */
@@ -29,11 +30,6 @@ int Result_Init(ScreenLoop *screen, ResultState *st)
 
     st->p1 = NULL;
     st->p2 = NULL;
-    st->wins = 0;
-    if (g->survival_side != 0) {
-        /* the match wins of a side, 12 bytes apart from GameVars 0x8710 */
-        st->wins = (&g->continued)[g->survival_side * 3];
-    }
     if (g->survival_side == 2) {
         st->p1 = g->players[2];
         st->p2 = g->players[4];
@@ -108,40 +104,30 @@ static void result_fade_out(ScreenLoop *screen)
     g->fade.out = 1;
 }
 
-/* 0x00444740: a button (0xFF0: the buttons and one more bit) of the human side, or of either side when both are human, ends the screen. */
 int Result_Update(ScreenLoop *screen, ResultState *st)
 {
-    GameVars *g;
-    int pressed = 0;
-
-    if (screen->fade_out) {
-        if (screen->fade_ticks > 0) {
-            if (screen->key == 27 || g_quitRequested) {
-                screen->fade_ticks = 0;
-                screen->fade_out = 1;
-            }
-            return 1;
-        }
-        return 0;
-    }
-    g = g_game;
-    if ((screen->input_side + 1 == g->survival_side || g->player_sides[0] == g->player_sides[1]) &&
-        (screen->input & 0xFF0)) {
-        pressed = 1;
-    }
-    if (screen->done || pressed) {
+    if (screen->fade_out) return 1;
+    if (screen->done || (screen->input & SCREEN_IN_BACK)) {
+        st->main_menu = 1;
         result_fade_out(screen);
+        return 1;
     }
-    return 0;
+
+    GameVars *g = g_game;
+    if (screen->input_side + 1 != g->survival_side &&
+        g->player_sides[0] != g->player_sides[1]) return 1;
+    if (screen->input & (SCREEN_IN_UP | SCREEN_IN_DOWN | SCREEN_IN_LEFT | SCREEN_IN_RIGHT))
+        st->main_menu = !st->main_menu;
+    if (screen->input & SCREEN_IN_CONFIRM) result_fade_out(screen);
+    return 1;
 }
 
-/* 0x004447E0: fades out after show.time; darkens every palette group. */
 int Result_Tick(ScreenLoop *screen, ResultState *st)
 {
-    if (!screen->fade_out && screen->ticks == g_game->survival_results.show_time) {
-        result_fade_out(screen);
-    }
-    PalGroups_MulColor(0xFFFFFFFFu, 0, 0, 0, 0, 0x80, 0x80, 0x80);
+    (void)screen;
+    (void)st;
+    if (g_game->survival_results.enabled)
+        PalGroups_MulColor(0xFFFFFFFFu, 0, 0, 0, 0, 0x80, 0x80, 0x80);
     return 1;
 }
 
@@ -152,13 +138,38 @@ int Result_Draw(ScreenLoop *screen, ResultState *st)
     SysElem *text = &g->survival_results.winstext;
     char format[0x100];
 
-    if (!g->skip_draw) {
+    if (!g->skip_draw && g->survival_results.enabled) {
         format[0] = '\0';
         strncat(format, text->text, sizeof(format) - 1);
         _snprintf(text->text, sizeof(text->text), format, st->wins);
         SysElem_AddMotif(text, 0.0f, 0.0f);
         text->text[0] = '\0';
         strncat(text->text, format, sizeof(text->text) - 1);
+    }
+    return 1;
+}
+
+/* The menu sits over the result screen, including motifs without a pose. */
+static int Result_Choices(ScreenLoop *screen, void *state)
+{
+    ResultState *st = state;
+    if (g_game->skip_draw) return 1;
+    char wins[32];
+    snprintf(wins, sizeof(wins), "%d WINS", st->wins);
+    if (g_motifOptions.enabled) {
+        MotifUI_Art(35, 1, 300, 220);
+        MotifUI_OnlineText("SURVIVAL OVER", 640, 274, 370, 36, 1);
+        MotifUI_OnlineText(wins, 640, 319, 310, 24, 2);
+        MotifUI_OnlineText("SELECT CHARACTER", 640, 371, 342, 29, st->main_menu ? 0 : 1);
+        MotifUI_OnlineText("MAIN MENU", 640, 421, 342, 29, st->main_menu ? 1 : 0);
+    } else {
+        int x = g_targetWidth / 2, y = g_targetHeight / 2;
+        Font *font = g_game->font_medium;
+        Font_DrawText(wins, font, x, y - 32, FONT_ALIGN_CENTER, 0, 256, 256, 256);
+        Font_DrawText(st->main_menu ? "Select Character" : "> Select Character", font,
+                      x, y, FONT_ALIGN_CENTER, 0, 256, 256, 256);
+        Font_DrawText(st->main_menu ? "> Main Menu" : "Main Menu", font,
+                      x, y + 24, FONT_ALIGN_CENTER, 0, 256, 256, 256);
     }
     return 1;
 }
@@ -180,33 +191,31 @@ int Result_Setup(ScreenLoop *screen)
     if (screen->state == NULL) {
         return 0;
     }
-    screen->init = (ScreenFn)Result_Init;
-    screen->end = (ScreenFn)Result_End;
+    ((ResultState *)screen->state)->wins = g->rounds_won[g->survival_side == 2];
+    if (g->survival_results.enabled) {
+        screen->init = (ScreenFn)Result_Init;
+        screen->end = (ScreenFn)Result_End;
+        screen->loads_match = 1;
+        screen->fadein_time = g->survival_results.fadein_time;
+        screen->fadeout_time = g->survival_results.fadeout_time;
+    } else {
+        screen->inner = 1;
+    }
     screen->update = (ScreenFn)Result_Update;
     screen->tick = (ScreenFn)Result_Tick;
     screen->draw = (ScreenFn)Result_Draw;
-    screen->overlay = Screen_TickNop;
-    screen->loads_match = 1;
-    screen->reload_motif = 1;
-    screen->fadein_time = g->survival_results.fadein_time;
-    screen->fadeout_time = g->survival_results.fadeout_time;
+    screen->overlay = Result_Choices;
     return 1;
 }
 
-/* 0x00444A40: runs the result screen; the next gameflow state (6, or 4 when the loop fails). */
+/* Select Character goes through match setup to clear the ended run. */
 int Result_Run(void)
 {
     ScreenLoop screen;
-    int next = 6;
-
-    Log_Printf("Entering result screen.\n");
-    Result_Setup(&screen);      /* the result is not checked */
-    if (!Screen_Run(&screen)) {
-        next = 4;
-    }
-    screen.result = screen.done;
-    if (screen.state != NULL) {
-        free(screen.state);
-    }
+    if (!Result_Setup(&screen)) return 4;
+    int ok = Screen_Run(&screen);
+    ResultState *st = screen.state;
+    int next = ok && !st->main_menu && !g_quitRequested ? 6 : 4;
+    free(st);
     return next;
 }

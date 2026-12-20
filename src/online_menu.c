@@ -37,7 +37,7 @@ typedef struct OnlineMenuState {
     int ready;          /* both sides agreed: start the match */
     int status;         /* last NpState */
     int rematch, accepted, peer, seconds, winner;
-    int finished, total, cleared, campaign_error;
+    int finished, total, cleared, campaign_error, reselect;
     int editing, field;
 #ifdef MUGEN_EOS
     int network_menu, internet, connecting;
@@ -297,6 +297,7 @@ static void FillCommon(NpMatchConfig *c, int rounds)
 static struct {
     uint32_t seed;
     int wave, length, stage, life[4];
+    int continue_arcade;
 } campaign;
 
 void Online_CampaignLife(int save)
@@ -398,9 +399,11 @@ static uint32_t CampaignPrepare(int mode)
 static int CampaignStart(NpMatchConfig *cfg, int stage)
 {
     if (cfg->mode < NP_ARCADE_2) return 1;
-    memset(&campaign, 0, sizeof(campaign));
+    if (!campaign.continue_arcade || !Np_ArcadeCoop(cfg->mode)) {
+        memset(&campaign, 0, sizeof(campaign));
+        campaign.seed = cfg->seed;
+    }
     campaign.stage = stage;
-    campaign.seed = cfg->seed;
     uint32_t hash = CampaignPrepare(cfg->mode);
     if (!hash) return 0;
     cfg->hash_char[1] = Fnv(cfg->hash_char[1], &hash, sizeof(hash));
@@ -414,7 +417,16 @@ static void CampaignResult(OnlineMenuState *st)
     st->finished = campaign.wave + (st->winner == 1);
     st->total = campaign.length;
     st->cleared = st->winner == 1 && st->finished == st->total;
-    if (st->winner != 1 || st->cleared) {
+    if (st->winner != 1) {
+        /* A loss opens a new picker. Agree on the campaign position before
+         * leaving the result screen. The next roster is checked in CONFIG. */
+        st->reselect = np->reselect = 1;
+        uint32_t progress[] = {np->cfg.mode, campaign.seed, campaign.wave, campaign.length};
+        uint32_t hash = Fnv(2166136261u, progress, sizeof(progress));
+        np->next_match_hash = hash ? hash : 1;
+        return;
+    }
+    if (st->cleared) {
         campaign.wave = 0;
         campaign.seed = np->cfg.seed * 1664525u + 1013904223u;
         memset(campaign.life, 0, sizeof(campaign.life));
@@ -693,7 +705,12 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
         /* Ignore the tail of attack button presses at the KO. */
         if (screen->ticks >= 15) {
             if (in & SCREEN_IN_BACK) { screen->done = 1; return 1; }
-            if (in & SCREEN_IN_CONFIRM) st->accepted = 1;
+            if (st->reselect && !st->accepted &&
+                (in & (SCREEN_IN_UP | SCREEN_IN_DOWN))) st->sel = !st->sel;
+            if (in & SCREEN_IN_CONFIRM) {
+                if (st->reselect && st->sel) { screen->done = 1; return 1; }
+                st->accepted = 1;
+            }
         }
         st->status = Online_RematchPoll(st->accepted, &st->peer, &st->seconds);
         if (st->status == NP_MISMATCH) {
@@ -778,10 +795,11 @@ static void DrawRematch(const OnlineMenuState *st)
         snprintf(status, sizeof(status), "%s  %d", st->peer ? "OPPONENT READY" :
                  st->accepted ? "WAITING FOR OPPONENT" : "REMATCH", st->seconds);
     if (st->total || st->campaign_error) {
-        const char *state = st->peer ? "PARTNER READY" : st->accepted ? "WAITING" : "CONTINUE";
+        const char *state = st->peer ? "PARTNER READY" : st->accepted ? "WAITING" : st->reselect ? "CHOOSE" : "CONTINUE";
         result = st->cleared ? "ARCADE CLEAR" : st->winner == 1 ? "TEAM WINS" : "GAME OVER";
         if (!st->accepted)
-            action = st->cleared || st->winner != 1 ? "A  NEW RUN" : "A  NEXT MATCH";
+            action = st->reselect ? (st->total < 0 ? "SELECT CHARACTER" : "CONTINUE") :
+                     st->cleared ? "A  NEW RUN" : "A  NEXT MATCH";
         if (st->total < 0)
             snprintf(status, sizeof(status), "%d WINS   %s   %d", st->finished, state, st->seconds);
         else
@@ -796,17 +814,19 @@ static void DrawRematch(const OnlineMenuState *st)
         MotifUI_Art(1, 0, 0, 0);
         MotifUI_OnlineText(result, 640, 184, 414, 70, 1);
         MotifUI_OnlineText(status, 640, 274, 422, 30, 2);
-        MotifUI_Row(2, 354, 318, 1);
-        MotifUI_OnlineText(action, 640, 366, 355, 38, 0);
-        MotifUI_Row(3, 383, 421, .9f);
-        MotifUI_OnlineText("B  MAIN MENU", 640, 464, 348, 32, 0);
+        MotifUI_Row(st->sel ? 3 : 2, 354, 318, 1);
+        MotifUI_OnlineText(action, 640, 366, 355, 38, !st->sel);
+        MotifUI_Row(st->sel ? 2 : 3, 383, 421, .9f);
+        MotifUI_OnlineText(st->reselect ? "MAIN MENU" : "B  MAIN MENU", 640, 464, 348, 32, st->sel);
+        if (st->reselect) MotifUI_MenuHints();
     } else {
         int x = g_targetWidth / 2, y = g_targetHeight / 2;
         g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
         Font_DrawText(result, g_game->font_medium, x, y-40, FONT_ALIGN_CENTER, 0, 256, 192, 72);
         Font_DrawText(status, g_game->font_medium, x, y-12, FONT_ALIGN_CENTER, 0, 96, 216, 256);
-        Font_DrawText(action, g_game->font_medium, x, y+16, FONT_ALIGN_CENTER, 0, 256, 256, 256);
-        Font_DrawText("B  MAIN MENU", g_game->font_medium, x, y+44, FONT_ALIGN_CENTER, 0, 256, 256, 256);
+        Font_DrawText(action, g_game->font_medium, x, y+16, FONT_ALIGN_CENTER, 0, 256, st->sel ? 256 : 192, st->sel ? 256 : 72);
+        Font_DrawText(st->reselect ? "MAIN MENU" : "B  MAIN MENU", g_game->font_medium,
+                      x, y+44, FONT_ALIGN_CENTER, 0, 256, st->sel ? 192 : 256, st->sel ? 72 : 256);
     }
 }
 
@@ -1291,7 +1311,11 @@ static int RunMenu(int rematch)
     screen.tick = (ScreenFn)Menu_Tick;
     screen.draw = (ScreenFn)Menu_Draw;
     Screen_Run(&screen);
-    if (!rematch && st->in_session && st->status == NP_SELECT) st->ready = RunPicker(&st->info);
+    if (st->status == NP_SELECT && (st->in_session || st->reselect)) {
+        campaign.continue_arcade = st->reselect && Np_ArcadeCoop(Online_Selection()->cfg.mode);
+        st->ready = RunPicker(&st->info);
+        campaign.continue_arcade = 0;
+    }
     if (st->ready) {
         ArmMatch(&st->info);
         next = 6;

@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 13
+#define NP_PROTO_VERSION 14
 #define NP_LOGICAL_WIDTH 520
 #define NP_RENDER_WIDTH 1560
 #define NP_RENDER_HEIGHT 720
@@ -197,6 +197,7 @@ typedef struct NpSession {
     int report_valid;
     uint32_t vote_begin, vote_sent, previous_id;
     int accepted, peer_present, peer_accepted;
+    int reselect;               /* both players accepted a fresh campaign roster */
     uint32_t next_match_hash; /* campaign opponents, progress, stage and remaining life */
     uint8_t final_input[NP_MAX_PACKET];
     int final_len;

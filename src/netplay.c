@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define MAGIC 0x414D
-enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG, T_RECOVER, T_RECOVERED, T_HOST_STATE, T_STATS };
+enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG, T_RECOVER, T_RECOVERED, T_HOST_STATE, T_STATS, T_RESELECT };
 #define HDR 8
 
 static void P16(uint8_t **p, uint16_t v) { (*p)[0] = (uint8_t)v; (*p)[1] = (uint8_t)(v >> 8); *p += 2; }
@@ -310,9 +310,13 @@ static void Restart(NpSession *s, uint32_t now)
     NpMatchConfig cfg = s->cfg;
     uint32_t old = s->session_id;
     int auto_delay = s->auto_delay, capable = s->peer_rematch_delay;
+    NpProbeFn probe = s->probe;
+    void *probe_user = s->probe_user;
     Np_Init(s, &tr, s->is_host);
     s->auto_delay = auto_delay;
     s->peer_rematch_delay = capable;
+    s->probe = probe;
+    s->probe_user = probe_user;
     s->previous_id = old;
     s->session_id = NextId(old);
     s->cfg = cfg;
@@ -320,6 +324,13 @@ static void Restart(NpSession *s, uint32_t now)
     s->state = NP_CONNECTING;
     s->clock_init = 1;
     s->start_ms = s->last_recv_ms = now;
+}
+
+static void RestartPicker(NpSession *s, uint32_t now)
+{
+    Restart(s, now);
+    s->selection = 1;
+    s->state = NP_SELECT;
 }
 
 /* Selection uses p80. Require a sustained change before adjusting a rematch. */
@@ -355,6 +366,11 @@ static void RematchTick(NpSession *s, uint32_t now)
         return;
     }
     if (s->is_host && s->accepted && s->peer_accepted) {
+        if (s->reselect) {
+            RestartPicker(s, now);
+            Queue(s, T_RESELECT, NULL, 0, now);
+            return;
+        }
         int negotiate = s->auto_delay && s->peer_rematch_delay;
         if (negotiate) ChooseDelay(s, 1);
         Restart(s, now);
@@ -364,7 +380,7 @@ static void RematchTick(NpSession *s, uint32_t now)
     if (now - s->vote_sent >= NP_RESEND_MS) {
         uint8_t b[HDR + 5], *p = b + HDR;
         Header(s, b, T_VOTE);
-        P8(&p, s->accepted != 0);
+        P8(&p, s->accepted ? (s->reselect ? 2 : 1) : 0);
         if (s->cfg.mode >= NP_ARCADE_2) P32(&p, s->next_match_hash);
         Send(s, b, (int)(p - b));
         /* The peer may still need our last inputs to confirm its result. */
@@ -685,7 +701,17 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         if (s->is_host || !s->session_id || sid != s->session_id || !SelectionLocked(s)) return;
         if (s->state == NP_SELECT) s->state = NP_CONNECTING;
     }
-    if (s->state == NP_REMATCH && !s->is_host && s->accepted &&
+    if (type == T_RESELECT) {
+        if (proto != NP_PROTO_VERSION || s->is_host || len != HDR + 2) return;
+        if (s->state == NP_REMATCH && s->accepted && s->reselect &&
+            sid == NextId(s->session_id)) {
+            RestartPicker(s, now);
+        }
+        /* Retransmissions can arrive after the guest enters selection. */
+        if (sid == s->session_id && s->selection) SendAck(s, G16(&p));
+        return;
+    }
+    if (s->state == NP_REMATCH && !s->is_host && s->accepted && !s->reselect &&
         type == T_START && sid == NextId(s->session_id)) {
         if (len == HDR + 3) {
             uint8_t delay = p[2];
@@ -697,7 +723,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         } else if (len != HDR + 2) return;
         Restart(s, now);
     }
-    if (type == T_BYE && ((s->state == NP_CONNECTING && s->previous_id && sid == s->previous_id) ||
+    if (type == T_BYE && (((s->state == NP_CONNECTING || s->state == NP_SELECT) && s->previous_id && sid == s->previous_id) ||
                           (s->state == NP_REMATCH && s->accepted && sid == NextId(s->session_id)))) {
         Fail(s, NP_DISCONNECTED, NP_DISC_PEER_LEFT);
         return;
@@ -721,13 +747,15 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
     case T_VOTE:
         if (s->state == NP_REMATCH && len == HDR + (s->cfg.mode >= NP_ARCADE_2 ? 5 : 1)) {
             int accepted = G8(&p);
-            if (s->cfg.mode >= NP_ARCADE_2 && (!s->next_match_hash || G32(&p) != s->next_match_hash)) {
+            if (s->cfg.mode >= NP_ARCADE_2 &&
+                (!s->next_match_hash || G32(&p) != s->next_match_hash ||
+                 (accepted != 0 && accepted != (s->reselect ? 2 : 1)))) {
                 s->mismatch = NP_MM_RULES;
                 s->state = NP_MISMATCH;
                 return;
             }
             s->peer_present = 1;
-            if (accepted == 1) s->peer_accepted = 1;
+            if (accepted == (s->reselect ? 2 : 1)) s->peer_accepted = 1;
         }
         break;
     case T_CONFIG: {

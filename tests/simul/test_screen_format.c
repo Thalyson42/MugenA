@@ -10,6 +10,7 @@ static GameVars game;
 Stage3D g_stage3d;
 GameVars *g_game = &game;
 double g_gameCoord[4], g_glNear, g_glFar, g_glZScale;
+int g_quitRequested;
 int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_SMART;
 int g_androidWideWidth, g_glProjection, g_renderTargetSprite;
 int g_targetWidth,g_targetHeight,g_targetPixels,g_clipX1,g_clipY1,g_clipX2,g_clipY2,g_clipW,g_clipH,g_clipRowSkip;
@@ -24,6 +25,7 @@ static void clear(unsigned int color) {}
 GfxClearFn g_gfxClear = clear;
 void Log_Printf(const char *fmt, ...) {}
 void Error_Printf(const char *fmt, ...) { CHECK(reject_target); }
+int Select_HasPages(void) { return 0; }
 int MotifUI_WideMenu(void) { return wide_menu && g_androidWideWidth > 0; }
 void Bgm_Stop(void) {}
 DrawParams *Player_UpdateDrawParams(Player *p, int bound) { return NULL; }
@@ -169,8 +171,61 @@ static void test_composite_stages(void)
     g_androidAdaptScreen=FORMAT_SMART;
 }
 
+static void test_campaign_screens(void)
+{
+    const int modes[] = {GAME_MODE_ARCADE, GAME_MODE_TEAM_ARCADE, GAME_MODE_TEAM_COOP,
+                         GAME_MODE_SURVIVAL, GAME_MODE_SURVIVAL_COOP};
+    for (int i = 0; i < 5; ++i) {
+        game.game_mode = modes[i];
+        game.arcade_side = i < 3;
+        game.survival_side = i >= 3;
+        game.arcade_order_wins = 1;
+        game.vs_screen.fadeout_time = 10;
+        ScreenLoop vs = {.kind = 9, .input = SCREEN_IN_BACK};
+        Screen_MenuInput(&vs);
+        CHECK(vs.key == 27);
+        vs.done = 1;   /* The common screen reader marks cancellation. */
+        Versus_Update(&vs, NULL);
+        CHECK(!vs.done && vs.fade_out);
+        vs.key = 27;
+        vs.done = g_quitRequested = 1;
+        Versus_Update(&vs, NULL);
+        CHECK(vs.done);
+        g_quitRequested = 0;
+    }
+
+    game.survival_side = 2;
+    game.player_sides[0] = 0;
+    game.player_sides[1] = 1;
+    ScreenLoop result = {.kind = 7, .input_side = 1, .fadeout_time = 10,
+                         .ticks = 2000};
+    ResultState choice = {0};
+    Result_Update(&result, &choice);
+    CHECK(!result.fade_out);
+    result.input = SCREEN_IN_DOWN;
+    Result_Update(&result, &choice);
+    CHECK(choice.main_menu && !result.fade_out);
+    result.input = SCREEN_IN_CONFIRM;
+    Result_Update(&result, &choice);
+    CHECK(choice.main_menu && result.fade_out);
+
+    result.fade_out = 0;
+    choice.main_menu = 0;
+    Result_Update(&result, &choice);
+    CHECK(!choice.main_menu && result.fade_out);
+
+    result.fade_out = 0;
+    result.input = SCREEN_IN_BACK;
+    Screen_MenuInput(&result);
+    result.done = 1;
+    Result_Update(&result, &choice);
+    CHECK(choice.main_menu && result.fade_out);
+    memset(&game, 0, sizeof(game));
+}
+
 int main(void)
 {
+    test_campaign_screens();
     test_coverage_geometry();
     test_composite_stages();
     Sprite art = {.w=320, .h=240};

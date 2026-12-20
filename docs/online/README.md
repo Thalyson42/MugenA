@@ -1,6 +1,6 @@
 # Online com rollback
 
-Atualize os dois aparelhos para o protocolo 13. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
+Atualize os dois aparelhos para o protocolo 14. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
 
 - **VS Mode** — 1v1.
 - **Team VS Mode** — escolha Single, Simul ou Turns. Em Simul e Turns, use esquerda/direita para definir o tamanho de 2 a 4 por lado. No Simul, cada pessoa controla o primeiro lutador do seu lado. No Turns, a derrota passa o controle ao próximo lutador após confirmar os comandos e reiniciar o histórico de recuperação.
@@ -10,7 +10,7 @@ Atualize os dois aparelhos para o protocolo 13. O host escolhe o formato após a
 
 Nas campanhas, usem o mesmo elenco e os mesmos cenários nos dois celulares. A ordem da grade pode variar. Escolham seus personagens e os aliados da CPU. O motor sorteia os adversários. No Team Arcade Co-op, a luta começa após ambos confirmarem seus personagens e cores. A cada luta, o jogo dá prioridade ao cenário cadastrado para o último adversário da equipe e consulta os anteriores se precisar. Se nenhum tiver cenário válido, os dois aparelhos fazem o mesmo sorteio a partir da lista de cenários. No Survival Co-op, a votação define o cenário inicial e serve de alternativa nas lutas seguintes.
 
-Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segundos. **New Run** reinicia com os mesmos aliados após derrota ou conclusão do Arcade. **B** encerra a sessão. Os aparelhos conferem a equipe adversária, o cenário, o progresso e a vida antes de avançar.
+Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segundos para seguir com a mesma equipe. **New Run** reinicia com os mesmos aliados após concluir o Arcade. Após derrota no Team Arcade Co-op, os dois podem aceitar **Continue** para selecionar outros personagens e tentar o mesmo adversário. Após derrota no Survival Co-op, **Select Character** abre a seleção na mesma sala e reinicia a campanha. **Main Menu** ou **B** encerra a sessão. Os aparelhos conferem a equipe adversária, o cenário, o progresso e a vida antes de avançar.
 
 ## Estado desta etapa
 
@@ -103,7 +103,7 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 ## Fit device
 
-No Android, a simulação online usa coordenadas fixas 1560×720 e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 13 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução de renderização agora é local. A escala só é aplicada às operações de desenho do rasterizador, sem alterar GameVars, as coordenadas da câmera ou os parâmetros originais dos sprites. O destino físico usa a altura escolhida no Options e largura proporcional a 19,5:9.
+No Android, a simulação online usa coordenadas fixas 1560×720 e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 14 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução de renderização agora é local. A escala só é aplicada às operações de desenho do rasterizador, sem alterar GameVars, as coordenadas da câmera ou os parâmetros originais dos sprites. O destino físico usa a altura escolhida no Options e largura proporcional a 19,5:9.
 
 | Opção local | Imagem renderizada online | Coordenadas da simulação |
 |---|---|---|
@@ -138,7 +138,7 @@ Testes automatizados cobrem mosaicos RGB, lacunas reais em RGBA, animações com
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 13 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 14 permite recuperar divergências transitórias em LAN e EOS.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -242,7 +242,7 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 13. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 14. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
 O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade de até oito lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
 

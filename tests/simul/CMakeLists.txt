@@ -30,7 +30,7 @@ target_link_options(pause_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME pause_tests COMMAND pause_tests)
 
 add_executable(screen_format_tests test_screen_format.c "${ROOT}/src/matchload.c"
-    "${ROOT}/src/versus.c" "${ROOT}/src/gameflow.c" "${ROOT}/src/camera.c" "${ROOT}/src/keyedarray.c" "${ROOT}/src/render/render_scale.c")
+    "${ROOT}/src/versus.c" "${ROOT}/src/result.c" "${ROOT}/src/gameflow.c" "${ROOT}/src/camera.c" "${ROOT}/src/keyedarray.c" "${ROOT}/src/render/render_scale.c")
 target_compile_options(screen_format_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(screen_format_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME screen_format_tests COMMAND screen_format_tests)

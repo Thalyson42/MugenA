@@ -160,10 +160,7 @@ void Gameflow_Run(void)
             break;
         case 15:
             Bgm_Stop();
-            if (g_game->survival_results.enabled != 0) {
-                Result_Run();
-            }
-            *state = 6;
+            *state = Result_Run();
             break;
         case 16:
             Bgm_Stop();
@@ -558,7 +555,7 @@ int Match_Run(void)
             } else {
                 g->arcade_order_wins++;
                 g->arcade_order_next += Arcade_CountNext();
-                if (g->arcade_order_count == g->arcade_order_next) {
+                if (g->arcade_order_next >= g->arcade_order_count) {
                     CharInfo *info =
                         &g->char_info[g->teams[g->arcade_side - 1].members[0].slots[0].char_index];
                     if (info->ending_storyboard[0] != '\0') {
@@ -578,7 +575,7 @@ int Match_Run(void)
                 }
             }
         }
-        if (g->match_has_result != 0 && g->survival_side != 0) {
+        if (g->survival_side != 0 && g->match_winner != g->survival_side) {
             next = 15;
         }
     }
