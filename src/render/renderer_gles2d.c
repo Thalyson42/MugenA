@@ -735,7 +735,7 @@ static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float 
         s_gpu->SetTarget(0, g_videoWidth, g_videoHeight);
         s_gpu->ClearWindow();
         unsigned tex = ((GlTex *)spr->pixels)->id;
-        if (g_androidAdaptScreen == FORMAT_SMART) {
+        if ((g_androidAdaptScreen == FORMAT_SMART || g_androidAdaptScreen == FORMAT_4_3_EXPANDED)) {
             Gles_Edge(tex, 0, 0, x, h, 1, 0);
             Gles_Edge(tex, x+w, 0, g_videoWidth-x-w, h, 1, 1);
             Gles_Edge(tex, 0, 0, w, y, 0, 0);

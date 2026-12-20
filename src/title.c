@@ -1775,7 +1775,7 @@ static void Options_DrawTabs(OptionsState *st)
             "Use the original game and stage settings", "Show more of the stage where possible",
             "Adapt to stage art and soften the edges", "Classic 4:3 fight view",
             "Widescreen 16:9 fight view", "Fill the screen by stretching the image",
-            "Keep 4:3 height and expand the side view"
+            "4:3 scale, up to 19.5:9 within stage bounds"
         };
         char resolution_tip[80];
         const char *tip = tips[g_androidAdaptScreen];

@@ -941,30 +941,25 @@ int Stage_Activate(Stage *st)
         /* Identical pixel rounding and camera edges on both peers, even
          * when their local output resolutions and StageFit settings differ. */
         if (!Game_SetResolution(1280, 720)) return 0;
-    } else if (g_androidAdaptScreen == FORMAT_4_3_EXPANDED && st->unit > 0) {
-        /* Keep exactly the fixed 4:3 world scale. Only the viewport grows,
-         * so a wider phone reveals more scenery without enlarging fighters. */
-        int h = g_game->game_height;
-        int base = (int)floor(h * 4.0 / 3 + .5);
-        int width = base;
-        if (g_videoWidth > 0 && g_videoHeight > 0)
-            width = (int)fmax(base, fmin(4096, floor((double)h * g_videoWidth / g_videoHeight + .5)));
-        if (!Game_SetResolution(width, h)) return 0;
-        g_gameCoord[0] = base;
     } else if (g_androidAdaptScreen == FORMAT_4_3 || g_androidAdaptScreen == FORMAT_16_9) {
         int h = g_game->game_height;
         int w = (int)floor(h * (g_androidAdaptScreen == FORMAT_4_3 ? 4.0 / 3 : 16.0 / 9) + .5);
         if (!Game_SetResolution(w, h)) return 0;
-    } else if (g_androidWideWidth > 0 && st->unit > 0) {
+    } else if ((g_androidWideWidth > 0 || g_androidAdaptScreen == FORMAT_4_3_EXPANDED) && st->unit > 0) {
+        int expanded = g_androidAdaptScreen == FORMAT_4_3_EXPANDED;
         int base = g_game->game_width;
-        if (g_game->stage_fit && st->height > 0)
+        if (expanded) base = (int)floor(g_game->game_height * 4.0 / 3 + .5);
+        else if (g_game->stage_fit && st->height > 0)
             base = (int)fmax(1, fmin(base, floor(g_game->game_height * st->unit / st->height + .5)));
         /* The declared camera travel is the extra stage area available at
          * maximum zoom-out. Limit the view before the camera reaches an edge. */
         double travel = fmax(0, (double)st->boundright - st->boundleft);
         double capacity = base + travel * base / st->unit * st->zoomout;
-        int width = (int)fmin(g_androidWideWidth, capacity);
-        if (g_androidAdaptScreen == FORMAT_SMART && width > base) {
+        /* Fixed 19.5:9 request, independent of the phone. Coverage checks
+         * may reduce it for short stages without changing the 4:3 scale. */
+        int requested = expanded ? (int)floor(g_game->game_height * 19.5 / 9 + .5) : g_androidWideWidth;
+        int width = (int)fmin(requested, capacity);
+        if ((g_androidAdaptScreen == FORMAT_SMART || expanded) && width > base) {
             int available = SmartStageWidth(st, base, width);
             if (available <= base) {
                 available = SmartStageBackdrop(st, base, width);

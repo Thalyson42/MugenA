@@ -373,7 +373,7 @@ SDL_Surface *Gfx_FitSurface(SDL_Surface *src, SDL_Surface *dst, int x, int y, in
     SDL_Rect area = {x, y, w, h};
     if (w < dst->w || h < dst->h) {
         SDL_FillRect(dst, NULL, 0);
-        if (g_androidAdaptScreen == FORMAT_SMART && x >= 0 && y >= 0 &&
+        if ((g_androidAdaptScreen == FORMAT_SMART || g_androidAdaptScreen == FORMAT_4_3_EXPANDED) && x >= 0 && y >= 0 &&
             x+w <= dst->w && y+h <= dst->h && src->w >= 8 && src->h >= 8 && w >= 8 && h >= 8) {
             Gfx_Edge(src, dst, (SDL_Rect){0,0,x,h}, 1, 0);
             Gfx_Edge(src, dst, (SDL_Rect){x+w,0,dst->w-x-w,h}, 1, 1);

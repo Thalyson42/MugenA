@@ -523,7 +523,7 @@ void SysDraw_MakeParams(DrawParams *dp, const SysDrawItem *e)
 static void Explod_FitBackground(const SysDrawItem *e, DrawParams *dp)
 {
     const AnimState *anim = e->anim;
-    if (g_androidAdaptScreen != FORMAT_SMART || g_game->screen_kind != 4 ||
+    if ((g_androidAdaptScreen != FORMAT_SMART && g_androidAdaptScreen != FORMAT_4_3_EXPANDED) || g_game->screen_kind != 4 ||
         !e->owner_id || e->space != 1 || e->window_y2 != -1 || e->layer != 0 ||
         !anim || (!g_game->assert_nobg && anim->layer >= 0)) return;
     const KeyedArray *sprites = anim->sprites ? anim->sprites->sprites : NULL;
