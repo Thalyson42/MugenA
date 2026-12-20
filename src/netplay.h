@@ -15,13 +15,26 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 14
-#define NP_LOGICAL_WIDTH 520
-#define NP_RENDER_WIDTH 1560
+#define NP_PROTO_VERSION 15
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
+
+/* Width in the original 240-high coordinate space, rounded to an integer
+ * on the wire. Map it back to the exact aspect ratio for the match target. */
+enum { NP_VIEW_4_3 = 320, NP_VIEW_16_9 = 427, NP_VIEW_19_5_9 = 520 };
+
+static inline int Np_RenderWidth(int logical_width)
+{
+    switch (logical_width) {
+    case NP_VIEW_4_3: return 960;
+    case NP_VIEW_16_9: return 1280;
+    case NP_VIEW_19_5_9: return 1560;
+    default: return 0;
+    }
+}
+
 enum { NP_PENDING, NP_SINGLE, NP_SIMUL_2, NP_SIMUL_3, NP_SIMUL_4,
-       NP_TURNS_2, NP_TURNS_3, NP_TURNS_4, NP_COOP_2, NP_COOP_3, NP_COOP_4,
+       NP_TURNS_2, NP_TURNS_3, NP_TURNS_4,
        NP_ARCADE_2, NP_ARCADE_3, NP_ARCADE_4, NP_SURVIVAL_2, NP_SURVIVAL_3, NP_SURVIVAL_4,
        NP_LAST_MODE = NP_SURVIVAL_4 };
 
@@ -50,7 +63,7 @@ static inline int Np_ArcadeCoop(int mode)
 /* Alternate picks between devices. Co-op fills the allied team first. */
 static inline int Np_RosterIndex(int mode, int team, int slot)
 {
-    return mode >= NP_COOP_2 ? team * Np_TeamSize(mode) + slot : slot * 2 + team;
+    return mode >= NP_ARCADE_2 ? team * Np_TeamSize(mode) + slot : slot * 2 + team;
 }
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 512

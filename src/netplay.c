@@ -38,7 +38,7 @@ int Np_UnpackConfig(NpMatchConfig *c, const uint8_t *in, int len)
     c->logical_width = G16(&p); c->delay = G8(&p); c->max_prediction = G8(&p);
     c->pal[0] = G8(&p); c->pal[1] = G8(&p); c->rounds = G8(&p); c->mode = G8(&p);
     c->team.difficulty = G8(&p); c->team.lose_on_ko = G8(&p); c->team.life_1vs2 = G16(&p);
-    if (c->mode > NP_LAST_MODE) return -1;
+    if (c->mode > NP_LAST_MODE || !Np_RenderWidth(c->logical_width)) return -1;
     if (c->mode > NP_SINGLE && (c->team.difficulty < 1 || c->team.difficulty > 8 ||
         c->team.lose_on_ko > 1 || c->team.life_1vs2 < 100 || c->team.life_1vs2 > 300)) return -1;
     memcpy(c->char_name, p, sizeof(c->char_name)); p += sizeof(c->char_name);
@@ -472,6 +472,7 @@ static void SendPick(NpSession *s, uint32_t now)
         P8(&p, pick.colors[i]);
     }
     if (s->is_host) {
+        P16(&p, s->cfg.logical_width);
         memcpy(p, s->cfg.stage, sizeof(s->cfg.stage));
         p += sizeof(s->cfg.stage);
     }
@@ -661,7 +662,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         int first = !s->is_host && !s->session_id && s->state == NP_CONNECTING;
         if (!s->selection || proto != NP_PROTO_VERSION || !sid ||
             (!first && (s->state != NP_SELECT || sid != s->session_id)) ||
-            len != HDR + 35 + (s->is_host ? 0 : (int)sizeof(s->cfg.stage))) return;
+            len != HDR + 35 + (s->is_host ? 0 : 2 + (int)sizeof(s->cfg.stage))) return;
         uint32_t seq = G32(&p);
         uint32_t ack = G32(&p);
         NpPick pick;
@@ -683,6 +684,11 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         if (pick.vote && !pick.locked) return;
         if (ack > s->pick_tx || seq <= s->pick_rx || pick.palette > 12 || pick.locked > 1 ||
             (pick.locked && (!pick.fighter || !pick.palette))) return;
+        if (!s->is_host) {
+            uint16_t width = G16(&p);
+            if (!Np_RenderWidth(width) || (!first && width != s->cfg.logical_width)) return;
+            s->cfg.logical_width = width;
+        }
         if (first) {
             s->session_id = sid;
             s->out_pending = 0;
@@ -768,7 +774,8 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         s->in_seq_valid = 1; s->in_seq_seen = sq;
         NpMatchConfig offered;
         if (Np_UnpackConfig(&offered, p, len - HDR - 2) < 0 ||
-            (s->selection && offered.mode != s->cfg.mode)) { s->stats.bad_packets++; return; }
+            (s->selection && (offered.mode != s->cfg.mode ||
+                              offered.logical_width != s->cfg.logical_width))) { s->stats.bad_packets++; return; }
         s->cfg = offered;
         s->session_id = sid;
         if (s->out_type == T_HELLO) s->out_pending = 0;

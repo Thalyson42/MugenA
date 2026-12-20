@@ -617,7 +617,7 @@ static void TestOnlineTeams(void)
 {
     const int fighters[] = {11,22,33,44,55,66,77,88};
     const int colors[] = {1,3,4,5,6,7,8,11};
-    const int sizes[] = {0,1,2,3,4,2,3,4,2,3,4,2,3,4,2,3,4};
+    const int sizes[] = {0,1,2,3,4,2,3,4,2,3,4,2,3,4};
     TeamSel teams[2];
     for (int mode = NP_SINGLE; mode <= NP_LAST_MODE; mode++) {
         NpMatchConfig cfg = {.mode = mode};
@@ -633,7 +633,7 @@ static void TestOnlineTeams(void)
         CHECK(game.difficulty == 2 && !game.team_lose_on_ko && game.team_1vs2_life == 130);
         Online_BuildTeams(teams, mode, fighters, colors);
         int turns = mode >= NP_TURNS_2 && mode <= NP_TURNS_4;
-        int coop = mode >= NP_COOP_2, n = sizes[mode];
+        int coop = mode >= NP_ARCADE_2, n = sizes[mode];
         for (int side = 0; side < 2; ++side) {
             CHECK(teams[side].member_count == (turns ? n : 1));
             CHECK(teams[side].char_count == n && !teams[side].cur_member);

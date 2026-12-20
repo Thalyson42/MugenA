@@ -40,7 +40,7 @@ static inline void Online_BuildTeams(TeamSel teams[2], int mode,
                                      const int online_fighters[8], const int online_palettes[8])
 {
     int count = Np_TeamSize(mode);
-    int turns = Np_Turns(mode), coop = mode >= NP_COOP_2;
+    int turns = Np_Turns(mode), coop = mode >= NP_ARCADE_2;
     memset(teams, 0, 2 * sizeof(*teams));
     for (int side = 0; side < 2; ++side) {
         TeamSel *team = &teams[side];

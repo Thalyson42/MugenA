@@ -71,7 +71,7 @@ static NpMatchConfig BaseCfg(void)
     NpMatchConfig c;
     memset(&c, 0, sizeof(c));
     c.engine_version = 7; c.rules_hash = 0xAAAA; c.seed = 12345; c.hash_shared = 0x1111; c.hash_stage = 0x2222;
-    c.hash_char[0] = 0x3333; c.hash_char[1] = 0x4444; c.logical_width = NP_LOGICAL_WIDTH; c.delay = 1; c.max_prediction = 8; c.rounds = 3;
+    c.hash_char[0] = 0x3333; c.hash_char[1] = 0x4444; c.logical_width = NP_VIEW_19_5_9; c.delay = 1; c.max_prediction = 8; c.rounds = 3;
     strcpy(c.char_name[0], "kfm"); strcpy(c.char_name[1], "kfm720"); strcpy(c.stage, "stages/kfm.def");
     return c;
 }
@@ -79,8 +79,8 @@ static NpMatchConfig BaseCfg(void)
 static int Probe(void *u, const NpMatchConfig *host, NpMatchConfig *local)
 {
     Peer *p = (Peer *)u;
-    (void)host;
     *local = p->local;
+    if (p->np.selection) local->logical_width = host->logical_width;
     return p->probe_ok;
 }
 
@@ -259,7 +259,7 @@ static void MutNone(NpMatchConfig *c) { (void)c; }
 static void MutChar1(NpMatchConfig *c) { c->hash_char[1] ^= 1; }
 static void MutStage(NpMatchConfig *c) { c->hash_stage ^= 1; }
 static void MutRules(NpMatchConfig *c) { c->rules_hash ^= 1; }
-static void MutWidth(NpMatchConfig *c) { c->logical_width = 427; }
+static void MutWidth(NpMatchConfig *c) { c->logical_width = NP_VIEW_16_9; }
 static void MutShared(NpMatchConfig *c) { c->hash_shared ^= 1; }
 
 static void TestDisconnect(void)
@@ -578,7 +578,10 @@ static void TestTeamSelection(void)
     for (int mode = NP_SINGLE; mode <= NP_LAST_MODE; ++mode) {
         Reference(c.delay, c.seed);
         now_ms = 1000;
-        Setup(&h, &g, &ch, &c, &c);
+        const int views[] = {NP_VIEW_4_3, NP_VIEW_16_9, NP_VIEW_19_5_9};
+        NpMatchConfig host = c;
+        host.logical_width = views[(mode - 1) % 3];
+        Setup(&h, &g, &ch, &host, &c);
         h.np.selection = g.np.selection = 1;
         ch.loss_pct = 10;
         ch.jitter_ms = 25;
@@ -587,6 +590,7 @@ static void TestTeamSelection(void)
         if (mode > NP_SINGLE) h.np.cfg.team = (NpTeamRules){7, 1, 280};
         Run(&h, &g, 50);
         CHECK(g.np.cfg.mode == mode, "mode not synchronized");
+        CHECK(g.np.cfg.logical_width == host.logical_width, "guest did not inherit the host view during selection");
         for (int side = 0; side < 2; ++side) {
             int prior = Np_PickCount(mode, side)-1;
             NpPick *pick = side ? &g.np.picks[1] : &h.np.picks[0];
@@ -625,6 +629,8 @@ static void TestTeamSelection(void)
         Run(&h, &g, 250);
         CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "team rematch");
         CHECK(h.np.cfg.mode == mode && g.np.cfg.mode == mode, "rematch changed mode");
+        CHECK(h.np.cfg.logical_width == host.logical_width && g.np.cfg.logical_width == host.logical_width,
+              "rematch changed host view");
         CHECK(g.np.cfg.team.difficulty == h.np.cfg.team.difficulty &&
               g.np.cfg.team.life_1vs2 == h.np.cfg.team.life_1vs2 &&
               g.np.cfg.team.lose_on_ko == h.np.cfg.team.lose_on_ko, "rematch changed team rules");
@@ -650,6 +656,7 @@ static void TestCampaignReselect(int mode)
     Chan ch;
     NpMatchConfig c = BaseCfg();
     c.mode = mode;
+    c.logical_width = NP_VIEW_16_9;
     c.team = (NpTeamRules){4, 0, 200};
     now_ms = 1000;
     Setup(&h, &g, &ch, &c, &c);
@@ -671,6 +678,8 @@ static void TestCampaignReselect(int mode)
     CHECK(h.np.state == NP_SELECT && g.np.state == NP_SELECT, "campaign did not return to selection");
     CHECK(h.np.session_id != old_id && h.np.session_id == g.np.session_id, "picker reused the old fight ID");
     CHECK(h.np.cfg.mode == mode && g.np.cfg.mode == mode, "campaign mode lost after defeat");
+    CHECK(h.np.cfg.logical_width == NP_VIEW_16_9 && g.np.cfg.logical_width == NP_VIEW_16_9,
+          "campaign changed host view after defeat");
     CHECK(!h.np.picks[0].locked && !g.np.picks[1].locked, "old team was kept");
     for (int side = 0; side < 2; ++side) {
         NpPick *pick = side ? &g.np.picks[1] : &h.np.picks[0];
@@ -943,6 +952,10 @@ int main(void)
     CHECK(Np_UnpackConfig(&d, b, n) == n && memcmp(&c, &d, sizeof(c)) == 0, "config serialisation round trip");
     CHECK(Np_UnpackConfig(&d, b, n - 1) < 0, "truncated config accepted");
 
+    c.logical_width = 1;
+    n = Np_PackConfig(&c, b);
+    CHECK(Np_UnpackConfig(&d, b, n) < 0, "invalid host view accepted");
+    c.logical_width = NP_VIEW_19_5_9;
     c.mode = NP_SIMUL_2;
     NpTeamRules invalid[] = {{0, 0, 200}, {9, 0, 200}, {4, 2, 200}, {4, 1, 99}, {4, 1, 301}};
     for (unsigned i = 0; i < sizeof(invalid)/sizeof(invalid[0]); ++i) {

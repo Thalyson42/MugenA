@@ -995,10 +995,11 @@ int Stage_Activate(Stage *st)
         int h = online ? NP_RENDER_HEIGHT : g_game->game_height;
         int base = online ? NP_RENDER_SCALE : (int)floor(h * 4.0 / 3 + .5);
         int smart = !online && g_androidAdaptScreen == FORMAT_SMART;
-        int requested = online ? NP_RENDER_WIDTH :
+        int requested = online ? Np_RenderWidth(Online_Selection()->cfg.logical_width) :
             g_androidAdaptScreen == FORMAT_16_9 ? (int)floor(h * 16.0/9 + .5) :
             g_androidAdaptScreen == FORMAT_19_5_9 ? (int)floor(h * 19.5/9 + .5) :
             (int)fmax(base, g_androidWideWidth);
+        if (!requested) return 0;
         int width = requested;
         if (smart) {
             double travel = fmax(0, (double)st->boundright - st->boundleft);

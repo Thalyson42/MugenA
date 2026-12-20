@@ -1,6 +1,7 @@
 /* Real stage activation, world projection and motif target restoration. */
 #include "mugen.h"
 #include "screen_format.h"
+#include "online.h"
 #include "stage_coverage.h"
 #include "render/render_scale.h"
 #include <stdlib.h>
@@ -11,6 +12,8 @@ Stage3D g_stage3d;
 GameVars *g_game = &game;
 double g_gameCoord[4], g_glNear, g_glFar, g_glZScale;
 int g_quitRequested;
+static NpSession online;
+NpSession *Online_Selection(void) { return &online; }
 int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_SMART;
 int g_androidWideWidth, g_glProjection, g_renderTargetSprite;
 int g_targetWidth,g_targetHeight,g_targetPixels,g_clipX1,g_clipY1,g_clipX2,g_clipY2,g_clipW,g_clipH,g_clipRowSkip;
@@ -46,7 +49,9 @@ static void check_fixed_camera(int width)
     }
     game.players_first=1; game.players_last=2;
     game.camera_mode=2; game.camera_zoom=1;
-    Camera_Set(10000,0);
+    /* The fixed-wide setter clamps the initial center. The original 4:3
+     * setter accepts the stage's start position directly. */
+    Camera_Set(width > g_gameCoord[0] ? 10000 : 0, 0);
     CHECK(game.camera_offset_x==0);
     Camera_Update();
     CHECK(game.camera_zoom==1 && game.screen_right-game.screen_left==width);
@@ -265,15 +270,23 @@ int main(void)
             g_videoWidth=phones[phone][0]; g_videoHeight=phones[phone][1];
             g_androidWideWidth=(int)floor((double)h*g_videoWidth/g_videoHeight+.5);
             stage->bg=&bg; stage->boundleft=-224; stage->boundright=224;
-            for (int mode=0;mode<FORMAT_COUNT;++mode) {
-                g_androidAdaptScreen=mode; g_onlineQuickVs=1;
-                CHECK(Stage_Activate(stage));
-                CHECK(game.game_coord[0]==1560 && game.game_coord[1]==720 && g_gameCoord[0]==960);
-                CHECK(target_height==h && target_width==h*1560/720);
-                CHECK(g_targetWidth==1560 && g_targetHeight==720);
-                CHECK(RenderScale_PixelWidth()==target_width && RenderScale_PixelHeight()==h);
-                check_fixed_camera(1560);
-                g_onlineQuickVs=0;
+            const int views[] = {NP_VIEW_4_3, NP_VIEW_16_9, NP_VIEW_19_5_9};
+            const int expected_widths[] = {960, 1280, 1560};
+            for (int mode = 0; mode < FORMAT_COUNT; ++mode) {
+                g_androidAdaptScreen = mode;
+                g_onlineQuickVs = 1;
+                for (int view = 0; view < 3; ++view) {
+                    int width = expected_widths[view];
+                    online.cfg.logical_width = views[view];
+                    CHECK(Stage_Activate(stage));
+                    CHECK(game.game_coord[0] == width && game.game_coord[1] == 720 && g_gameCoord[0] == 960);
+                    CHECK(target_height == h && target_width == h * width / 720);
+                    CHECK(g_targetWidth == width && g_targetHeight == 720);
+                    CHECK(RenderScale_PixelWidth() == target_width && RenderScale_PixelHeight() == h);
+                    check_fixed_camera(width);
+                    CHECK(g_androidAdaptScreen == mode);
+                }
+                g_onlineQuickVs = 0;
             }
             g_androidAdaptScreen=FORMAT_4_3;
             CHECK(Stage_Activate(stage) && game.game_coord[0]==base);

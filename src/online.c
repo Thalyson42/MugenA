@@ -494,7 +494,7 @@ void Online_FeedPlayers(void)
     int side;
 
     for (side = 0; side < 2; side++) {
-        int player = side && s_on.np.cfg.mode >= NP_COOP_2 ? 3 : 1 + side;
+        int player = side && s_on.np.cfg.mode >= NP_ARCADE_2 ? 3 : 1 + side;
         Player *p = g->players[player];
         unsigned int want, held, diff, i;
         if (p == NULL || !p->active) continue;
