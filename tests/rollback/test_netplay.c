@@ -584,6 +584,7 @@ static void TestTeamSelection(void)
         ch.jitter_ms = 25;
         Run(&h, &g, 60);
         h.np.cfg.mode = g.local.mode = mode;
+        if (mode > NP_SINGLE) h.np.cfg.team = (NpTeamRules){7, 1, 280};
         Run(&h, &g, 50);
         CHECK(g.np.cfg.mode == mode, "mode not synchronized");
         for (int side = 0; side < 2; ++side) {
@@ -606,6 +607,9 @@ static void TestTeamSelection(void)
         Np_CommitSelection(&h.np, now_ms);
         Run(&h, &g, 180);
         CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "team handshake");
+        if (mode > NP_SINGLE)
+            CHECK(g.np.cfg.team.difficulty == 7 && g.np.cfg.team.lose_on_ko == 1 &&
+                  g.np.cfg.team.life_1vs2 == 280, "guest lost host team rules");
         CHECK(h.rb.confirmed > 60 && g.rb.confirmed > 60, "team progress");
         FinishFight(&h);
         FinishFight(&g);
@@ -615,6 +619,9 @@ static void TestTeamSelection(void)
         Run(&h, &g, 250);
         CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "team rematch");
         CHECK(h.np.cfg.mode == mode && g.np.cfg.mode == mode, "rematch changed mode");
+        CHECK(g.np.cfg.team.difficulty == h.np.cfg.team.difficulty &&
+              g.np.cfg.team.life_1vs2 == h.np.cfg.team.life_1vs2 &&
+              g.np.cfg.team.lose_on_ko == h.np.cfg.team.lose_on_ko, "rematch changed team rules");
         CHECK(h.first_div < 0 && g.first_div < 0, "team rematch diverged");
         if (mode >= NP_ARCADE_2) {
             FinishFight(&h);
@@ -879,6 +886,14 @@ int main(void)
     n = Np_PackConfig(&c, b);
     CHECK(Np_UnpackConfig(&d, b, n) == n && memcmp(&c, &d, sizeof(c)) == 0, "config serialisation round trip");
     CHECK(Np_UnpackConfig(&d, b, n - 1) < 0, "truncated config accepted");
+
+    c.mode = NP_SIMUL_2;
+    NpTeamRules invalid[] = {{0, 0, 200}, {9, 0, 200}, {4, 2, 200}, {4, 1, 99}, {4, 1, 301}};
+    for (unsigned i = 0; i < sizeof(invalid)/sizeof(invalid[0]); ++i) {
+        c.team = invalid[i];
+        n = Np_PackConfig(&c, b);
+        CHECK(Np_UnpackConfig(&d, b, n) < 0, "invalid host team rule accepted");
+    }
 
 #ifdef MUGEN_ANDROID_DIAG
     TestDiagnosticNetwork();

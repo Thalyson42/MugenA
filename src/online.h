@@ -38,6 +38,7 @@ int Online_Internet(int host, const NpMatchConfig *cfg, NpProbeFn probe, const N
 int Online_Poll(void);
 NpSession *Online_Selection(void);
 void Online_SetupTeams(void);
+void Online_ApplyMatchRules(void);
 void Online_CampaignLife(int save);
 extern int g_onlineStage; /* local stage index preserved for rematches */
 int Online_Ready(OnlineMatchInfo *out);     /* 1 once both sides agreed: start the match with these values */

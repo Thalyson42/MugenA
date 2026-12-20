@@ -5,6 +5,36 @@
 #include "netplay.h"
 #include <string.h>
 
+/* Use the Options ranges for the wire values. Older cfg files can omit Team.1VS2Life. */
+static inline NpTeamRules Online_HostRules(const GameVars *g)
+{
+    int d = g->difficulty, life = g->team_1vs2_life;
+    return (NpTeamRules){d >= 1 && d <= 8 ? d : 4, !!g->team_lose_on_ko,
+                         life >= 100 && life <= 300 ? life : 200};
+}
+
+typedef struct OnlineRuleBackup {
+    int active, difficulty, ko, life;
+} OnlineRuleBackup;
+
+static inline void Online_ApplyRules(GameVars *g, OnlineRuleBackup *old, const NpMatchConfig *cfg)
+{
+    if (cfg->mode <= NP_SINGLE || old->active) return;
+    *old = (OnlineRuleBackup){1, g->difficulty, g->team_lose_on_ko, g->team_1vs2_life};
+    g->difficulty = cfg->team.difficulty;
+    g->team_lose_on_ko = cfg->team.lose_on_ko;
+    g->team_1vs2_life = cfg->team.life_1vs2;
+}
+
+static inline void Online_RestoreRules(GameVars *g, OnlineRuleBackup *old)
+{
+    if (!old->active) return;
+    g->difficulty = old->difficulty;
+    g->team_lose_on_ko = old->ko;
+    g->team_1vs2_life = old->life;
+    old->active = 0;
+}
+
 /* The arrays alternate host and guest selections, in picking order. */
 static inline void Online_BuildTeams(TeamSel teams[2], int mode,
                                      const int online_fighters[8], const int online_palettes[8])

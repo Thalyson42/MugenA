@@ -620,6 +620,17 @@ static void TestOnlineTeams(void)
     const int sizes[] = {0,1,2,3,4,2,3,4,2,3,4,2,3,4,2,3,4};
     TeamSel teams[2];
     for (int mode = NP_SINGLE; mode <= NP_LAST_MODE; mode++) {
+        NpMatchConfig cfg = {.mode = mode};
+        game.difficulty = 7; game.team_lose_on_ko = 1; game.team_1vs2_life = 280;
+        cfg.team = Online_HostRules(&game);
+        game.difficulty = 2; game.team_lose_on_ko = 0; game.team_1vs2_life = 130;
+        OnlineRuleBackup old = {0};
+        Online_ApplyRules(&game, &old, &cfg);
+        CHECK(game.difficulty == (mode == NP_SINGLE ? 2 : 7));
+        CHECK(game.team_lose_on_ko == (mode != NP_SINGLE));
+        CHECK(game.team_1vs2_life == (mode == NP_SINGLE ? 130 : 280));
+        Online_RestoreRules(&game, &old);
+        CHECK(game.difficulty == 2 && !game.team_lose_on_ko && game.team_1vs2_life == 130);
         Online_BuildTeams(teams, mode, fighters, colors);
         int turns = mode >= NP_TURNS_2 && mode <= NP_TURNS_4;
         int coop = mode >= NP_COOP_2, n = sizes[mode];

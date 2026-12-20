@@ -216,7 +216,7 @@ static uint32_t SharedHash(void)
     return ok ? h : 0;
 }
 
-static uint32_t RulesHash(int rounds, int mode)
+static uint32_t RulesHash(int rounds, int mode, NpTeamRules rules)
 {
     const GameVars *g = g_game;
     const FightRound *round = &g->fight.round;
@@ -228,7 +228,7 @@ static uint32_t RulesHash(int rounds, int mode)
                round->over_wintime, round->over_time, g->fight.time.frames_per_count};
     uint32_t hash = Fnv(2166136261u, v, sizeof(v));
     if (mode > NP_SINGLE) {
-        int team[] = {mode, g->difficulty, g->team_lose_on_ko, g->team_1vs2_life};
+        int team[] = {mode, rules.difficulty, rules.lose_on_ko, rules.life_1vs2};
         hash = Fnv(hash, team, sizeof(team));
     }
     return hash;
@@ -278,7 +278,7 @@ static void FillCommon(NpMatchConfig *c, int rounds)
     memset(c, 0, sizeof(*c));
     c->proto_version = NP_PROTO_VERSION;
     c->engine_version = EngineVersion();
-    c->rules_hash = RulesHash(rounds, NP_SINGLE);
+    c->rules_hash = RulesHash(rounds, NP_SINGLE, c->team);
     c->hash_shared = SharedHash();
     c->logical_width = ONLINE_LOGICAL_WIDTH;
     c->delay = ONLINE_DELAY;
@@ -416,7 +416,7 @@ static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *loca
     (void)user;
     *local = *host;
     local->engine_version = EngineVersion();
-    local->rules_hash = RulesHash(host->rounds, host->mode);
+    local->rules_hash = RulesHash(host->rounds, host->mode, host->team);
     local->hash_shared = SharedHash();
     local->logical_width = ONLINE_LOGICAL_WIDTH;
     const NpSession *np = Online_Selection();
@@ -475,6 +475,7 @@ static void ArmMatch(const OnlineMatchInfo *m)
     GameVars *g = g_game;
     int i;
 
+    Online_ApplyMatchRules();
     /* The roster remains available for the entire rematch session. */
     g->teams[0].char_count = g->teams[1].char_count = 0;
     memset(cl->player, 0, sizeof(cl->player));
@@ -910,7 +911,8 @@ static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
 static int OfferFighters(NpSession *np)
 {
     if (!ResolveRoster(np, &np->cfg)) return 0;
-    np->cfg.rules_hash = RulesHash(np->cfg.rounds, np->cfg.mode);
+    if (np->cfg.mode > NP_SINGLE) np->cfg.team = Online_HostRules(g_game);
+    np->cfg.rules_hash = RulesHash(np->cfg.rounds, np->cfg.mode, np->cfg.team);
     for (int i = 0; i < 2; ++i) {
         snprintf(np->cfg.char_name[i], NP_NAME_LEN, "%08x", np->picks[i].fighter);
         np->cfg.pal[i] = np->picks[i].palette;
@@ -1051,6 +1053,17 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
     return 1;
 }
 
+static const char *PickerMismatch(uint32_t flags)
+{
+    if (flags & NP_MM_RULES) return "MATCH RULES DIFFER - B EXIT";
+    if (flags & NP_MM_SHARED) return "COMMON FILES DIFFER - B EXIT";
+    if (flags & NP_MM_STAGE) return "STAGE DIFFERS - B EXIT";
+    if (flags & NP_MM_CHAR0) return "P1 PICKS DIFFER - B EXIT";
+    if (flags & NP_MM_CHAR1) return "P2 PICKS DIFFER - B EXIT";
+    if (flags & NP_MM_MISSING) return "CHECK ROSTER AND STAGE - B EXIT";
+    return "CONTENT MISMATCH - B EXIT";
+}
+
 static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
 {
     if (g_game->skip_draw) return 1;
@@ -1077,7 +1090,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     Charsel_Draw(screen, &p->view);
     char label[96];
     const char *status = p->error ? "CONTENT MISSING - B EXIT" :
-        np->state == NP_MISMATCH ? "CONTENT MISMATCH - B EXIT" :
+        np->state == NP_MISMATCH ? PickerMismatch(np->mismatch) :
         np->state == NP_DISCONNECTED ? "DISCONNECTED - B EXIT" :
         np->state != NP_SELECT ? "CHECKING MATCH" :
         other.fighter && p->remote < 0 ? "OPPONENT CHARACTER MISSING" :

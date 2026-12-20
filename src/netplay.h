@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 11
+#define NP_PROTO_VERSION 12
 #define NP_LOGICAL_WIDTH 520
 #define NP_RENDER_WIDTH 1560
 #define NP_RENDER_HEIGHT 720
@@ -66,6 +66,11 @@ typedef struct NpTransport {
     int (*connection_type)(void *user);
 } NpTransport;
 
+typedef struct NpTeamRules {
+    uint8_t difficulty, lose_on_ko;
+    uint16_t life_1vs2;
+} NpTeamRules;
+
 typedef struct NpMatchConfig {
     uint32_t proto_version;
     uint32_t engine_version;
@@ -79,6 +84,7 @@ typedef struct NpMatchConfig {
     uint8_t max_prediction;
     uint8_t pal[2];
     uint8_t rounds, mode;
+    NpTeamRules team;
     char char_name[2][NP_NAME_LEN];
     char stage[NP_NAME_LEN * 2];
 } NpMatchConfig;

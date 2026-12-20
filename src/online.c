@@ -1,6 +1,7 @@
 /* Online 1v1 glue, see online.h. */
 #include "mugen.h"
 #include "online.h"
+#include "online_teams.h"
 #ifdef MUGEN_EOS
 #include "net_eos.h"
 #endif
@@ -41,6 +42,7 @@ static struct {
     RbInput cur[RB_PLAYERS];    /* commands of the frame being simulated */
     size_t state_cap;
     int local_side;             /* 0 host = P1, 1 guest = P2 */
+    OnlineRuleBackup previous_rules;
     int prepared;
     unsigned int menu_frames;
     unsigned long long menu_rng;
@@ -507,6 +509,11 @@ void Online_FeedPlayers(void)
     }
 }
 
+void Online_ApplyMatchRules(void)
+{
+    Online_ApplyRules(g_game, &s_on.previous_rules, &s_on.np.cfg);
+}
+
 void Online_Arm(void)
 {
     if (s_on.np_ready && s_on.np.state == NP_PLAYING) s_on.active = 1;
@@ -534,6 +541,7 @@ void Online_MatchEnded(void)
         Rb_Free(&s_on.rb);
         s_on.rb_ready = 0;
     }
+    Online_RestoreRules(g_game, &s_on.previous_rules);
     OnlineState_SetScreen(NULL);
     if (s_on.prepared) {
         g_game->frames += s_on.menu_frames;

@@ -1,6 +1,6 @@
 # Online com rollback
 
-Atualize os dois aparelhos para o protocolo 11. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Usem a mesma dificuldade e as mesmas regras de equipe.
+Atualize os dois aparelhos para o protocolo 12. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
 
 - **Single** — 1v1.
 - **Simul** — 2v2, 3v3 ou 4v4. Cada pessoa controla o primeiro lutador do seu lado, com parceiros da CPU.
@@ -104,7 +104,7 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 ## Fit device
 
-No Android, a simulação online usa coordenadas fixas 1560×720 e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 11 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução de renderização agora é local. A escala só é aplicada às operações de desenho do rasterizador, sem alterar GameVars, as coordenadas da câmera ou os parâmetros originais dos sprites. O destino físico usa a altura escolhida no Options e largura proporcional a 19,5:9.
+No Android, a simulação online usa coordenadas fixas 1560×720 e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 12 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução de renderização agora é local. A escala só é aplicada às operações de desenho do rasterizador, sem alterar GameVars, as coordenadas da câmera ou os parâmetros originais dos sprites. O destino físico usa a altura escolhida no Options e largura proporcional a 19,5:9.
 
 | Opção local | Imagem renderizada online | Coordenadas da simulação |
 |---|---|---|
@@ -113,7 +113,7 @@ No Android, a simulação online usa coordenadas fixas 1560×720 e escala de ref
 | 900p | 1950×900 | 1560×720 |
 | 1080p | 2340×1080 | 1560×720 |
 
-O rasterizador escala sprites, fontes, primitivas, recortes e capturas. Isso vale para System, GLES e Vulkan. Menus e destinos auxiliares usam suas próprias coordenadas. O protocolo permanece 10, pois as regras de simulação não mudaram e a resolução local não entra no handshake.
+O rasterizador escala sprites, fontes, primitivas, recortes e capturas. Isso vale para System, GLES e Vulkan. Menus e destinos auxiliares usam suas próprias coordenadas. A resolução local não entra no handshake.
 
 Validação automatizada compara hashes quadro a quadro em uma luta sobre estruturas reais do motor nas quatro resoluções. Também verifica o tamanho físico dos destinos, projeção da câmera, restauração das variáveis do rasterizador, recortes e capturas. Falta validar visualmente as três opções de renderer nos aparelhos. Para o teste online, use 540p no host e 1080p no cliente, depois inverta, incluindo especiais, sombras, saltos, partidas em equipe e revanche.
 
@@ -139,7 +139,7 @@ Testes automatizados cobrem mosaicos RGB, lacunas reais em RGBA, animações com
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 11 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 12 permite recuperar divergências transitórias em LAN e EOS.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -243,7 +243,7 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 11. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 12. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
 O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade de até oito lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
 

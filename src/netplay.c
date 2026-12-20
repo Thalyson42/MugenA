@@ -21,6 +21,7 @@ int Np_PackConfig(const NpMatchConfig *c, uint8_t *out)
     P32(&p, c->hash_shared); P32(&p, c->hash_stage); P32(&p, c->hash_char[0]); P32(&p, c->hash_char[1]);
     P16(&p, c->logical_width); P8(&p, c->delay); P8(&p, c->max_prediction);
     P8(&p, c->pal[0]); P8(&p, c->pal[1]); P8(&p, c->rounds); P8(&p, c->mode);
+    P8(&p, c->team.difficulty); P8(&p, c->team.lose_on_ko); P16(&p, c->team.life_1vs2);
     memcpy(p, c->char_name, sizeof(c->char_name)); p += sizeof(c->char_name);
     memcpy(p, c->stage, sizeof(c->stage)); p += sizeof(c->stage);
     return (int)(p - out);
@@ -29,14 +30,17 @@ int Np_PackConfig(const NpMatchConfig *c, uint8_t *out)
 int Np_UnpackConfig(NpMatchConfig *c, const uint8_t *in, int len)
 {
     const uint8_t *p = in;
-    int need = 8 * 4 + 2 + 2 + 4 + (int)sizeof(c->char_name) + (int)sizeof(c->stage);
+    int need = 8 * 4 + 2 + 2 + 4 + 4 + (int)sizeof(c->char_name) + (int)sizeof(c->stage);
     if (len < need) return -1;
     memset(c, 0, sizeof(*c));
     c->proto_version = G32(&p); c->engine_version = G32(&p); c->rules_hash = G32(&p); c->seed = G32(&p);
     c->hash_shared = G32(&p); c->hash_stage = G32(&p); c->hash_char[0] = G32(&p); c->hash_char[1] = G32(&p);
     c->logical_width = G16(&p); c->delay = G8(&p); c->max_prediction = G8(&p);
     c->pal[0] = G8(&p); c->pal[1] = G8(&p); c->rounds = G8(&p); c->mode = G8(&p);
+    c->team.difficulty = G8(&p); c->team.lose_on_ko = G8(&p); c->team.life_1vs2 = G16(&p);
     if (c->mode > NP_LAST_MODE) return -1;
+    if (c->mode > NP_SINGLE && (c->team.difficulty < 1 || c->team.difficulty > 8 ||
+        c->team.lose_on_ko > 1 || c->team.life_1vs2 < 100 || c->team.life_1vs2 > 300)) return -1;
     memcpy(c->char_name, p, sizeof(c->char_name)); p += sizeof(c->char_name);
     memcpy(c->stage, p, sizeof(c->stage));
     c->char_name[0][NP_NAME_LEN - 1] = c->char_name[1][NP_NAME_LEN - 1] = 0;
