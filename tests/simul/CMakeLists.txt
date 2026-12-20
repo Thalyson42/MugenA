@@ -30,13 +30,13 @@ target_link_options(pause_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME pause_tests COMMAND pause_tests)
 
 add_executable(screen_format_tests test_screen_format.c "${ROOT}/src/matchload.c"
-    "${ROOT}/src/versus.c" "${ROOT}/src/gameflow.c" "${ROOT}/src/camera.c" "${ROOT}/src/keyedarray.c")
+    "${ROOT}/src/versus.c" "${ROOT}/src/gameflow.c" "${ROOT}/src/camera.c" "${ROOT}/src/keyedarray.c" "${ROOT}/src/render/render_scale.c")
 target_compile_options(screen_format_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(screen_format_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME screen_format_tests COMMAND screen_format_tests)
 
 add_executable(online_state_tests test_online_state.c
-    "${ROOT}/src/explod.c" "${ROOT}/src/console.c" "${ROOT}/src/playerinput.c" "${ROOT}/src/online_state.c" "${ROOT}/src/rollback.c")
+    "${ROOT}/src/explod.c" "${ROOT}/src/console.c" "${ROOT}/src/playerinput.c" "${ROOT}/src/online_state.c" "${ROOT}/src/rollback.c" "${ROOT}/src/render/render_scale.c")
 target_compile_options(online_state_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(online_state_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME online_state_tests COMMAND online_state_tests)

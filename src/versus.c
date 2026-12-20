@@ -14,6 +14,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "render/render_scale.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
 #ifdef MUGEN_PLATFORM_ANDROID
@@ -85,7 +86,11 @@ int Game_SetResolution(int width, int height)
         width = g->game_width;
         height = g->game_height;
     }
-    if (g->screen != NULL && width == Ftol(g->game_coord[0]) && height == Ftol(g->game_coord[1])) {
+    int scaled=0;
+#ifdef MUGEN_PLATFORM_ANDROID
+    scaled=RenderScale_IsTarget(g->screen);
+#endif
+    if (!scaled && g->screen != NULL && width == Ftol(g->game_coord[0]) && height == Ftol(g->game_coord[1])) {
         g_gameCoord[0] = width;
         return 1;
     }
@@ -100,6 +105,9 @@ int Game_SetResolution(int width, int height)
             return 0;
         }
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    RenderScale_Reset();
+#endif
     g->game_coord[0] = (double)width;
     g->game_coord[1] = (double)height;
     g->game_coord[2] = (double)((width - 1) / 2);

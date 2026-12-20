@@ -9,6 +9,7 @@
 #include <SDL_ttf.h>
 
 #include "mugen.h"
+#include "render/render_scale.h"
 
 #define FONT_LOG_ERROR      3
 #define FONT_PRINTF_SIZE    0x1000      /* Font_Printf buffer, not terminated on overflow */
@@ -257,14 +258,17 @@ void Font_DrawLineTTF(const char *text, const DrawParams *dp, int len, Font *fon
             }
             SDL_FreeSurface(rgba);
         }
-    } else if (scale_x == 1.0f && scale_y == 1.0f) {
-        SDL_UpperBlit(surface, NULL, SpriteSet_GetSurface(g_renderTarget, g_renderTargetSprite), &dst);
     } else {
-        SDL_Surface *zoomed = zoomSurface(surface, scale_x, scale_y, 0);
+#ifdef MUGEN_PLATFORM_ANDROID
+        dst.x=(Sint16)(int)floor(RenderScale_X(dst.x)+.5);
+        dst.y=(Sint16)(int)floor(RenderScale_Y(dst.y)+.5);
+        scale_x=(float)RenderScale_X(scale_x); scale_y=(float)RenderScale_Y(scale_y);
+#endif
+        SDL_Surface *zoomed = scale_x==1 && scale_y==1 ? surface : zoomSurface(surface, scale_x, scale_y, 0);
 
         if (zoomed != NULL) {
             SDL_UpperBlit(zoomed, NULL, SpriteSet_GetSurface(g_renderTarget, g_renderTargetSprite), &dst);
-            SDL_FreeSurface(zoomed);
+            if (zoomed!=surface) SDL_FreeSurface(zoomed);
         }
     }
 done:

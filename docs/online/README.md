@@ -22,7 +22,7 @@ Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segun
 | Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real) |
 | Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). Inclui rastros ativos, máscaras de tela e PalFX global. Mantém recursos privados dos explods e isola a fila de comandos locais. |
 | Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção de lutadores foi validada em aparelhos. A votação de cenário aguarda teste em aparelhos. |
-| Campo de visão online 19,5:9 | Alvo fixo 1560×720 e escala de referência 960, equivalente a 520×240 para cenário 320×240. Testado em host, validação visual em dois aparelhos pendente. |
+| Campo de visão online 19,5:9 | Coordenadas lógicas fixas 1560×720 e escala de referência 960, equivalente a 520×240 para cenário 320×240. Testado em host, validação visual em dois aparelhos pendente. |
 | Lobby LAN (`src/online_menu.c`) | Espelho com fundo animado, endereço local, editor de IPv4 por controle e tela de espera. Outros motifs usam a apresentação em texto. |
 | EOS (Connect, Lobbies, P2P) | Opcional, Android arm64. Login por Device ID, sala por código e P2P. Teste nos aparelhos pendente. |
 | Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilação nativa ARM64 validada localmente. |
@@ -104,7 +104,18 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 ## Fit device
 
-No Android, `Stage_Activate` usa 1560×720 durante a luta online e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 10 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução interna online permanece fixa nesta etapa.
+No Android, a simulação online usa coordenadas fixas 1560×720 e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 10 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução de renderização agora é local. A escala só é aplicada às operações de desenho do rasterizador, sem alterar GameVars, as coordenadas da câmera ou os parâmetros originais dos sprites. O destino físico usa a altura escolhida no Options e largura proporcional a 19,5:9.
+
+| Opção local | Imagem renderizada online | Coordenadas da simulação |
+|---|---|---|
+| 540p | 1170×540 | 1560×720 |
+| 720p | 1560×720 | 1560×720 |
+| 900p | 1950×900 | 1560×720 |
+| 1080p | 2340×1080 | 1560×720 |
+
+O rasterizador escala sprites, fontes, primitivas, recortes e capturas. Isso vale para System, GLES e Vulkan. Menus e destinos auxiliares usam suas próprias coordenadas. O protocolo permanece 10, pois as regras de simulação não mudaram e a resolução local não entra no handshake.
+
+Validação automatizada compara hashes quadro a quadro em uma luta sobre estruturas reais do motor nas quatro resoluções. Também verifica o tamanho físico dos destinos, projeção da câmera, restauração das variáveis do rasterizador, recortes e capturas. Falta validar visualmente as três opções de renderer nos aparelhos. Para o teste online, use 540p no host e 1080p no cliente, depois inverta, incluindo especiais, sombras, saltos, partidas em equipe e revanche.
 
 Os formatos offline são **Smart Fit**, **4:3**, **16:9** e **19.5:9**. Original, Fit device e Stretch foram retirados. Configurações antigas migram para Smart Fit, preservando as escolhas antigas de 4:3, 16:9 e 4:3 Expanded (agora 19.5:9). O preenchimento refletido atua nas faixas adicionais do fundo, acompanha a camada atual e não amplia personagens. Céus com repetição nativa continuam usando essa repetição. A câmera dos formatos fixos não fecha o zoom para caber nos limites de um cenário curto.
 
@@ -130,7 +141,7 @@ O host via EOS escolhe o atraso durante a seleção. O protocolo 10 permite recu
 
 ### Resolução e câmera planejadas
 
-- [ ] Permitir resolução de renderização independente por aparelho, mantendo coordenadas, colisões e simulação idênticas. Comparar hashes entre 480p, 720p e 1080p.
+- [x] Permitir resolução de renderização independente por aparelho. Testes de câmera e hashes cobrem 540p, 720p, 900p e 1080p. Validar em aparelhos.
 - [ ] Avaliar zoom adaptativo conforme a distância entre lutadores, quantidade de personagens e cobertura das camadas do cenário. Respeitar o zoom autoral e impedir bordas vazias. Testar AH2, SF3, Spidey e PrisonShip em 1v1 a 4v4.
 - [ ] Separar área visível competitiva igual para ambos de uma opção Smart Fit individual. Validar ataques especiais e evitar vantagem de visão lateral no competitivo.
 

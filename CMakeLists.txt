@@ -89,6 +89,7 @@ set(MUGEN_SOURCES
   src/render/gles_gl.c
   src/render/gles_present.c
   src/render/vk_core.c
+  src/render/render_scale.c
   src/render/renderer.c
   src/render/renderer_gles.c
   src/render/renderer_gles2d.c

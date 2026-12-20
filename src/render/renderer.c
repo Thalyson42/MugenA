@@ -5,6 +5,7 @@
 #include "platform/platform.h"
 
 #include "mugen.h"
+#include "render/render_scale.h"
 
 const Renderer *g_renderer = &g_rendererSystem;
 
@@ -80,6 +81,9 @@ void Renderer_Select(int mode)
 {
     const Renderer *r = Renderer_ForMode(mode);
 
+#ifdef MUGEN_PLATFORM_ANDROID
+    r = RenderScale_Wrap(r);
+#endif
     g_renderer = r;
     g_gfxClear = (GfxClearFn)r->clear;
     g_gfxPutPixel = (GfxFn)r->put_pixel;

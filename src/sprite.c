@@ -6,6 +6,9 @@
  * points, which dispatch to the OpenGL renderer or to the software one.
  */
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+extern SDL_Surface *MUGEN_CDECL zoomSurface(SDL_Surface *src, double zoomx, double zoomy, int smooth);
+#endif
 
 #define SPRITE_LOG_ERROR    1
 #define SPRITE_LOG_WARNING  5
@@ -531,6 +534,18 @@ void Sprite_DrawSoft(SpriteSet *set, int sprite, const DrawParams *dp)
     if (target == NULL || target->format != SPRITE_FORMAT_SURFACE || target->pixels == NULL) {
         return;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (dp->shear_x==0 && dp->shear_y==0 && dp->angle==0 && !dp->flip && !dp->flip2 && dp->blend==BLEND_NONE &&
+        (dp->scale2_x*dp->scale_x!=1 || dp->scale2_y*dp->scale_y!=1)) {
+        SDL_Surface *scaled=zoomSurface(spr->pixels,dp->scale2_x*dp->scale_x,dp->scale2_y*dp->scale_y,0);
+        if (scaled) {
+            SDL_Rect dst={(Sint16)dp->x,(Sint16)dp->y,0,0};
+            SDL_UpperBlit(scaled,NULL,target->pixels,&dst);
+            SDL_FreeSurface(scaled);
+        }
+        return;
+    }
+#endif
     if (dp->scale2_x == 1.0f && dp->scale2_y == 1.0f && dp->scale_x == 1.0f && dp->scale_y == 1.0f &&
         dp->shear_x == 0.0f && dp->shear_y == 0.0f && dp->angle == 0.0f && dp->flip == 0 && dp->flip2 == 0 &&
         dp->blend == BLEND_NONE) {

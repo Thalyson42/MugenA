@@ -16,6 +16,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "render/render_scale.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
 #endif
@@ -907,7 +908,17 @@ int Stage_Activate(Stage *st)
             if (available <= base && SmartStageAnimationsCover(st, base, width)) available = width;
         }
         if (smart) width = available;
-        if (!Game_SetResolution(width, h)) return 0;
+        int pixel_h=online ? g_game->game_height : h;
+        int pixel_w=online ? (int)floor((double)width*pixel_h/h+.5) : width;
+        if (!Game_SetResolution(pixel_w, pixel_h)) return 0;
+        if (online) {
+            RenderScale_SetTarget(g_game->screen,width,h,pixel_w,pixel_h);
+            g_game->game_coord[0]=width; g_game->game_coord[1]=h;
+            g_game->game_coord[2]=(width-1)/2; g_game->game_coord[3]=(h-1)/2;
+            memcpy(g_gameCoord,g_game->game_coord,sizeof(g_game->game_coord));
+            g_game->motif_scale=width/g_game->motif_coord[0];
+            Gfx_SetRenderTarget(g_game->screen,0);
+        }
         g_gameCoord[0] = base;
     } else
 #endif

@@ -1,6 +1,7 @@
 /* Real stage activation, world projection and motif target restoration. */
 #include "mugen.h"
 #include "screen_format.h"
+#include "render/render_scale.h"
 #include <stdlib.h>
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
@@ -10,6 +11,7 @@ GameVars *g_game = &game;
 double g_gameCoord[4], g_glNear, g_glFar, g_glZScale;
 int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_SMART;
 int g_androidWideWidth, g_glProjection, g_renderTargetSprite;
+int g_targetWidth,g_targetHeight,g_targetPixels,g_clipX1,g_clipY1,g_clipX2,g_clipY2,g_clipW,g_clipH,g_clipRowSkip;
 int g_videoWidth = 2400, g_videoHeight = 1080;
 static int wide_menu, reject_target;
 SpriteSet *g_renderTarget;
@@ -59,7 +61,12 @@ SpriteSet *Screen_Create(int depth, int w, int h)
     target_height = h;
     return &buffer;
 }
-int Gfx_SetRenderTarget(SpriteSet *target, int index) { g_renderTarget = target; return 1; }
+int Gfx_SetRenderTarget(SpriteSet *target, int index) {
+    g_renderTarget=target; g_renderTargetSprite=index;
+    g_targetWidth=target_width; g_targetHeight=target_height;
+    RenderScale_LogicalTarget(&g_targetWidth,&g_targetHeight);
+    return 1;
+}
 
 int main(void)
 {
@@ -104,6 +111,9 @@ int main(void)
                 g_androidAdaptScreen=mode; g_onlineQuickVs=1;
                 CHECK(Stage_Activate(stage));
                 CHECK(game.game_coord[0]==1560 && game.game_coord[1]==720 && g_gameCoord[0]==960);
+                CHECK(target_height==h && target_width==h*1560/720);
+                CHECK(g_targetWidth==1560 && g_targetHeight==720);
+                CHECK(RenderScale_PixelWidth()==target_width && RenderScale_PixelHeight()==h);
                 check_fixed_camera(1560);
                 g_onlineQuickVs=0;
             }

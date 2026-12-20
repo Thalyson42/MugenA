@@ -7,6 +7,7 @@
 #include "online_state.h"
 #include "afterimage_frame.h"
 #include "rollback.h"
+#include "render/render_scale.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -474,6 +475,82 @@ static void test_rollback_over_real_structs(void)
     (void)queue_dest;
 }
 
+/* Raster operations use local pixels, while a fight over real engine structs
+ * must produce the same per-frame hashes at every selected resolution. */
+SpriteSet *g_renderTarget;
+int g_renderTargetSprite,g_targetWidth,g_targetHeight,g_targetPixels;
+int g_clipX1,g_clipY1,g_clipX2,g_clipY2,g_clipW,g_clipH,g_clipRowSkip;
+static int raster_height;
+static DrawParams raster_draw;
+static void raster_sprite(SpriteSet *set,int sprite,const DrawParams *dp)
+{
+    double scale=raster_height/720.0;
+    CHECK(g_targetHeight==raster_height && g_targetWidth==raster_height*1560/720);
+    CHECK(fabs(dp->x-780*scale)<.001 && fabs(dp->y-360*scale)<.001);
+    CHECK(fabs(dp->scale2_x-2*scale)<.001 && fabs(dp->scale2_y-3*scale)<.001);
+    CHECK(dp->scale_x==1 && dp->angle==35 && dp->shear_x==.25 && dp->flip==DRAW_FLIP_H);
+    CHECK(g_clipX1==(int)floor(100*scale+.5) && g_clipY2==(int)floor(600*scale+.5));
+    raster_draw=*dp;
+}
+static void raster_fill(int x1,int y1,int x2,int y2,unsigned color)
+{
+    double scale=raster_height/720.0;
+    CHECK(x1==(int)floor(100*scale+.5) && y1==(int)floor(50*scale+.5));
+    CHECK(x2==(int)floor(200*scale+.5)-1 && y2==(int)floor(100*scale+.5)-1);
+    CHECK(g_clipRowSkip==g_targetWidth-g_clipW);
+}
+static void *raster_capture(void)
+{
+    CHECK(g_targetHeight==raster_height && g_targetWidth==raster_height*1560/720);
+    return calloc((size_t)g_targetWidth*g_targetHeight,4);
+}
+static void raster_clip(void) { CHECK(g_targetHeight==raster_height); }
+static void test_render_resolution_isolation(void)
+{
+    uint32_t reference[90];
+    Setup();
+    for(int f=0;f<90;++f) {
+        RbInput in[]={Script(0,f),Script(1,f)};
+        Step(NULL,in,0); reference[f]=OnlineState_Hash();
+    }
+    Renderer mock={.draw_sprite=raster_sprite,.fill_rect=raster_fill,.clip_changed=raster_clip,.capture=raster_capture};
+    const Renderer *render=RenderScale_Wrap(&mock);
+    SpriteSet target={0}, other={0};
+    const int heights[]={540,720,900,1080};
+    for(unsigned r=0;r<sizeof(heights)/sizeof(heights[0]);++r) {
+        Setup(); raster_height=heights[r];
+        RenderScale_SetTarget(&target,1560,720,raster_height*1560/720,raster_height);
+        g_renderTarget=&target; g_renderTargetSprite=0;
+        g_targetWidth=1560; g_targetHeight=720; g_targetPixels=1560*720;
+        g_clipX1=100;g_clipY1=50;g_clipX2=1400;g_clipY2=600;
+        g_clipW=1300;g_clipH=550;g_clipRowSkip=260;
+        for(int f=0;f<90;++f) {
+            RbInput in[]={Script(0,f),Script(1,f)};
+            Step(NULL,in,0);
+            DrawParams draw={.x=780,.y=360,.scale_x=1,.scale_y=1,.scale2_x=2,.scale2_y=3,
+                             .angle=35,.shear_x=.25,.flip=DRAW_FLIP_H};
+            DrawParams saved=draw;
+            GameVars untouched=*g_game;
+            double coords[4]; memcpy(coords,g_gameCoord,sizeof(coords));
+            render->draw_sprite(NULL,0,&draw);
+            render->fill_rect(100,50,199,99,255);
+            render->clip_changed();
+            CHECK(!memcmp(&saved,&draw,sizeof(draw)));
+            CHECK(!memcmp(&untouched,g_game,sizeof(untouched)) && !memcmp(coords,g_gameCoord,sizeof(coords)));
+            CHECK(g_targetWidth==1560 && g_targetHeight==720 && g_targetPixels==1560*720);
+            CHECK(g_clipX1==100 && g_clipY2==600 && g_clipRowSkip==260);
+            CHECK(OnlineState_Hash()==reference[f]);
+        }
+        void *capture=render->capture(); CHECK(capture!=NULL); free(capture);
+        CHECK(g_targetWidth==1560 && g_targetHeight==720);
+        g_renderTarget=&other;
+        CHECK(RenderScale_X(100)==100 && RenderScale_PixelWidth()==1560);
+        g_renderTarget=&target; RenderScale_Reset();
+        CHECK(RenderScale_Y(100)==100);
+    }
+    g_renderTarget=NULL;
+}
+
 int main(void)
 {
     g_game = (GameVars *)calloc(1, sizeof(GameVars));
@@ -491,6 +568,7 @@ int main(void)
     test_explod_reuse();
     test_roundtrip();
     test_rollback_over_real_structs();
+    test_render_resolution_isolation();
     printf("online_state_tests: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail != 0;
 }

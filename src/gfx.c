@@ -14,6 +14,7 @@
 #include <GL/gl.h>
 
 #include "mugen.h"
+#include "render/render_scale.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
 #endif
@@ -166,6 +167,9 @@ int Gfx_SetRenderTarget(SpriteSet *target, int index)
     if (spr->format == SPRITE_FORMAT_TEXTURE && (spr->pixels == NULL || !g_renderer->target_bind(spr->pixels))) {
         return 0;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    RenderScale_LogicalTarget(&g_targetWidth, &g_targetHeight);
+#endif
     Gfx_SetClipRect(0, 0, g_targetWidth, g_targetHeight);
     return 1;
 }
@@ -194,13 +198,17 @@ SDL_Surface *Gfx_GetScreenSurface(void)
         if (pixels == NULL) {
             return NULL;
         }
-        surface = SDL_CreateRGBSurface(0, g_targetWidth, g_targetHeight, 32, 0x000000FF, 0x0000FF00, 0x00FF0000,
+        int width=g_targetWidth, height=g_targetHeight;
+#ifdef MUGEN_PLATFORM_ANDROID
+        width=RenderScale_PixelWidth(); height=RenderScale_PixelHeight();
+#endif
+        surface = SDL_CreateRGBSurface(0, width, height, 32, 0x000000FF, 0x0000FF00, 0x00FF0000,
                                        0xFF000000);
         if (surface == NULL) {
             free(pixels);
             return NULL;
         }
-        memcpy(surface->pixels, pixels, g_targetWidth * g_targetHeight * 4);
+        memcpy(surface->pixels, pixels, width * height * 4);
         free(pixels);
         return surface;
     }
@@ -468,6 +476,12 @@ void Gfx_SetClipRect(int x1, int y1, int x2, int y2)
         rect.y = (Sint16)y1;
         rect.w = (Uint16)(x2 - x1);
         rect.h = (Uint16)(y2 - y1);
+#ifdef MUGEN_PLATFORM_ANDROID
+        int px1=(int)floor(RenderScale_X(x1)+.5), py1=(int)floor(RenderScale_Y(y1)+.5);
+        rect.x=(Sint16)px1; rect.y=(Sint16)py1;
+        rect.w=(Uint16)((int)floor(RenderScale_X(x2)+.5)-px1);
+        rect.h=(Uint16)((int)floor(RenderScale_Y(y2)+.5)-py1);
+#endif
         SDL_SetClipRect(spr->pixels, &rect);
     }
     if (g_renderer->clip_changed != NULL) {
