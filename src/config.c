@@ -547,7 +547,7 @@ static const int s_androidRes[VIDEO_RES_COUNT][2] = {
 const char *Options_FormatName(int format)
 {
     static const char *const names[FORMAT_COUNT] = {
-        "Original", "Fit device", "Smart Fit", "4:3", "16:9", "Stretch"
+        "Original", "Fit device", "Smart Fit", "4:3", "16:9", "Stretch", "4:3 Expanded"
     };
     return names[(unsigned)format < FORMAT_COUNT ? format : FORMAT_ORIGINAL];
 }

@@ -14,6 +14,9 @@
  * original's handling of unordered (NaN) operands.
  */
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 /* x rounded as the original does it: through float, floor(x + 0.5), float again, then __ftol2. */
 static int Cam_Round(double x)
@@ -209,8 +212,14 @@ void Camera_Set(float x, float y)
     if (g->game_coord[0] > g_gameCoord[0] && g->stage.zoomout > 0) {
         double unit = g_gameCoord[0] / g->stage.unit;
         double margin = half - g_gameCoord[0] * .5 / g->stage.zoomout;
-        x = (float)fmax(g->stage.boundleft * unit + margin,
-                        fmin(x, g->stage.boundright * unit - margin));
+        double low = g->stage.boundleft * unit + margin;
+        double high = g->stage.boundright * unit - margin;
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (!g_onlineQuickVs && g_androidAdaptScreen == FORMAT_4_3_EXPANDED && low > high)
+            x = (float)((low + high) * .5);
+        else
+#endif
+            x = (float)fmax(low, fmin(x, high));
     }
     g->camera_offset_x = x;
     g->camera_offset_y = y;
@@ -329,6 +338,14 @@ void Camera_Update(void)
     k1 = g_gameCoord[0] / st->unit;
     hz = 0.5 * zoomout_w;
     authored_half = 0.5 * (float)(g_gameCoord[0] / st->zoomout);
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (!g_onlineQuickVs && g_androidAdaptScreen == FORMAT_4_3_EXPANDED) {
+        /* A short stage must not force zoom-in to fit the wider viewport.
+         * Extend the camera view symmetrically while retaining player bounds. */
+        double travel = fmax(0, (st->boundright - st->boundleft) * k1);
+        authored_half = fmax(authored_half, .5 * (zoomout_w - travel));
+    }
+#endif
     ll = (float)(st->boundleft * k1 - authored_half);
     rl = (float)(st->boundright * k1 + authored_half);
     if (top != NULL && bottom != NULL && left != NULL && right != NULL) {

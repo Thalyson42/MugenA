@@ -941,6 +941,16 @@ int Stage_Activate(Stage *st)
         /* Identical pixel rounding and camera edges on both peers, even
          * when their local output resolutions and StageFit settings differ. */
         if (!Game_SetResolution(1280, 720)) return 0;
+    } else if (g_androidAdaptScreen == FORMAT_4_3_EXPANDED && st->unit > 0) {
+        /* Keep exactly the fixed 4:3 world scale. Only the viewport grows,
+         * so a wider phone reveals more scenery without enlarging fighters. */
+        int h = g_game->game_height;
+        int base = (int)floor(h * 4.0 / 3 + .5);
+        int width = base;
+        if (g_videoWidth > 0 && g_videoHeight > 0)
+            width = (int)fmax(base, fmin(4096, floor((double)h * g_videoWidth / g_videoHeight + .5)));
+        if (!Game_SetResolution(width, h)) return 0;
+        g_gameCoord[0] = base;
     } else if (g_androidAdaptScreen == FORMAT_4_3 || g_androidAdaptScreen == FORMAT_16_9) {
         int h = g_game->game_height;
         int w = (int)floor(h * (g_androidAdaptScreen == FORMAT_4_3 ? 4.0 / 3 : 16.0 / 9) + .5);

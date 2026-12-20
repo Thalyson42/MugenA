@@ -23,6 +23,8 @@ void Log_Printf(const char *fmt, ...) {}
 void Error_Printf(const char *fmt, ...) { CHECK(reject_target); }
 int MotifUI_WideMenu(void) { return wide_menu && g_androidWideWidth > 0; }
 void Bgm_Stop(void) {}
+DrawParams *Player_UpdateDrawParams(Player *p, int bound) { return NULL; }
+float Math_Approach(float a, float b, float step, float t, float snap) { abort(); }
 int Bgm_Load(const BgmInfo *info) { abort(); }
 int SpriteSet_Free(SpriteSet *set) { return 1; }
 SpriteSet *Screen_Create(int depth, int w, int h)
@@ -191,6 +193,50 @@ int main(void)
         }
         g_androidAdaptScreen = FORMAT_4_3;
         CHECK(Stage_Activate(stage) && game.game_coord[0] == h * 4 / 3);
+        game.camera_zoom = 1;
+        int classic_zoffset = game.stage_zoffset;
+        Coord classic;
+        Coord_ScreenToGame(&classic, game.game_coord[0]/2 + 64, 0, 0, 1, 0, 0);
+        g_androidAdaptScreen = FORMAT_4_3_EXPANDED;
+        const int aspects[][2] = {{4,3}, {16,9}, {195,90}, {20,9}};
+        for (unsigned a = 0; a < sizeof(aspects)/sizeof(aspects[0]); ++a) {
+            g_videoWidth = aspects[a][0] * 120;
+            g_videoHeight = aspects[a][1] * 120;
+            CHECK(Stage_Activate(stage));
+            int expanded = (int)floor((double)h * g_videoWidth / g_videoHeight + .5);
+            CHECK(game.game_coord[0] == expanded && game.game_coord[1] == h);
+            CHECK(target_width == expanded && target_height == h);
+            CHECK(g_gameCoord[0] == (int)floor(h * 4.0/3 + .5));
+            CHECK(game.stage_zoffset == classic_zoffset);
+            Coord revealed;
+            Coord_ScreenToGame(&revealed, expanded/2 + 64, 0, 0, 1, 0, 0);
+            CHECK(revealed.x == classic.x && revealed.y == classic.y);
+            stage->boundleft = stage->boundright = 0;
+            Camera_Set(a ? 10000 : 0, 0);
+            CHECK(game.camera_offset_x == 0 && game.camera_zoom == 1);
+            CHECK(game.screen_left == -expanded/2.0 && game.screen_right == expanded/2.0);
+            /* Even a stage with zero horizontal travel must retain its
+             * vertical scale while the normal camera tick tracks players. */
+            static CharData data;
+            static Player fighters[2];
+            data.localcoord[0] = 320;
+            for (int p = 0; p < 2; ++p) {
+                fighters[p].data = &data;
+                fighters[p].active = 1;
+                fighters[p].movecamera_x = fighters[p].movecamera_y = 1;
+                fighters[p].pos.x = p ? 64 : -64;
+                game.players[p+1] = &fighters[p];
+            }
+            game.players_first = 1; game.players_last = 2;
+            game.camera_mode = 2;
+            stage->zoomin = stage->zoomout = 1;
+            stage->verticalfollow = 0;
+            Camera_Update();
+            CHECK(game.camera_zoom == 1 && game.screen_right - game.screen_left == expanded);
+            game.players_first = game.players_last = 0;
+            game.players[1] = game.players[2] = NULL;
+        }
+        g_videoWidth = 2400; g_videoHeight = 1080;
         g_androidAdaptScreen = FORMAT_16_9;
         CHECK(Stage_Activate(stage) && game.game_coord[0] == base);
         g_androidAdaptScreen = FORMAT_DEVICE;
@@ -255,6 +301,11 @@ int main(void)
     CHECK(target_width == 2400 && target_height == 1080 && game.motif_scale == 1.5);
     CHECK(g_videoWidth == 2400 && g_videoHeight == 1080);
     CHECK(game.game_width == 1920 && game.game_height == 1080 && g_androidWideWidth == 2400);
+
+    g_androidAdaptScreen = FORMAT_4_3_EXPANDED;
+    CHECK(Screen_ApplyMenuVideo(1920, 1080));
+    CHECK(target_width == 2400 && target_height == 1080 && g_androidWideWidth == 2400);
+    g_androidAdaptScreen = FORMAT_SMART;
 
     reject_target = 1;
     CHECK(!Screen_ApplyMenuVideo(1600, 900));

@@ -85,7 +85,7 @@ class VideoActivity : Activity() {
 
         col.addView(TextView(this).apply { this.text = "Screen Format"; textSize = 18f; setPadding(0, 32, 0, 8) })
         val format = RadioGroup(this)
-        val formats = listOf("Original", "Fit device", "Smart Fit", "4:3", "16:9", "Stretch")
+        val formats = listOf("Original", "Fit device", "Smart Fit", "4:3", "16:9", "Stretch", "4:3 Expanded")
         formats.forEachIndexed { index, label ->
             format.addView(RadioButton(this).apply { id = 300 + index; this.text = label })
         }

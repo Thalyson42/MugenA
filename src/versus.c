@@ -155,7 +155,8 @@ int Screen_ApplyMenuVideo(int base_width, int base_height)
     GameVars *g = g_game;
     int width = base_width, height = base_height;
     int old_wide = g_androidWideWidth;
-    int fit = g_androidAdaptScreen == FORMAT_DEVICE || g_androidAdaptScreen == FORMAT_SMART;
+    int fit = g_androidAdaptScreen == FORMAT_DEVICE || g_androidAdaptScreen == FORMAT_SMART ||
+              g_androidAdaptScreen == FORMAT_4_3_EXPANDED;
     g_androidWideWidth = 0;
     if (fit && g_videoWidth > 0 && g_videoHeight > 0) {
         int wide = (int)fmin(4096, floor((double)base_height * g_videoWidth / g_videoHeight + .5));

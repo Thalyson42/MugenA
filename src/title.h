@@ -220,7 +220,7 @@ typedef void (MUGEN_CDECL *GfxPixelFn)(int x, int y, unsigned int color);
 /* MUGEN-UNLEASHED (D-070): what Options > Video Config shows; written to mugen.cfg by Options_Save when changed (config.c). */
 /* Persisted AdaptScreen values. Keep 0 and 1 compatible with older installs. */
 enum {
-    FORMAT_ORIGINAL, FORMAT_DEVICE, FORMAT_SMART, FORMAT_4_3, FORMAT_16_9, FORMAT_STRETCH, FORMAT_COUNT
+    FORMAT_ORIGINAL, FORMAT_DEVICE, FORMAT_SMART, FORMAT_4_3, FORMAT_16_9, FORMAT_STRETCH, FORMAT_4_3_EXPANDED, FORMAT_COUNT
 };
 extern int g_androidAdaptScreen, g_androidFormatDirty;
 const char *Options_FormatName(int format);
