@@ -422,10 +422,11 @@ int Versus_Draw(ScreenLoop *screen, void *state_)
         screen->fade_out = 1;
         screen->fade_ticks = 0;
     }
-    if (g_onlineQuickVs && MotifUI_SelectionEnabled() &&
-        g_onlineStage >= 0 && g_onlineStage < g->stage_count) {
+    if (g_onlineQuickVs && MotifUI_SelectionEnabled()) {
+        const char *stage_name = g_onlineStage >= 0 && g_onlineStage < g->stage_count ?
+                                 g->select_screen[g_onlineStage].name : g_cmdline->stage;
         MotifUI_Row(3, 517, 529, .43f);
-        MotifUI_Text(g->select_screen[g_onlineStage].name, 640, 550, 211, 23, 0);
+        MotifUI_Text(stage_name, 640, 550, 211, 23, 0);
     }
 #endif
     for (side = 0; side < 2; side++) {

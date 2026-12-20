@@ -1,15 +1,14 @@
 # Online com rollback
 
-Atualize os dois aparelhos para o protocolo 12. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
+Atualize os dois aparelhos para o protocolo 13. O host escolhe o formato após a conexão por IP ou código. Cada sala tem dois jogadores. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
 
-- **Single** — 1v1.
-- **Simul** — 2v2, 3v3 ou 4v4. Cada pessoa controla o primeiro lutador do seu lado, com parceiros da CPU.
-- **Turns** — 2v2, 3v3 ou 4v4. A derrota passa o controle ao próximo lutador na ordem de escolha. A troca aguarda comandos confirmados e inicia um novo histórico de recuperação.
-- **Co-op** — 2v2, 3v3 ou 4v4 contra a CPU em partida avulsa com revanche. Cada pessoa escolhe seu próprio lutador primeiro. As indicações **Ally CPU** e **Enemy CPU** identificam as escolhas restantes. No 3v3, o host escolhe o terceiro aliado e um adversário, e o convidado escolhe dois adversários.
-- **Arcade Co-op** — 2v2, 3v3 ou 4v4. O sorteio usa os grupos de `order` e os limites de `team.maxmatches` do `select.def`. Sem limites positivos, usa todos os grupos válidos. Se faltar um integrante, o sorteio repete alguém do mesmo grupo. Configure o chefe no último grupo para enfrentá-lo no final.
+- **VS Mode** — 1v1.
+- **Team VS Mode** — escolha Single, Simul ou Turns. Em Simul e Turns, use esquerda/direita para definir o tamanho de 2 a 4 por lado. No Simul, cada pessoa controla o primeiro lutador do seu lado. No Turns, a derrota passa o controle ao próximo lutador após confirmar os comandos e reiniciar o histórico de recuperação.
+- **Team Co-op** — 2v2, 3v3 ou 4v4 contra a CPU em partida avulsa com revanche. Cada pessoa escolhe seu próprio lutador primeiro. As indicações **Ally CPU** e **Enemy CPU** identificam as escolhas restantes. No 3v3, o host escolhe o terceiro aliado e um adversário, e o convidado escolhe dois adversários.
+- **Team Arcade Co-op** — 2v2, 3v3 ou 4v4. O sorteio usa os grupos de `order` e os limites de `team.maxmatches` do `select.def`. Sem limites positivos, usa todos os grupos válidos. Se faltar um integrante, o sorteio repete alguém do mesmo grupo. Configure o chefe no último grupo para enfrentá-lo no final.
 - **Survival Co-op** — 2v2, 3v3 ou 4v4. Cada vitória em round único leva a uma nova equipe sorteada. Cada aliado recupera 20% da vida máxima, até o limite de 100%. Um aliado nocauteado volta com 20% se o time vencer.
 
-Nas campanhas, usem o mesmo elenco e os mesmos cenários nos dois celulares. A ordem da grade pode variar. Escolham seus personagens e os aliados da CPU. O motor sorteia os adversários. A votação define o cenário inicial. Depois, o jogo usa o cenário cadastrado para o último adversário da equipe quando disponível ou mantém o cenário votado.
+Nas campanhas, usem o mesmo elenco e os mesmos cenários nos dois celulares. A ordem da grade pode variar. Escolham seus personagens e os aliados da CPU. O motor sorteia os adversários. No Team Arcade Co-op, a luta começa após ambos confirmarem seus personagens e cores. A cada luta, o jogo dá prioridade ao cenário cadastrado para o último adversário da equipe e consulta os anteriores se precisar. Se nenhum tiver cenário válido, os dois aparelhos fazem o mesmo sorteio a partir da lista de cenários. No Survival Co-op, a votação define o cenário inicial e serve de alternativa nas lutas seguintes.
 
 Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segundos. **New Run** reinicia com os mesmos aliados após derrota ou conclusão do Arcade. **B** encerra a sessão. Os aparelhos conferem a equipe adversária, o cenário, o progresso e a vida antes de avançar.
 
@@ -40,9 +39,9 @@ Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segun
    O valor de `stage` do anfitrião ou, na ausência dele, `StartStage`, sugere a posição inicial do cursor. Se o cenário não constar da lista, o cursor começa em **Random**. As entradas antigas `p1` e `p2` são ignoradas.
 3. Conecte os dois aparelhos à mesma rede local. O P1 escolhe **Host Match** e informa ao P2 o IP e a porta mostrados. Se aparecer **Check WiFi IP** ou houver várias interfaces, confira o IPv4 da rede usada nas configurações do aparelho.
    O P2 escolhe **Join by IP**. O editor começa com o IP de `online.cfg` se for válido. Esquerda/direita escolhem um dos quatro números, cima/baixo mudam uma unidade, **C** diminui dez e **Z** aumenta dez. **A** conecta e **B** volta. O último IP usado fica disponível nas tentativas dentro do lobby, sem gravar no arquivo. Sem configuração, ambos usam a porta UDP 7777.
-4. O host confirma o modo em **Match Mode**. Repita a escolha de personagem e cor até completar a escalação. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Enquanto o adversário ainda escolhe, **B** desfaz a confirmação, volta à grade e depois pede confirmação para sair. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
+4. O host confirma o modo em **Match Mode**. Repita a escolha de personagem e cor até completar a escalação. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Nos modos com votação de cenário, enquanto o outro jogador ainda escolhe, **B** desfaz a confirmação e volta à grade. No Team Arcade Co-op, confirmar a última cor finaliza a equipe. A partir daí, **B** abre a confirmação de saída. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
    A ordem do `select.def` pode variar. Os personagens escolhidos precisam existir nos dois elencos, com os mesmos caminhos relativos e arquivos compatíveis. A tela exibe as escolhas recebidas. O anfitrião define o número de rounds.
-5. Depois de confirmar as duas equipes, cada jogador usa **esquerda/direita** para escolher um cenário e **A** para votar. Antes de votar, **B** volta à escolha de cor. O voto é definitivo. **Random** sorteia um cenário local ao confirmar. Votos iguais escolhem esse cenário. Quando os votos diferem, a semente da partida desempata com uma chance de 50% para cada lado. A tela VS do Espelho mostra o vencedor.
+5. Em modos com votação de cenário, depois de confirmar as duas equipes, cada jogador usa **esquerda/direita** para escolher um cenário e **A** para votar. Antes de votar, **B** volta à escolha de cor. O voto é definitivo. **Random** sorteia um cenário local ao confirmar. Votos iguais escolhem esse cenário. Quando os votos diferem, a semente da partida desempata com uma chance de 50% para cada lado. A tela VS do Espelho mostra o vencedor.
    A votação usa os arquivos DEF registrados no `select.def` em `stages/` com caminho relativo de até 63 bytes incluindo a extensão. O vencedor deve existir nas duas listas e ter o mesmo conteúdo no DEF. O teste não compara SFF nem música. Se falhar, volte com **B** e confira os arquivos.
 6. Com os dois aparelhos atualizados, o resultado abre a tela de revanche por até 30 segundos. **A** aceita e **B** encerra a sessão para os dois. Se ambos aceitarem, a luta recomeça com os mesmos lados, personagens, cores, cenário e regras. Cada revanche usa um novo identificador de sessão e uma nova semente compartilhada, mantendo a conexão UDP aberta. Se o prazo expirar sem acordo, ambos voltam ao título.
 
@@ -104,7 +103,7 @@ Estrategia sugerida: snapshot por serializacao campo a campo (indices no lugar d
 
 ## Fit device
 
-No Android, a simulação online usa coordenadas fixas 1560×720 e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 12 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução de renderização agora é local. A escala só é aplicada às operações de desenho do rasterizador, sem alterar GameVars, as coordenadas da câmera ou os parâmetros originais dos sprites. O destino físico usa a altura escolhida no Options e largura proporcional a 19,5:9.
+No Android, a simulação online usa coordenadas fixas 1560×720 e escala de referência 960. Isso preserva a altura do 4:3 e abre a visão para 19,5:9. O protocolo 13 compara a largura lógica 520 no handshake. Formato offline, resolução local, StageFit e zoom-out forçado local não mudam a câmera online. O zoom definido no próprio cenário continua sendo respeitado. A resolução de renderização agora é local. A escala só é aplicada às operações de desenho do rasterizador, sem alterar GameVars, as coordenadas da câmera ou os parâmetros originais dos sprites. O destino físico usa a altura escolhida no Options e largura proporcional a 19,5:9.
 
 | Opção local | Imagem renderizada online | Coordenadas da simulação |
 |---|---|---|
@@ -139,7 +138,7 @@ Testes automatizados cobrem mosaicos RGB, lacunas reais em RGBA, animações com
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 12 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 13 permite recuperar divergências transitórias em LAN e EOS.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -243,7 +242,7 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 12. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 13. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
 O histórico cobre 32 quadros. Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia os geradores aleatórios, o relógio e os valores de vida, energia, posição e velocidade de até oito lutadores principais. O cliente verifica o quadro, o round, os personagens e seus estados, aplica os valores e compara o hash da luta antes de avançar. Helpers, projéteis e scripts dependem da reconstrução local. A sessão termina se faltar histórico, se os estados continuarem divergentes ou se o prazo expirar. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
 

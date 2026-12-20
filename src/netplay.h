@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 12
+#define NP_PROTO_VERSION 13
 #define NP_LOGICAL_WIDTH 520
 #define NP_RENDER_WIDTH 1560
 #define NP_RENDER_HEIGHT 720
@@ -40,6 +40,11 @@ static inline int Np_PickCount(int mode, int side)
 static inline int Np_Turns(int mode)
 {
     return mode >= NP_TURNS_2 && mode <= NP_TURNS_4;
+}
+
+static inline int Np_ArcadeCoop(int mode)
+{
+    return mode >= NP_ARCADE_2 && mode <= NP_ARCADE_4;
 }
 
 /* Alternate picks between devices. Co-op fills the allied team first. */
@@ -214,6 +219,7 @@ void Np_GuestStart(NpSession *s, const NpMatchConfig *local_defaults, NpProbeFn 
 void Np_Attach(NpSession *s, RbSession *rb, uint32_t now_ms);
 /* Pump the network: receive, resend, send this tick's inputs. Call once per frame (and while waiting in menus). */
 uint32_t Np_StageWinner(const NpSession *s, uint32_t seed);
+int Np_CanCommitSelection(const NpSession *s);
 void Np_CommitSelection(NpSession *s, uint32_t now);
 void Np_Update(NpSession *s, uint32_t now_ms);
 int Np_ShouldPace(NpSession *s);

@@ -17,6 +17,7 @@
 int g_onlineQuickVs;
 static int online_fighters[8], online_palettes[8];
 int g_onlineStage = -1;
+static char match_stage[sizeof(((NpMatchConfig *)0)->stage)];
 
 #define ONLINE_PORT_DEFAULT 7777
 #define ONLINE_LOGICAL_WIDTH NP_LOGICAL_WIDTH
@@ -144,15 +145,19 @@ static uint32_t CharHash(int index)
 
 /* Only resolve peer votes against local entries. Keep the relative DEF
  * path in CONFIG for QuickVs, regardless of select.def ordering. */
-static const char *StageName(int i)
+static const char *StageRelativePath(const char *path)
 {
-    const char *path = g_game->select_screen[i].path;
     if (_strnicmp(path, "stages/", 7) && _strnicmp(path, "stages\\", 7)) return NULL;
     path += 7;
     size_t n = strlen(path);
     if (n <= 4 || n >= sizeof(((NpMatchConfig *)0)->stage) || _stricmp(path+n-4, ".def") ||
         strstr(path, "..") || strchr(path, ':') || *path == '/' || *path == '\\') return NULL;
     return path;
+}
+
+static const char *StageName(int i)
+{
+    return i >= 0 && i < g_game->stage_count ? StageRelativePath(g_game->select_screen[i].path) : NULL;
 }
 
 static uint32_t StageKey(const char *path)
@@ -313,6 +318,42 @@ void Online_CampaignLife(int save)
     if (!save && campaign.wave) g_game->teams[0].life_ratio = (float)(ratio / size);
 }
 
+/* The last opponent has stage priority, as in local Team Arcade. An
+ * opponent's stage can be valid even with includestage=0. */
+static const char *ArcadeStage(const int *cpu, int size)
+{
+    for (int k = size - 1; k >= 0; --k) {
+        const char *name = StageRelativePath(g_game->char_info[cpu[k]].stage);
+        if (name && StageHash(name)) return name;
+    }
+
+    /* Rank by path and shared seed so changing the stage list order on one
+     * phone does not change the draw. Each fight gets its own draw. */
+    const char *best = NULL;
+    uint32_t best_rank = 0;
+    uint32_t seed = campaign.seed ^ CampaignRank((uint32_t)campaign.wave);
+    for (int i = 0; i < g_game->stage_count; ++i) {
+        const char *name = StageName(i);
+        if (!name) continue;
+        uint32_t rank = CampaignRank(StageKey(name) ^ seed);
+        if ((!best || rank < best_rank) && StageHash(name)) {
+            best = name;
+            best_rank = rank;
+        }
+    }
+    return best;
+}
+
+static uint32_t SetMatchStage(const char *name)
+{
+    if (!name) return 0;
+    uint32_t hash = StageHash(name);
+    if (!hash) return 0;
+    g_onlineStage = FindStage(StageKey(name));
+    snprintf(match_stage, sizeof(match_stage), "%s", name);
+    return hash;
+}
+
 static uint32_t CampaignPrepare(int mode)
 {
     int n = g_game->char_count, size = Np_TeamSize(mode), cpu[4];
@@ -339,19 +380,17 @@ static uint32_t CampaignPrepare(int mode)
         online_fighters[size+k] = index;
         online_palettes[size+k] = pal - 1;
     }
-    g_onlineStage = campaign.stage;
-    /* The voted stage opens the run and doubles as a fallback for CPU
-     * characters with no registered stage. Only use local stage entries. */
-    if (campaign.wave) {
-        const char *path = g_game->char_info[cpu[size-1]].stage;
-        if (!_strnicmp(path, "stages/", 7) || !_strnicmp(path, "stages\\", 7)) {
-            int stage = FindStage(StageKey(path+7));
-            if (stage >= 0) g_onlineStage = stage;
-        }
+    const char *name = StageName(campaign.stage);
+    if (Np_ArcadeCoop(mode)) {
+        name = ArcadeStage(cpu, size);
+    } else if (campaign.wave) {
+        const char *path = StageRelativePath(g_game->char_info[cpu[size-1]].stage);
+        int stage = path ? FindStage(StageKey(path)) : -1;
+        if (stage >= 0) name = StageName(stage);
     }
-    const char *name = StageName(g_onlineStage);
-    uint32_t stage[] = {StageKey(name), StageHash(name)};
-    if (!stage[1]) return 0;
+    uint32_t stage_hash = SetMatchStage(name);
+    if (!stage_hash) return 0;
+    uint32_t stage[] = {StageKey(name), stage_hash};
     h = Fnv(h, stage, sizeof(stage));
     return h ? h : 1;
 }
@@ -411,6 +450,22 @@ static int ResolveRoster(const NpSession *np, NpMatchConfig *cfg)
     return 1;
 }
 
+/* Resolve the vote locally or derive the same Arcade stage from the
+ * opponent roster. CampaignStart also checks the campaign's CPU content. */
+static uint32_t PrepareSelectionStage(const NpSession *np, NpMatchConfig *cfg)
+{
+    int stage = -1;
+    if (!Np_ArcadeCoop(cfg->mode)) {
+        stage = FindStage(Np_StageWinner(np, cfg->seed));
+        if (stage < 0) return 0;
+    }
+    if (cfg->mode >= NP_ARCADE_2) {
+        if (!CampaignStart(cfg, stage)) return 0;
+        return StageHash(match_stage);
+    }
+    return SetMatchStage(StageName(stage));
+}
+
 static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *local)
 {
     (void)user;
@@ -419,14 +474,13 @@ static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *loca
     local->rules_hash = RulesHash(host->rounds, host->mode, host->team);
     local->hash_shared = SharedHash();
     local->logical_width = ONLINE_LOGICAL_WIDTH;
-    const NpSession *np = Online_Selection();
-    uint32_t winner = Np_StageWinner(np, host->seed);
-    int stage = FindStage(winner);
-    if (stage < 0 || StageKey(host->stage) != winner) return 0;
-    if (!ResolveRoster(np, local) || !CampaignStart(local, stage)) return 0;
-    g_onlineStage = stage;
-    local->hash_stage = StageHash(StageName(stage));
-    return local->hash_char[0] && local->hash_char[1] && local->hash_stage && local->hash_shared;
+    if (!ResolveRoster(Online_Selection(), local)) return 0;
+    local->hash_stage = PrepareSelectionStage(Online_Selection(), local);
+    /* Let the config comparison report a stage mismatch if the two draws
+     * land on different paths, even when the files have identical bytes. */
+    if (local->hash_stage && StageKey(host->stage) != StageKey(match_stage))
+        local->hash_stage = 0;
+    return local->hash_char[0] && local->hash_char[1] && local->hash_shared;
 }
 
 static int StartHost(OnlineSetup *s, const NpTransport *internet)
@@ -481,7 +535,7 @@ static void ArmMatch(const OnlineMatchInfo *m)
     memset(cl->player, 0, sizeof(cl->player));
     snprintf(cl->player[0], sizeof(cl->player[0]), "%s", m->char_name[0]);
     snprintf(cl->player[1], sizeof(cl->player[1]), "%s", m->char_name[1]);
-    snprintf(cl->stage, sizeof(cl->stage), "%s", StageName(g_onlineStage));
+    snprintf(cl->stage, sizeof(cl->stage), "%s", match_stage);
     cl->rounds = Online_Selection()->cfg.mode >= NP_SURVIVAL_2 ? 1 : (m->rounds ? m->rounds : 2);
     g = g_game;
     for (i = 0; i < 4; i++) g->override_color[i] = -1;
@@ -891,7 +945,6 @@ static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
     int count = g_selectRows * g_selectColumns;
     p->cursor = start >= 0 && start < count && g_selectCells[start].char_index >= 0 ?
                 start : g_game->char_info[Select_PlayableChar(side && Select_PlayableTotal() > 1)].cell;
-    p->mode_cursor = NP_SINGLE;
     p->preview = p->cursor;
     p->remote = p->stage = -1;
     char initial[sizeof(np->cfg.stage) + 4];
@@ -899,12 +952,8 @@ static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
     snprintf(initial, sizeof(initial), "%s%s", np->cfg.stage,
              len >= 4 && !_stricmp(np->cfg.stage + len - 4, ".def") ? "" : ".def");
     p->stage = FindStage(StageKey(initial));
-    if (StepStage(-1, 1) < 0) {
-        p->error = 1;
-        Np_Close(np);
-    }
     p->view.stage = p->stage;
-    p->view.stage_select_shown = 1;
+    p->view.stage_select_shown = 0;
     return 1;
 }
 
@@ -917,14 +966,63 @@ static int OfferFighters(NpSession *np)
         snprintf(np->cfg.char_name[i], NP_NAME_LEN, "%08x", np->picks[i].fighter);
         np->cfg.pal[i] = np->picks[i].palette;
     }
-    int stage = FindStage(Np_StageWinner(np, np->cfg.seed));
-    if (stage < 0) return 0;
-    g_onlineStage = stage;
-    snprintf(np->cfg.stage, sizeof(np->cfg.stage), "%s", StageName(stage));
-    np->cfg.hash_stage = StageHash(np->cfg.stage);
-    if (!np->cfg.hash_stage || !CampaignStart(&np->cfg, stage)) return 0;
+    np->cfg.hash_stage = PrepareSelectionStage(np, &np->cfg);
+    if (!np->cfg.hash_stage) return 0;
+    snprintf(np->cfg.stage, sizeof(np->cfg.stage), "%s", match_stage);
     Np_CommitSelection(np, (uint32_t)timeGetTime());
     return 1;
+}
+
+static const struct {
+    const char *name;
+    int mode;
+} mode_menu[] = {
+    {"VS MODE", NP_SINGLE},
+    {"TEAM VS MODE", NP_SIMUL_2},
+    {"TEAM CO-OP", NP_COOP_2},
+    {"TEAM ARCADE CO-OP", NP_ARCADE_2},
+    {"SURVIVAL CO-OP", NP_SURVIVAL_2}
+};
+
+enum { MODE_MENU_COUNT = sizeof(mode_menu) / sizeof(mode_menu[0]) };
+
+static void OpenTeamMenu(TeamMenu *menu, int mode)
+{
+    *menu = (TeamMenu){.active = 1, .count = 1};
+    TeamMenuItem simul = {.name = "Simul", .mode = TEAM_SIMUL, .value = 2, .min = 2, .max = 4};
+    if (mode == NP_SIMUL_2) {
+        menu->count = 3;
+        menu->items[0] = (TeamMenuItem){.name = "Single", .mode = TEAM_SINGLE, .max = -1};
+        menu->items[1] = simul;
+        menu->items[2] = (TeamMenuItem){.name = "Turns", .mode = TEAM_TURNS, .value = 2, .min = 2, .max = 4};
+    } else {
+        menu->items[0] = simul;
+    }
+}
+
+static void UpdateModeMenu(OnlinePicker *p, NpSession *np, unsigned in)
+{
+    TeamMenu *menu = &p->view.menus[0];
+    int mode = mode_menu[p->mode_cursor].mode;
+    if (menu->active) {
+        TeamMenu_Move(menu, in, 0, 1);
+        if (in & SCREEN_IN_CONFIRM) {
+            const TeamMenuItem *item = &menu->items[menu->item];
+            if (item->mode == TEAM_SINGLE) np->cfg.mode = NP_SINGLE;
+            else if (item->mode == TEAM_TURNS) np->cfg.mode = NP_TURNS_2 + item->value - 2;
+            else np->cfg.mode = mode + item->value - 2;
+            menu->active = 0;
+        }
+        return;
+    }
+
+    int dir = !!(in & SCREEN_IN_DOWN) - !!(in & SCREEN_IN_UP);
+    p->mode_cursor = (p->mode_cursor + dir + MODE_MENU_COUNT) % MODE_MENU_COUNT;
+    if (in & SCREEN_IN_CONFIRM) {
+        mode = mode_menu[p->mode_cursor].mode;
+        if (mode == NP_SINGLE) np->cfg.mode = mode;
+        else OpenTeamMenu(menu, mode);
+    }
 }
 
 static const char *const mode_names[] = {
@@ -970,11 +1068,12 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         if (in & SCREEN_IN_BACK) screen->done = 1;
         return 1;
     }
-    if (!np->cfg.mode && !p->view.exit_choice && !(in & SCREEN_IN_BACK)) {
-        if (np->is_host) {
-            int dir = !!(in & (SCREEN_IN_RIGHT | SCREEN_IN_DOWN)) - !!(in & (SCREEN_IN_LEFT | SCREEN_IN_UP));
-            p->mode_cursor = 1 + (p->mode_cursor - 1 + dir + NP_LAST_MODE) % NP_LAST_MODE;
-            if (in & SCREEN_IN_CONFIRM) np->cfg.mode = p->mode_cursor;
+    if (!np->cfg.mode && !p->view.exit_choice) {
+        if (in & SCREEN_IN_BACK) {
+            if (p->view.menus[0].active) p->view.menus[0].active = 0;
+            else p->view.exit_choice = 1;
+        } else if (np->is_host) {
+            UpdateModeMenu(p, np, in);
         }
         return 1;
     }
@@ -994,7 +1093,8 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
             me->palette = me->colors[prev];
             int index = FindFighter(me->fighter);
             if (index >= 0) p->cursor = p->preview = g_game->char_info[index].cell;
-        } else if (!me->palette || me->vote) p->view.exit_choice = 1;
+        } else if (!me->palette || me->vote || (Np_ArcadeCoop(np->cfg.mode) && me->locked))
+            p->view.exit_choice = 1;
         else if (!me->locked) me->palette = 0;
         else {
             me->locked = 0;
@@ -1003,7 +1103,14 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         in = 0;
     }
     if (!np->cfg.mode) return 1;
-    if (me->locked && other->locked && !me->vote) {
+    int vote_stage = !Np_ArcadeCoop(np->cfg.mode);
+    p->view.stage_select_shown = vote_stage;
+    if (vote_stage && !screen->done && p->stage < 0 && StepStage(-1, 1) < 0) {
+        p->error = 1;
+        Np_Close(np);
+        return 1;
+    }
+    if (vote_stage && me->locked && other->locked && !me->vote) {
         int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
         if (dir) p->stage = StepStage(p->stage, dir);
         if (in & SCREEN_IN_CONFIRM) {
@@ -1045,8 +1152,7 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
     int remote_cell = p->remote < 0 ? -1 : g_game->char_info[p->remote].cell;
     ShowPicks(p, side, me, p->cursor, p->preview);
     ShowPicks(p, 1-side, other, remote_cell, remote_cell);
-    if (np->is_host && me->vote && other->vote && np->lock_tx &&
-        np->pick_ack >= np->lock_tx && !OfferFighters(np)) {
+    if (!p->view.exit_choice && Np_CanCommitSelection(np) && !OfferFighters(np)) {
         p->error = 1;
         Np_Close(np);
     }
@@ -1071,18 +1177,24 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     int side = !np->is_host;
     NpPick me = np->picks[side], other = np->picks[1-side];
     if (!np->cfg.mode && np->state == NP_SELECT && !p->view.exit_choice && !p->error) {
+        if (p->view.menus[0].active) {
+            Charsel_Draw(screen, &p->view);
+            LobbyText(mode_menu[p->mode_cursor].name, 640, 148, 460, 40, 1);
+            LobbyText("A  CONFIRM     B  BACK", 640, 650, 420, 24, 0);
+            return 1;
+        }
         if (g_motifOptions.enabled) MotifUI_Art(1, 0, 0, 0);
         else g_gfxFillRect(0, 0, g_targetWidth-1, g_targetHeight-1, Video_MapRGB(6, 14, 36));
-        LobbyText("MATCH MODE", 640, 155, 432, 54, 1);
+        LobbyText("MATCH MODE", 640, 150, 432, 54, 1);
         if (np->is_host) {
-            int n = p->mode_cursor;
-            LobbyRow(mode_names[n == NP_SINGLE ? NP_LAST_MODE : n-1], 260, 0);
-            LobbyRow(mode_names[n], 360, 1);
-            LobbyRow(mode_names[n == NP_LAST_MODE ? NP_SINGLE : n+1], 460, 0);
-            LobbyText(n >= NP_SURVIVAL_2 ? "ENDLESS TEAMS - CARRY LIFE" :
-                      n >= NP_ARCADE_2 ? "CLEAR THE ARCADE LADDER" :
-                      n >= NP_COOP_2 ? "PLAY TOGETHER VS CPU" : "PLAY AGAINST EACH OTHER",
-                      640, 568, 430, 26, 2);
+            for (int i = 0; i < MODE_MENU_COUNT; ++i) {
+                int active = i == p->mode_cursor;
+                int y = 221 + 74*i;
+                float scale = active ? .76f : .70f;
+                if (g_motifOptions.enabled)
+                    MotifUI_Row(active ? 2 : 3, 640 - 286*scale, y - 50*scale, scale);
+                LobbyText(mode_menu[i].name, 640, y, 355, active ? 32 : 29, active);
+            }
         } else LobbyRow(mode_names[NP_PENDING], 360, 1);
         LobbyText("A  CONFIRM     B  BACK", 640, 650, 420, 24, 0);
         return 1;
@@ -1095,7 +1207,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         np->state != NP_SELECT ? "CHECKING MATCH" :
         other.fighter && p->remote < 0 ? "OPPONENT CHARACTER MISSING" :
         me.vote ? "VOTED - WAITING" :
-        me.locked && other.locked ? "SELECT STAGE" :
+        me.locked && other.locked ? (Np_ArcadeCoop(np->cfg.mode) ? "PREPARING MATCH" : "SELECT STAGE") :
         me.locked ? "READY - WAITING" : me.palette ? "SELECT COLOR" :
         other.locked ? "OPPONENT READY" : "SELECT FIGHTER";
     int mode = np->cfg.mode;
@@ -1112,7 +1224,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         MotifUI_Row(3, 448, 583, .67f);
         MotifUI_OnlineText(label, 640, 615, 328, 23, side + 1);
     } else {
-        if (me.locked && other.locked)
+        if (me.locked && other.locked && p->view.stage_select_shown)
             Font_Printf(g_game->font_medium, g_targetWidth/2, g_targetHeight-12,
                         FONT_ALIGN_CENTER, 0, 256, 220, 128, "%s  %s", label,
                         p->stage < 0 ? "RANDOM" : g_game->select_screen[p->stage].name);

@@ -590,12 +590,14 @@ static void TestTeamSelection(void)
         for (int side = 0; side < 2; ++side) {
             int prior = Np_PickCount(mode, side)-1;
             NpPick *pick = side ? &g.np.picks[1] : &h.np.picks[0];
-            *pick = (NpPick){.fighter=700+side, .palette=12, .locked=1, .vote=91, .selected=prior};
+            *pick = (NpPick){.fighter=700+side, .palette=12, .locked=1, .selected=prior};
+            if (!Np_ArcadeCoop(mode)) pick->vote = 91;
             for (int i = 0; i < prior; ++i) {
                 pick->previous[i] = 100+2*i+side;
                 pick->colors[i] = 1+2*i+side;
             }
         }
+        CHECK(!Np_CanCommitSelection(&h.np), "unacknowledged picks can start a match");
         Run(&h, &g, 80);
         for (int side = 0; side < 2; ++side) {
             int prior = Np_PickCount(mode, side)-1;
@@ -604,6 +606,10 @@ static void TestTeamSelection(void)
             for (unsigned i = 0; i < remote->selected; ++i)
                 CHECK(remote->previous[i] == 100+2*i+side && remote->colors[i] == 1+2*i+side, "wrong team");
         }
+        if (Np_ArcadeCoop(mode)) {
+            CHECK(!h.np.picks[0].vote && !h.np.picks[1].vote, "Arcade selection requires no stage votes");
+        }
+        CHECK(Np_CanCommitSelection(&h.np), "confirmed team picks cannot start selection handshake");
         Np_CommitSelection(&h.np, now_ms);
         Run(&h, &g, 180);
         CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING, "team handshake");
@@ -641,6 +647,7 @@ static void TestSelection(void)
     Peer h, g;
     Chan ch;
     NpMatchConfig c = BaseCfg();
+    c.mode = NP_SINGLE;
     Reference(c.delay, c.seed);
     now_ms = 1000;
     Setup(&h, &g, &ch, &c, &c);
@@ -730,6 +737,7 @@ static void TestAdaptiveDelay(int latency, int jitter, int expected)
     Peer h, g;
     Chan ch;
     NpMatchConfig c = BaseCfg();
+    c.mode = NP_SINGLE;
     c.delay = 2;
     now_ms = 1000;
     Setup(&h, &g, &ch, &c, &c);
@@ -762,6 +770,7 @@ static void TestManualDelay(void)
     Peer h, g;
     Chan ch;
     NpMatchConfig c = BaseCfg();
+    c.mode = NP_SINGLE;
     for (int delay = 0; delay <= c.max_prediction; ++delay) {
         now_ms = 1000;
         c.delay = 2;

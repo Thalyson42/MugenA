@@ -413,10 +413,21 @@ static void MeasureRtt(NpSession *s, int sample)
     s->last_rtt = sample;
 }
 
+static int SelectionLocked(const NpSession *s)
+{
+    return s->cfg.mode != NP_PENDING && s->picks[0].locked && s->picks[1].locked &&
+           (Np_ArcadeCoop(s->cfg.mode) || Np_StageWinner(s, s->cfg.seed));
+}
+
+int Np_CanCommitSelection(const NpSession *s)
+{
+    return s->is_host && s->state == NP_SELECT && SelectionLocked(s) &&
+           s->lock_tx && s->pick_ack >= s->lock_tx;
+}
+
 void Np_CommitSelection(NpSession *s, uint32_t now)
 {
-    if (s->is_host && s->state == NP_SELECT && s->picks[0].locked && s->picks[1].locked &&
-        Np_StageWinner(s, s->cfg.seed) && s->lock_tx && s->pick_ack >= s->lock_tx) {
+    if (Np_CanCommitSelection(s)) {
         ChooseDelay(s, 0);
         OfferConfig(s, now);
     }
@@ -431,7 +442,8 @@ static void SendPick(NpSession *s, uint32_t now)
     p += Header(s, b, T_PICK);
     P32(&p, ++s->pick_tx);
     P32(&p, s->pick_rx);
-    if (!pick.vote) s->lock_tx = 0;
+    int ready = Np_ArcadeCoop(s->cfg.mode) ? pick.locked : pick.vote != 0;
+    if (!ready) s->lock_tx = 0;
     else if (!s->lock_tx) s->lock_tx = s->pick_tx;
     P32(&p, pick.fighter);
     P8(&p, pick.palette);
@@ -670,7 +682,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         return;
     }
     if (type == T_CONFIG && s->selection) {
-        if (s->is_host || !s->session_id || sid != s->session_id || !s->picks[1].vote || !s->picks[0].vote) return;
+        if (s->is_host || !s->session_id || sid != s->session_id || !SelectionLocked(s)) return;
         if (s->state == NP_SELECT) s->state = NP_CONNECTING;
     }
     if (s->state == NP_REMATCH && !s->is_host && s->accepted &&
