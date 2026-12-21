@@ -36,7 +36,7 @@ static inline void Online_RestoreRules(GameVars *g, OnlineRuleBackup *old)
 }
 
 /* The arrays alternate host and guest selections, in picking order. */
-static inline void Online_BuildTeams(TeamSel teams[2], int mode,
+static inline void Online_BuildTeams(TeamSel teams[2], int mode, int devices,
                                      const int online_fighters[8], const int online_palettes[8])
 {
     int count = Np_TeamSize(mode);
@@ -56,11 +56,19 @@ static inline void Online_BuildTeams(TeamSel teams[2], int mode,
             TeamSlot *slot = &member->slots[k];
             slot->player = side + 1 + 2*k;
             slot->side = coop && !side && k == 1 ? 1 : side;
-            slot->ai = coop ? side || k >= 2 : k > 0;
+            slot->ai = coop ? side || k >= devices : !turns && index >= devices;
             slot->char_index = online_fighters[index];
             slot->pal = online_palettes[index];
         }
     }
+}
+
+/* Simul uses interleaved engine slots. Co-op uses the odd slots only.
+ * Turns loads the next member into the same active player slot. */
+static inline int Online_CommandSeat(int mode, int devices, int slot, int member)
+{
+    int seat = Np_Turns(mode) ? 2*member + slot : slot;
+    return seat < devices ? seat : slot;
 }
 
 #endif

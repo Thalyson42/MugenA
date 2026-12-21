@@ -631,7 +631,7 @@ static void TestOnlineTeams(void)
         CHECK(game.team_1vs2_life == (mode == NP_SINGLE ? 130 : 280));
         Online_RestoreRules(&game, &old);
         CHECK(game.difficulty == 2 && !game.team_lose_on_ko && game.team_1vs2_life == 130);
-        Online_BuildTeams(teams, mode, fighters, colors);
+        Online_BuildTeams(teams, mode, 2, fighters, colors);
         int turns = mode >= NP_TURNS_2 && mode <= NP_TURNS_4;
         int coop = mode >= NP_ARCADE_2, n = sizes[mode];
         for (int side = 0; side < 2; ++side) {
@@ -646,6 +646,21 @@ static void TestOnlineTeams(void)
                 CHECK(slot->player == side+1+(turns ? 0 : 2*i));
                 CHECK(slot->ai == (coop ? index >= 2 : !turns && i > 0));
                 if (!slot->ai) CHECK(slot->side == (coop ? i : side));
+            }
+        }
+        for (int devices = 3; devices <= Np_Seats(mode); ++devices) {
+            Online_BuildTeams(teams, mode, devices, fighters, colors);
+            for (int side = 0; side < 2; ++side) {
+                for (int i = 0; i < n; ++i) {
+                    TeamSlot *slot = &teams[side].members[turns ? i : 0].slots[turns ? 0 : i];
+                    int index = coop ? i : 2*i + side;
+                    CHECK(slot->ai == (coop ? side || i >= devices : !turns && index >= devices));
+                    if (!slot->ai) {
+                        int seat = Online_CommandSeat(mode, devices, turns ? side : index, i);
+                        CHECK(seat == (index < devices ? index : side));
+                        CHECK(slot->player == (coop ? 2*seat+1 : turns ? side+1 : seat+1));
+                    }
+                }
             }
         }
     }

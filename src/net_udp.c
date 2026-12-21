@@ -15,6 +15,7 @@ struct NpUdp {
     int fd;
     struct sockaddr_in peer;
     int have_peer;
+    struct sockaddr_in guests[RB_MAX_PLAYERS];
     int host;
 };
 
@@ -42,7 +43,7 @@ static int Udp_Recv(void *user, void *buf, int max)
         if (!u->have_peer) {
             /* the host adopts the first sender that speaks our protocol and ignores everybody else */
             const uint8_t *b = (const uint8_t *)buf;
-            if (u->host && n >= 2 && b[0] == 0x4D && b[1] == 0x41) {
+            if (u->host && (n == 14 || n == 15) && b[0] == 'M' && b[1] == 'A' && b[3] == 1) {
                 u->peer = from;
                 u->have_peer = 1;
             } else {
@@ -53,6 +54,50 @@ static int Udp_Recv(void *user, void *buf, int max)
         }
         return (int)n;
     }
+}
+
+static int SendSeat(void *user, int seat, const void *data, int len)
+{
+    NpUdp *u = user;
+    struct sockaddr_in *a = &u->guests[seat];
+    return a->sin_port && sendto(u->fd, data, len, 0, (struct sockaddr *)a, sizeof(*a)) >= 0 ? 0 : -1;
+}
+
+static int ReceiveSeat(void *user, int *seat, void *buf, int max)
+{
+    NpUdp *u = user;
+    for (int i = 0; i < 32; ++i) {
+        struct sockaddr_in from;
+        socklen_t len = sizeof(from);
+        int n = recvfrom(u->fd, buf, max, 0, (struct sockaddr *)&from, &len);
+        if (n < 0) return 0;
+        int vacant = 0;
+        for (int j = 1; j < RB_MAX_PLAYERS; ++j) {
+            struct sockaddr_in *a = &u->guests[j];
+            if (!a->sin_port && !vacant) vacant = j;
+            if (a->sin_port == from.sin_port && a->sin_addr.s_addr == from.sin_addr.s_addr) {
+                *seat = j;
+                return n;
+            }
+        }
+        const uint8_t *b = buf;
+        if (vacant && n == 15 && b[0] == 'M' && b[1] == 'A' && b[2] == NP_PROTO_VERSION && b[3] == 1) {
+            u->guests[vacant] = from;
+            *seat = vacant;
+            return n;
+        }
+    }
+    return 0;
+}
+
+static void ForgetSeat(void *user, int seat)
+{
+    ((NpUdp *)user)->guests[seat] = (struct sockaddr_in){0};
+}
+
+NpRoutes NpUdp_Routes(void)
+{
+    return (NpRoutes){ SendSeat, ReceiveSeat, ForgetSeat };
 }
 
 static int Open(NpUdp **out, uint16_t port, int host, NpTransport *tr)

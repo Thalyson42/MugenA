@@ -1,15 +1,15 @@
 # Online com rollback
 
-Atualize os dois aparelhos para o protocolo 16. O host escolhe o formato de tela ao criar a sala e o modo de jogo após a conexão por IP ou código. Cada sala tem dois jogadores. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
+Atualize todos os aparelhos para a mesma versão. Em **Host Match**, escolha o modo, o tamanho das equipes, a quantidade de aparelhos em **Players** e o formato de tela. Use cima e baixo para navegar, esquerda e direita para alterar e **A** para criar. A seleção começa quando todas as vagas estão ocupadas. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
 
 - **VS Mode** — 1v1.
-- **Team VS** — escolha Single, Simul ou Turns. Em Simul e Turns, use esquerda/direita para definir o tamanho de 2 a 4 por lado. No Simul, cada pessoa controla o primeiro lutador do seu lado. No Turns, a derrota passa o controle ao próximo lutador após confirmar os comandos e reiniciar o histórico de recuperação.
+- **Team VS** — escolha Simul ou Turns de 2 a 4 por lado. O limite de aparelhos é o total de lutadores, até oito. P1, P3, P5 e P7 enfrentam P2, P4, P6 e P8. Cada pessoa escolhe seu lutador. P1 e P2 escolhem os demais personagens das respectivas equipes. A CPU controla essas vagas em Simul. Em Turns o controle passa ao dono do próximo lutador e volta ao primeiro jogador do lado nas vagas restantes.
 - **Team Co-op** — 2v2, 3v3 ou 4v4. O sorteio usa os grupos de `order` e os limites de `team.maxmatches` do `select.def`. Sem limites positivos, usa todos os grupos válidos. Se faltar um integrante, o sorteio repete alguém do mesmo grupo. Configure o chefe no último grupo para enfrentá-lo no final.
 - **Survival Co-op** — 2v2, 3v3 ou 4v4. Cada vitória em round único leva a uma nova equipe sorteada. Cada aliado recupera 20% da vida máxima, até o limite de 100%. Um aliado nocauteado volta com 20% se o time vencer.
 
-Nas campanhas, usem o mesmo elenco e os mesmos cenários nos dois celulares. A ordem da grade pode variar. Escolham seus personagens e os aliados da CPU. O motor sorteia os adversários. No Team Co-op, a luta começa após ambos confirmarem seus personagens e cores. A cada luta, o jogo dá prioridade ao cenário cadastrado para o último adversário da equipe e consulta os anteriores se precisar. Se nenhum tiver cenário válido, os dois aparelhos fazem o mesmo sorteio a partir da lista de cenários. No Survival Co-op, a votação define o cenário inicial e serve de alternativa nas lutas seguintes.
+Nas campanhas, conecte de dois a quatro aparelhos, até o tamanho da equipe aliada. Usem o mesmo elenco e os mesmos cenários em todos os celulares. A ordem da grade pode variar. Escolham seus personagens e os aliados da CPU. O motor sorteia os adversários. No Team Co-op, a luta começa após todos confirmarem seus personagens e cores. A cada luta, o jogo dá prioridade ao cenário cadastrado para o último adversário da equipe e consulta os anteriores se precisar. Se nenhum tiver cenário válido, todos os aparelhos fazem o mesmo sorteio a partir da lista de cenários. No Survival Co-op, a votação define o cenário inicial e serve de alternativa nas lutas seguintes.
 
-Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segundos para seguir com a mesma equipe. **New Run** reinicia com os mesmos aliados após concluir o Arcade. Após derrota no Team Co-op, os dois podem aceitar **Continue** para selecionar outros personagens e tentar o mesmo adversário. Após derrota no Survival Co-op, **Select Character** abre a seleção na mesma sala e reinicia a campanha. **Main Menu** ou **B** encerra a sessão. Os aparelhos conferem a equipe adversária, o cenário, o progresso e a vida antes de avançar.
+Após cada vitória, todos confirmam **Next Match** com **A** em até 30 segundos para seguir com a mesma equipe. **New Run** reinicia com os mesmos aliados após concluir o Arcade. Após derrota no Team Co-op, todos podem aceitar **Continue** para selecionar outros personagens e tentar o mesmo adversário. Após derrota no Survival Co-op, **Select Character** abre a seleção na mesma sala e reinicia a campanha. **Main Menu** ou **B** encerra a sessão. Os aparelhos conferem a equipe adversária, o cenário, o progresso e a vida antes de avançar.
 
 ## Estado desta etapa
 
@@ -20,9 +20,9 @@ Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segun
 | Transporte UDP para LAN (`src/net_udp.c`): "Create LAN Match" / "Join by IP" | Implementado e testado em host (loopback real) |
 | Adaptador do estado real (`src/online_state.[ch]`): salvar/restaurar/hash de GameVars (faixas da luta), todos os slots de `Player` (principais e helpers), animacao, alvos, projeteis e explods | Implementado, testado em host sobre as estruturas reais (`tests/simul/test_online_state.c`) e ligado ao loop da luta (`gameloop.c`, `round.c`). Inclui rastros ativos, máscaras de tela e PalFX global. Mantém recursos privados dos explods e isola a fila de comandos locais. |
 | Hashes de conteudo (`online_menu.c`): personagem (def, cmd, cns, st*, anim; sem paleta), cenario (.def), compartilhado (`data/common1.cns`), regras | Implementado. A seleção de lutadores foi validada em aparelhos. A votação de cenário aguarda teste em aparelhos. |
-| Campo de visão online | O host escolhe 4:3, 16:9 ou 19.5:9 antes de criar a sala. A câmera usa o mesmo formato nos dois aparelhos. |
+| Campo de visão online | O host escolhe 4:3, 16:9 ou 19.5:9 antes de criar a sala. A câmera usa o mesmo formato em todos os aparelhos. |
 | Lobby LAN (`src/online_menu.c`) | Espelho com fundo animado, endereço local, editor de IPv4 por controle e tela de espera. Outros motifs usam a apresentação em texto. |
-| EOS (Connect, Lobbies, P2P) | Opcional, Android arm64. Login por Device ID, sala por código e P2P. Teste nos aparelhos pendente. |
+| EOS (Connect, Lobbies, P2P) | Opcional, Android arm64. Login por Device ID, salas públicas com lista, código e P2P. Teste nos aparelhos pendente. |
 | Build Android | Os fontes online entram no `libmugen.so` (`mugen_core`); compilação nativa ARM64 validada localmente. |
 
 ### Como usar a tela Online (LAN)
@@ -36,15 +36,27 @@ Após cada vitória, os dois confirmam **Next Match** com **A** em até 30 segun
    rounds = 2
    ```
    O valor de `stage` do anfitrião ou, na ausência dele, `StartStage`, sugere a posição inicial do cursor. Se o cenário não constar da lista, o cursor começa em **Random**. As entradas antigas `p1` e `p2` são ignoradas.
-3. Conecte os dois aparelhos à mesma rede local. O P1 escolhe **Host Match**, ajusta **Screen Format** com esquerda/direita e confirma com **A**. Informe ao P2 o IP e a porta mostrados. Se aparecer **Check WiFi IP** ou houver várias interfaces, confira o IPv4 da rede usada nas configurações do aparelho.
-   O P2 escolhe **Join by IP**. O editor começa com o IP de `online.cfg` se for válido. Esquerda/direita escolhem um dos quatro números, cima/baixo mudam uma unidade, **C** diminui dez e **Z** aumenta dez. **A** conecta e **B** volta. O último IP usado fica disponível nas tentativas dentro do lobby, sem gravar no arquivo. Sem configuração, ambos usam a porta UDP 7777.
-4. O host confirma o modo em **Match Mode**. Repita a escolha de personagem e cor até completar a escalação. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Nos modos com votação de cenário, enquanto o outro jogador ainda escolhe, **B** desfaz a confirmação e volta à grade. No Team Co-op, confirmar a última cor finaliza a equipe. A partir daí, **B** abre a confirmação de saída. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
-   A ordem do `select.def` pode variar. Os personagens escolhidos precisam existir nos dois elencos, com os mesmos caminhos relativos e arquivos compatíveis. A tela exibe as escolhas recebidas. O anfitrião define o número de rounds.
-5. Em modos com votação de cenário, depois de confirmar as duas equipes, cada jogador usa **esquerda/direita** para escolher um cenário e **A** para votar. Antes de votar, **B** volta à escolha de cor. O voto é definitivo. **Random** sorteia um cenário local ao confirmar. Votos iguais escolhem esse cenário. Quando os votos diferem, a semente da partida desempata com uma chance de 50% para cada lado. A tela VS do Espelho mostra o vencedor.
-   A votação usa os arquivos DEF registrados no `select.def` em `stages/` com caminho relativo de até 63 bytes incluindo a extensão. O vencedor deve existir nas duas listas e ter o mesmo conteúdo no DEF. O teste não compara SFF nem música. Se falhar, volte com **B** e confira os arquivos.
-6. Com os dois aparelhos atualizados, o resultado abre a tela de revanche por até 30 segundos. **A** aceita e **B** encerra a sessão para os dois. Se ambos aceitarem, a luta recomeça com os mesmos lados, personagens, cores, cenário e regras. Cada revanche usa um novo identificador de sessão e uma nova semente compartilhada, mantendo a conexão UDP aberta. Se o prazo expirar sem acordo, ambos voltam ao título.
+3. Conecte todos os aparelhos à mesma rede local. P1 cria a sala em **Local Network → Host Match** e informa aos convidados o IP e a porta mostrados. Se aparecer **Check WiFi IP** ou houver várias interfaces, confira o IPv4 da rede usada nas configurações do aparelho.
+   Cada convidado escolhe **Join by IP**. O editor começa com o IP de `online.cfg` se for válido. Esquerda/direita escolhem um dos quatro números, cima/baixo mudam uma unidade, **C** diminui dez e **Z** aumenta dez. **A** conecta e **B** volta. O último IP usado fica disponível nas tentativas dentro do lobby, sem gravar no arquivo. Sem configuração, ambos usam a porta UDP 7777.
+4. Repita a escolha de personagem e cor até completar a escalação. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Nos modos com votação de cenário, enquanto o outro jogador ainda escolhe, **B** desfaz a confirmação e volta à grade. No Team Co-op, confirmar a última cor finaliza a equipe. A partir daí, **B** abre a confirmação de saída. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
+   A ordem do `select.def` pode variar. Os personagens escolhidos precisam existir em todos os elencos, com os mesmos caminhos relativos e arquivos compatíveis. A tela exibe as escolhas recebidas. O anfitrião define o número de rounds.
+5. Em modos com votação de cenário, depois de confirmar as duas equipes, cada jogador usa **esquerda/direita** para escolher um cenário e **A** para votar. Antes de votar, **B** volta à escolha de cor. O voto é definitivo. **Random** sorteia um cenário local ao confirmar. Votos iguais escolhem esse cenário. Quando os votos diferem, a semente da partida escolhe um dos votos com pesos iguais. A tela VS do Espelho mostra o vencedor.
+   A votação usa os arquivos DEF registrados no `select.def` em `stages/` com caminho relativo de até 63 bytes incluindo a extensão. O vencedor deve existir em todas as listas e ter arquivos compatíveis, incluindo o SFF. Se falhar, volte com **B** e confira os arquivos.
+6. O resultado abre a tela de revanche por até 30 segundos. **A** aceita e **B** encerra a sessão para a sala inteira. Se todos aceitarem, a luta recomeça com os mesmos lados, personagens, cores, cenário e regras. Cada revanche usa um novo identificador de sessão e uma nova semente compartilhada, mantendo a conexão UDP aberta. Se o prazo expirar sem acordo, todos voltam ao título.
 
 O Android usa as permissões `INTERNET` e `ACCESS_NETWORK_STATE` declaradas no `AndroidManifest.xml`.
+
+### Direct IPv4
+
+No roteador do host, encaminhe a porta UDP escolhida para o IP local do celular. Em **Direct IPv4 → Host Match**, ajuste **UDP Port** com esquerda e direita ou **C/Z** para passos de 100. Compartilhe o IPv4 público e a porta. Em **Join by IP**, avance à direita do quarto número para editar a porta. Use cima e baixo ou **C/Z**. O padrão é 7777.
+
+Esse caminho exige IPv4 público acessível e pode falhar com CGNAT. O UDP direto aceita convidados sem autenticação e sem criptografia. Remova o encaminhamento ao terminar. O EOS oferece a alternativa com retransmissão.
+
+### Salas com três a oito aparelhos
+
+O host recebe os comandos de cada aparelho e repassa os quadros completos aos convidados. Cada participante mantém previsões, histórico e confirmações por jogador. O host repete até 24 quadros por pacote a partir da confirmação de cada convidado. A saída voluntária de um jogador durante a luta encerra a sala. Em caso de interrupção temporária, aguarde a retomada ou segure START por dois segundos durante WAITING.
+
+O grupo compara checkpoints e encerra a partida se detectar divergência. A recuperação automática de estado e os testes de falhas pelo painel de diagnóstico continuam específicos das salas de dois aparelhos. A rota pelo host pode aumentar a latência entre convidados.
 
 ## Testes
 
@@ -59,6 +71,7 @@ ctest --test-dir build/rollback-tests --output-on-failure
 Os testes de `tests/rollback` usam uma luta de brinquedo deterministica (`tests/rollback/toysim.c`) com dois lutadores, projeteis, helpers, transicao de round, relogio, camera e gerador aleatorio. **Eles validam o algoritmo, nao a luta real do MugenA.**
 
 - `rollback_tests`: mesma luta de 900 quadros com comandos na hora e com atraso/jitter de 1 a 6 ticks, com delay de entrada, e com atraso maior que o historico (a sessao espera, nao diverge). Compara o hash do estado por quadro com a execucao de referencia e informa o primeiro quadro divergente. Rollbacks cobrem quadros com projeteis/helpers e a transicao de round. Controle negativo: um snapshot sem os projeteis e detectado (primeiro quadro divergente: 3). Verifica que `replay=1` e passado exatamente nos quadros reexecutados.
+- `group_tests` usa sockets UDP locais com três a oito participantes. Verifica a liberação de vaga, escolha de personagens, incompatibilidade de arquivos, recuperação de pacotes perdidos, pausa de rede, hashes após 320 quadros, revanche e nova seleção.
 - `netplay_tests`: handshake; perda de ate 30%, duplicacao de ate 30%, reordenacao e latencia de ate 80 ms; mensagens de incompatibilidade (motor, regras, arquivos compartilhados, cenario, personagem, largura logica, conteudo ausente); retomada após 72 s de suspensão simulada, interrupção de rede nos dois lados e saída voluntária; atraso de 700 ms (mostra "aguardando"); desync forcado (informa o intervalo de checkpoints onde divergiu); partida completa por sockets UDP reais em 127.0.0.1.
 
 ## Regras de rede ja definidas no codigo
@@ -159,13 +172,13 @@ O host via EOS escolhe o atraso durante a seleção. O protocolo 16 permite recu
 
 - [x] Permitir resolução de renderização independente por aparelho. Testes de câmera e hashes cobrem 540p, 720p, 900p e 1080p. Validar em aparelhos.
 
+## Melhorias online implementadas para validação
+
+- [x] P3 a P8 em Team VS e até quatro aparelhos nas campanhas cooperativas.
+- [x] Lista de salas públicas do EOS com modo, ocupação, capacidade, atualização e entrada.
+- [x] Hospedagem direta por IPv4 com porta UDP configurável.
+
 ## Melhorias futuras
-
-### Online
-
-- [ ] **P3 a P8 remotos.** Permitir que jogadores adicionais conectem seus próprios aparelhos e ocupem as vagas disponíveis no modo escolhido. Simul e Turns já comportam até oito personagens, com dois jogadores conectados por sala.
-- [ ] **Lobby com lista de salas.** Permitir criar uma sala escolhendo o modo online, procurar salas disponíveis e entrar pela lista. O modo escolhido na criação define a organização das equipes e as vagas da sala.
-- [ ] **IPv4 público.** Oferecer a opção de hospedar pela internet via IPv4 e porta UDP, com entrada pelo endereço e pela porta do host. A opção é voltada a quem tem um IPv4 público acessível e pode encaminhar a porta no roteador. A conexão por IPv4 na rede local já está disponível.
 
 ### Options
 
@@ -187,15 +200,12 @@ Validar o lobby em dois aparelhos com e sem `online.cfg`, incluindo cancelamento
 
 ### Internet via Epic Online Services
 
-A compilação padrão inclui só LAN. Com EOS, **Online** oferece **Local Network** e **Internet**.
+A compilação padrão inclui **Local Network** e **Direct IPv4**. O EOS acrescenta **Internet**.
 A Epic cuida do login por dispositivo, da descoberta e do transporte. O jogo continua usando
 a mesma seleção, votação, sessão de rollback e revanche. A conexão tenta P2P direto e admite
 relay automático. O HUD mostra DIRECT ou RELAY junto à latência. O SDK é atualizado pelo loop da tela, fora da simulação.
 
-A sala tem duas vagas. O código de oito dígitos identifica um lobby pesquisável, sem senha.
-O app busca pelo ID exato e aceita pacotes de jogo somente do outro membro, no socket MugenA
-e canal zero. Compartilhe o código apenas com o adversário. Um terceiro que encontre a sala
-antes do convidado pode ocupar a vaga. B cancela a operação ou sai da sala.
+Em **Browse Rooms**, use cima/baixo para escolher entre até 50 salas com vagas, **Z** para atualizar, **A** para entrar e **B** para voltar. A lista exibe modo, ocupação e código de oito dígitos. **Join by Code** abre a mesma sala pública. O código não é senha. O host aceita conexões dos membros da sala e os convidados se conectam somente ao host.
 
 #### Compilar com o SDK Android 1.20.1.3
 
@@ -228,8 +238,8 @@ O AAR exige API 23, compatível com o mínimo 24 do MugenA. A compilação inclu
 
 ## Roteiro de teste em dois celulares
 
-1. **Mesmo Wi-Fi**: celular A "Create LAN Match", celular B "Join by IP" com o IP do A. Jogar 3 partidas completas.
-2. **Wi-Fi contra 4G/5G**: com EOS, entre em Online → Internet → Host Match. Use cima/baixo para alternar entre **Screen Format** e **Input Delay**. Use esquerda/direita para mudar o formato ou escolher AUTO ou um atraso de 0 a 8 quadros. A cria a sala e B volta sem criar. Aguarde WAITING FOR P2. No outro aparelho escolha Join by Code. Use esquerda/direita para escolher o dígito, cima/baixo para alterar e A para entrar. Teste código errado, B, nova tentativa, luta e revanche. Inverta os papéis.
+1. **Mesmo Wi-Fi**: celular A "Host Match", celular B "Join by IP" com o IP do A. Jogar 3 partidas completas.
+2. **Wi-Fi contra 4G/5G**: com EOS, entre em Online → Internet → Host Match. Use cima/baixo para alternar entre **Screen Format** e **Input Delay**. Use esquerda/direita para mudar o formato ou escolher AUTO ou um atraso de 0 a 8 quadros. A cria a sala e B volta sem criar. Aguarde a entrada dos convidados. No outro aparelho escolha Join by Code. Use esquerda/direita para escolher o dígito, cima/baixo para alterar e A para entrar. Teste código errado, B, nova tentativa, luta e revanche. Inverta os papéis.
 3. Em cada partida, anotar: desyncs (estado "dessincronizado" e o intervalo de quadros do log), ping medio/maximo, quadros refeitos por segundo, `connection` (direta/retransmitida), se houve "aguardando o outro jogador" e quando.
 4. Repetir com personagens com projeteis e helpers e com troca de round no meio de rollback.
 

@@ -18,22 +18,28 @@ To change the folder, go to **Options → System → Game Folder**. If you run i
 - **Android controls** with touchscreen, Bluetooth and USB gamepad, and keyboard support. Edit buttons and macros, save touch layouts, and configure debug shortcuts.
 - **Espelho screenpack** with an animated title menu, glass-shard character selection, palette previews, loading and victory screens, options, pause and training menus, and a glass HUD with damage effects.
 - **Simul matches up to 4 vs. 4** with HUDs tailored to team size. Character selection supports multiple pages for large rosters.
-- **Video settings** with software, OpenGL ES, and Vulkan rendering, four screen formats (Smart Fit, 4:3, 16:9, and 19.5:9), and internal resolutions up to 1080p. Widescreen formats keep the 4:3 vertical scale. Smart Fit adapts the stage view to the device. Stage fitting checks combined opaque panels and animation frames, including indexed, RGB/RGBA and Hires artwork. Scrolling or animated backdrops can supply reflected side extensions when native coverage cannot be established. Online uses a shared 19.5:9 view on both devices, with each phone rendering at its own selected resolution (540p, 720p, 900p, or 1080p) without changing the simulation.
-- **Online Versus and Co-op** over a local network or over the internet with room codes in builds that include Epic Online Services (EOS). Online play supports rollback, character and stage selection, and rematches. EOS matches offer automatic and manual input delay.
+- **Video settings** with software, OpenGL ES, and Vulkan rendering, four screen formats (Smart Fit, 4:3, 16:9, and 19.5:9), and internal resolutions up to 1080p. Widescreen formats keep the 4:3 vertical scale. Smart Fit adapts the stage view to the device. Stage fitting checks combined opaque panels and animation frames, including indexed, RGB/RGBA and Hires artwork. Scrolling or animated backdrops can supply reflected side extensions when native coverage cannot be established. The online host chooses a shared 4:3, 16:9, or 19.5:9 view, with each phone rendering at its own selected resolution (540p, 720p, 900p, or 1080p) without changing the simulation.
+- **Online Versus and Co-op** over LAN, direct IPv4, or public rooms in builds with Epic Online Services (EOS). Online play supports rollback, character and stage selection, and rematches. EOS matches offer automatic and manual input delay.
 
 ## How to play online
 
-Two devices connect per match. After connecting, the host chooses **Single** (1v1), **Simul**, **Turns**, **Co-op**, **Arcade Co-op**, or **Survival Co-op** (2v2, 3v3, or 4v4). Use the same difficulty and team rules on both phones. Choose each fighter and color with **A**. Use **B** to undo a pick before voting for the stage.
+Use the same version and matching game files on every phone. Open **Online** and choose a connection method.
 
-- **Simul** gives each player one fighter and CPU partners.
-- **Turns** gives each player a lineup. After a defeat, control passes to the next fighter in selection order.
-- **Co-op** puts both players on the same team against the CPU for one match, with rematches available. Pick your fighter first, then follow the **Ally CPU** and **Enemy CPU** prompts.
-- **Arcade Co-op** builds a ladder from character `order` and `team.maxmatches` in `select.def`. The last configured group determines the final opponents.
-- **Survival Co-op** uses one round per enemy team. Each ally carries their remaining life plus 20% of maximum life into the next fight, capped at full health.
+- **Internet** requires an EOS build. Create a public room with **Host Match**. Guests can use **Browse Rooms** and press **A** to join or **Z** to refresh. **Join by Code** takes the eight-digit room code. Anyone browsing can see these rooms.
+- **Local Network** uses the host's local IP address. The default UDP port is 7777.
+- **Direct IPv4** works without EOS. Forward the selected UDP port to the host phone on your router. Guests select **Join by IP**, enter the public IPv4 address and use the same port. You need a reachable public address. Carrier-grade NAT can prevent incoming connections. This transport has no user authentication or encryption. Close the forwarding rule after playing.
 
-Both campaigns need matching rosters and stages on the two devices. Choose your fighters and any CPU allies. Enemies are drawn automatically. Both players press **A** to advance after a win or start a new run with the same team after a loss or an Arcade clear. **B** leaves the run.
+Before creating the room, the host sets the mode, team size, number of devices and screen format. The selection screen opens when all requested devices have connected. Press **A** to choose a fighter and confirm a color. **B** undoes a pick before voting for a stage.
 
-Use the same app version and matching fighter, stage, and shared rules files on both devices. To play over the internet, open **Online → Internet → Host Match**, choose the input delay, and create a room. The other player enters the eight-digit code under **Join by Code**. To play on the same network, use **Online → Local Network** and share the host's IP address. [Online play guide](docs/online/README.md)
+| Mode | Devices | Who plays |
+| --- | --- | --- |
+| VS Mode | 2 | One player on each side |
+| Team VS · Simul | 2–8 | Odd seats face even seats. The CPU plays any unclaimed fighters. |
+| Team VS · Turns | 2–8 | Control passes to the next seat on the team after a defeat. The first player on each side controls any unclaimed turns. |
+| Team Co-op | 2–4 | Allies play an Arcade ladder against CPU teams drawn from `select.def`. |
+| Survival Co-op | 2–4 | Allies face successive CPU teams and recover up to 20% of maximum life after a win. |
+
+Everyone presses **A** to continue or rematch. **B** ends the session. Rooms with three or more devices use host-relayed inputs and rollback. A confirmed desync in these rooms ends the match. Automatic resync is currently available in two-device games. [Online play guide](docs/online/README.md)
 
 ## Development and builds
 

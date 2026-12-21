@@ -39,7 +39,7 @@ static struct {
     int rb_ready;
     ScreenLoop *screen;
     RbInput pending_buttons;
-    RbInput cur[RB_PLAYERS];    /* commands of the frame being simulated */
+    RbInput cur[RB_MAX_PLAYERS];    /* commands of the frame being simulated */
     size_t state_cap;
     int local_side;             /* 0 host = P1, 1 guest = P2 */
     OnlineRuleBackup previous_rules;
@@ -302,8 +302,7 @@ static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
     ScreenLoop *sc = s_on.screen;
     (void)u;
     if (s_on.snapshot_error) return;
-    s_on.cur[0] = in[0];
-    s_on.cur[1] = in[1];
+    memcpy(s_on.cur, in, sizeof(*in) * s_on.rb.players);
     RbAudio_Begin(&g_onlineAudio, g->frames, replay);
     g->no_sounds = replay; /* Keep system and round announcements muted on replay. */
     if (g->round_reset_pending != 0) {
@@ -389,7 +388,8 @@ int Online_MatchLoaded(ScreenLoop *screen)
     OnlineState_SetScreen(screen);
     s_on.state_cap = OnlineState_Reserve();
     cb.user = NULL; cb.state_size = CbSize; cb.save = CbSave; cb.load = CbLoad; cb.step = CbStep; cb.hash = CbHash;
-    if (Rb_Init(&s_on.rb, &cb, s_on.local_side, s_on.np.cfg.max_prediction ? s_on.np.cfg.max_prediction : ONLINE_MAX_PREDICTION,
+    if (Rb_InitGroup(&s_on.rb, &cb, s_on.np.group.count ? s_on.np.group.seat : s_on.local_side,
+                     s_on.np.group.count ? s_on.np.group.count : 2, s_on.np.cfg.max_prediction ? s_on.np.cfg.max_prediction : ONLINE_MAX_PREDICTION,
                 s_on.np.cfg.delay) != RB_OK) {
         Log_Printf("Online: could not allocate rollback history (%zu bytes per snapshot).\n", s_on.state_cap);
         return 0;
@@ -450,7 +450,8 @@ void Online_Frame(ScreenLoop *screen)
         }
         unsigned before = s_on.rb.stats.frames_replayed;
         /* The first input packet confirms the peer finished loading. */
-        if (s_on.np.peer_ts_valid && !(s_on.np.stats.connection && Np_ShouldPace(&s_on.np))) {
+        int pace = !s_on.np.group.count && s_on.np.stats.connection && Np_ShouldPace(&s_on.np);
+        if (s_on.np.peer_ts_valid && !pace) {
 #ifdef MUGEN_ANDROID_DIAG
             s_on.diag_advancing = 1;
 #endif
@@ -492,20 +493,21 @@ int Online_WaitingForPeer(void)
 int Online_CanLeave(void)
 {
     if (!s_on.active || !s_on.rb_ready || s_on.np.state != NP_PLAYING || s_on.snapshot_error) return 1;
-    return !s_on.np.resyncing && s_on.rb.confirmed >= s_on.rb.frame - 1;
+    return !s_on.np.resyncing && NpGroup_Delivered(&s_on.np) && s_on.rb.confirmed >= s_on.rb.frame - 1;
 }
 
 void Online_FeedPlayers(void)
 {
     GameVars *g = g_game;
-    int side;
-
-    for (side = 0; side < 2; side++) {
-        int player = side && s_on.np.cfg.mode >= NP_ARCADE_2 ? 3 : 1 + side;
+    int mode = s_on.np.cfg.mode;
+    int turns = Np_Turns(mode);
+    for (int side = 0; side < (turns ? 2 : s_on.rb.players); ++side) {
+        int player = mode >= NP_ARCADE_2 ? 1 + 2*side : 1 + side;
+        int seat = Online_CommandSeat(mode, s_on.rb.players, side, turns ? g->teams[side].cur_member : 0);
         Player *p = g->players[player];
         unsigned int want, held, diff, i;
         if (p == NULL || !p->active) continue;
-        want = s_on.cur[side];
+        want = s_on.cur[seat];
         held = Input_BufHeldMask(&p->input);
         diff = want ^ held;
         for (i = 1; i < KEY_COUNT; i++) {

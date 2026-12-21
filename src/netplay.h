@@ -2,7 +2,7 @@
 #define MUGEN_NETPLAY_H
 
 /*
- * Online two-peer session layer: handshake (versions, rules, content, seed), per-frame input exchange with
+ * Online session layer: handshake (versions, rules, content, seed), per-frame input exchange with
  * redundancy, desync checkpoints, ping and disconnect handling. It talks to the network only through
  * NpTransport (UDP for LAN here; EOS P2P implements the same interface), and drives a RbSession.
  *
@@ -163,7 +163,33 @@ typedef struct NpDiagPacket {
 } NpDiagPacket;
 #endif
 
+/* A multi-device host addresses each route separately. Guests only have
+ * the original single transport to the host. Seat numbers come from the
+ * transport (pinned endpoint or lobby member), never from a client claim. */
+typedef struct NpRoutes {
+    int (*send)(void *, int, const void *, int);
+    int (*recv)(void *, int *, void *, int);
+    void (*forget)(void *, int);
+} NpRoutes;
+
+typedef struct NpGroup {
+    NpRoutes routes;
+    int count, seat, host_waiting;
+    unsigned members, ready, loaded, votes;
+    uint32_t sent, sequence, seen[8], last[8], echo[8];
+    int32_t ack[8], checkpoint[8];
+    uint32_t hash[8];
+    int ping[8];
+    NpPick picks[8];
+} NpGroup;
+
+static inline int Np_Seats(int mode)
+{
+    return Np_TeamSize(mode) * (mode >= NP_ARCADE_2 ? 1 : 2);
+}
+
 typedef struct NpSession {
+    NpGroup group;
     int selection;
     NpPick picks[2];
     uint32_t pick_tx, pick_rx, pick_sent, lock_tx, pick_ack;
@@ -229,6 +255,16 @@ typedef struct NpSession {
     NpDiagPacket diag_packets[NP_DIAG_QUEUE_CAP];
 #endif
 } NpSession;
+
+NpRoutes NpUdp_Routes(void);
+void NpGroup_Host(NpSession *s, int count, NpRoutes routes);
+int NpGroup_Welcome(NpSession *s, const uint8_t *b, int n, uint32_t now);
+void NpGroup_Update(NpSession *s, uint32_t now);
+void NpGroup_Close(NpSession *s);
+int NpGroup_PickCount(const NpSession *s, int seat);
+int NpGroup_Locked(const NpSession *s);
+int NpGroup_Assemble(NpSession *s);
+int NpGroup_Delivered(const NpSession *s);
 
 void Np_Init(NpSession *s, const NpTransport *tr, int is_host);
 /* host: offer cfg (seed, delay... already filled); waits for a guest. guest: starts the handshake with local. */

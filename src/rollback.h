@@ -2,7 +2,7 @@
 #define MUGEN_ROLLBACK_H
 
 /*
- * Rollback core for the online two-peer modes.
+ * Rollback core for the online modes.
  *
  * Pure C, no engine dependency: the fight is reached through RbCallbacks, so the same code
  * runs over the real engine (adapter) and over the host test simulation (tests/rollback).
@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #define RB_PLAYERS 2
+#define RB_MAX_PLAYERS 8
 #define RB_INPUT_CAP 256        /* input history per player (frames) */
 #define RB_RECOVERY_WORDS 8192
 #define RB_MAX_SNAPSHOTS 32     /* snapshot ring size (frames) */
@@ -79,7 +80,8 @@ typedef struct RbSession {
     int32_t export_frame;
     uint32_t exported[RB_RECOVERY_WORDS]; /* portable fields, reused for receive on the guest */
     int exported_count;
-    int local;                  /* local player index (0 or 1) */
+    int local, players;
+    int32_t received[RB_MAX_PLAYERS]; /* first missing frame per remote seat */
     int max_prediction;         /* frames the simulation may run ahead of the remote */
     int delay;                  /* local input delay in frames */
     size_t state_size;
@@ -94,10 +96,10 @@ typedef struct RbSession {
     int32_t first_bad;          /* earliest simulated frame with a wrong prediction, -1 none */
     int32_t next_local;         /* first frame without local input */
     int32_t next_remote;        /* first frame without confirmed remote input (contiguous) */
-    RbInput input[RB_PLAYERS][RB_INPUT_CAP];
-    uint8_t known[RB_PLAYERS][RB_INPUT_CAP];    /* 1 confirmed */
-    int32_t tag[RB_PLAYERS][RB_INPUT_CAP];      /* frame stored in the slot, -1 empty */
-    RbInput used[RB_PLAYERS][RB_INPUT_CAP];     /* input the simulation used for the frame */
+    RbInput input[RB_MAX_PLAYERS][RB_INPUT_CAP];
+    uint8_t known[RB_MAX_PLAYERS][RB_INPUT_CAP];    /* 1 confirmed */
+    int32_t tag[RB_MAX_PLAYERS][RB_INPUT_CAP];      /* frame stored in the slot, -1 empty */
+    RbInput used[RB_MAX_PLAYERS][RB_INPUT_CAP];     /* input the simulation used for the frame */
     int32_t hash_tag[RB_HASH_CAP];
     uint32_t hash_val[RB_HASH_CAP];             /* state hash AFTER the frame ran */
     int32_t confirmed;          /* last frame whose inputs are all confirmed and hash final, -1 none */
@@ -107,6 +109,8 @@ typedef struct RbSession {
 /* local = index of the player controlled here. delay = local input delay (0..max_prediction),
  * must be the same on both peers. Returns RB_OK or RB_ERR_*. */
 int Rb_Init(RbSession *s, const RbCallbacks *cb, int local, int max_prediction, int delay);
+int Rb_InitGroup(RbSession *s, const RbCallbacks *cb, int local, int players, int max_prediction, int delay);
+int Rb_AddPeer(RbSession *s, int player, int32_t frame, RbInput in);
 void Rb_Free(RbSession *s);
 
 /* 1 when the session wants the local input of this tick. Then read the controls once and call

@@ -235,6 +235,7 @@ void Np_Attach(NpSession *s, RbSession *rb, uint32_t now)
     s->fight_sample_ms = now;
     s->rb = rb;
     s->peer_ack = rb->delay;
+    for (int i = 0; i < s->group.count; ++i) s->group.last[i] = now;
     s->last_recv_ms = now;
 #ifdef MUGEN_ANDROID_DIAG
     s->diag_rng = s->session_id ^ (uint32_t)s->is_host;
@@ -443,6 +444,12 @@ int Np_CanCommitSelection(const NpSession *s)
 
 void Np_CommitSelection(NpSession *s, uint32_t now)
 {
+    if (s->group.count && s->is_host && s->state == NP_SELECT) {
+        s->state = NP_CONNECTING;
+        s->start_ms = now;
+        s->group.sent = now - NP_RESEND_MS;
+        return;
+    }
     if (Np_CanCommitSelection(s)) {
         ChooseDelay(s, 0);
         OfferConfig(s, now);
@@ -995,6 +1002,7 @@ void Np_Update(NpSession *s, uint32_t now)
 {
     uint8_t buf[NP_MAX_PACKET];
     int n, guard = 0;
+    if (s->group.count) { NpGroup_Update(s, now); return; }
 
     if (s->state == NP_IDLE || s->state == NP_DISCONNECTED || s->state == NP_MISMATCH || s->state == NP_DESYNC) {
         /* keep acking so the peer learns about the mismatch / we do not leave its reliable message hanging */
@@ -1005,7 +1013,10 @@ void Np_Update(NpSession *s, uint32_t now)
         return;
     }
     if (!s->clock_init) { s->clock_init = 1; s->start_ms = s->last_recv_ms = now; }
-    while (guard++ < 64 && (n = s->tr.recv(s->tr.user, buf, sizeof(buf))) > 0) OnPacket(s, buf, n, now);
+    while (guard++ < 64 && (n = s->tr.recv(s->tr.user, buf, sizeof(buf))) > 0) {
+        if (NpGroup_Welcome(s, buf, n, now)) return;
+        OnPacket(s, buf, n, now);
+    }
     if (s->out_pending && now - s->out_sent_ms >= NP_RESEND_MS) {
         s->out_sent_ms = now;
         Send(s, s->out_buf, s->out_len);
@@ -1070,6 +1081,7 @@ void Np_Update(NpSession *s, uint32_t now)
 void Np_Close(NpSession *s)
 {
     uint8_t b[16];
+    if (s->group.count) { NpGroup_Close(s); return; }
     int i, n = Header(s, b, T_BYE);
     if (s->state != NP_IDLE) for (i = 0; i < 3; i++) Send(s, b, n);
     Fail(s, NP_DISCONNECTED, NP_DISC_LOCAL);

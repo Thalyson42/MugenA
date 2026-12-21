@@ -7,16 +7,22 @@
 
 int Rb_Init(RbSession *s, const RbCallbacks *cb, int local, int max_prediction, int delay)
 {
+    return Rb_InitGroup(s, cb, local, RB_PLAYERS, max_prediction, delay);
+}
+
+int Rb_InitGroup(RbSession *s, const RbCallbacks *cb, int local, int players, int max_prediction, int delay)
+{
     int p, f;
 
     if (s == NULL || cb == NULL || cb->state_size == NULL || cb->save == NULL || cb->load == NULL ||
-        cb->step == NULL || cb->hash == NULL || local < 0 || local >= RB_PLAYERS || max_prediction < 1 ||
+        cb->step == NULL || cb->hash == NULL || local < 0 || players < 2 || players > RB_MAX_PLAYERS || local >= players || max_prediction < 1 ||
         max_prediction > RB_MAX_SNAPSHOTS - 2 || delay < 0 || delay > max_prediction) {
         return RB_ERR_ARGS;
     }
     memset(s, 0, sizeof(*s));
     s->cb = *cb;
     s->local = local;
+    s->players = players;
     s->max_prediction = max_prediction;
     s->delay = delay;
     s->state_size = cb->state_size(cb->user);
@@ -26,7 +32,8 @@ int Rb_Init(RbSession *s, const RbCallbacks *cb, int local, int max_prediction, 
     }
     s->first_bad = -1;
     s->confirmed = -1;
-    for (p = 0; p < RB_PLAYERS; p++) {
+    for (p = 0; p < s->players; p++) {
+        s->received[p] = delay;
         for (f = 0; f < RB_INPUT_CAP; f++) {
             s->tag[p][f] = -1;
         }
@@ -36,7 +43,7 @@ int Rb_Init(RbSession *s, const RbCallbacks *cb, int local, int max_prediction, 
     }
     /* the first `delay` frames have no input for anybody: both peers use 0 */
     for (f = 0; f < delay; f++) {
-        for (p = 0; p < RB_PLAYERS; p++) {
+        for (p = 0; p < s->players; p++) {
             s->input[p][SLOT(f)] = 0;
             s->known[p][SLOT(f)] = 1;
             s->tag[p][SLOT(f)] = f;
@@ -78,10 +85,15 @@ int Rb_AddLocal(RbSession *s, RbInput in)
 
 int Rb_AddRemote(RbSession *s, int32_t frame, RbInput in)
 {
-    int p = 1 - s->local;
+    return Rb_AddPeer(s, 1 - s->local, frame, in);
+}
+
+int Rb_AddPeer(RbSession *s, int p, int32_t frame, RbInput in)
+{
+    if (p < 0 || p >= s->players || p == s->local || frame < 0) return RB_ERR_ARGS;
     int slot;
 
-    if (frame < s->next_remote) {
+    if (frame < s->received[p]) {
         return RB_OK;   /* duplicate of an input already confirmed */
     }
     if (frame >= s->next_remote + RB_INPUT_CAP / 2) {
@@ -99,9 +111,11 @@ int Rb_AddRemote(RbSession *s, int32_t frame, RbInput in)
             s->first_bad = frame;
         }
     }
-    while (s->known[p][SLOT(s->next_remote)] && s->tag[p][SLOT(s->next_remote)] == s->next_remote) {
-        s->next_remote++;
-    }
+    while (s->tag[p][SLOT(s->received[p])] == s->received[p] && s->known[p][SLOT(s->received[p])])
+        ++s->received[p];
+    s->next_remote = s->received[p];
+    for (int i = 0; i < s->players; ++i)
+        if (i != s->local && s->received[i] < s->next_remote) s->next_remote = s->received[i];
     return RB_OK;
 }
 
@@ -117,17 +131,17 @@ int Rb_GetLocal(const RbSession *s, int32_t frame, RbInput *out)
     return 1;
 }
 
-static void Rb_Collect(RbSession *s, int32_t f, RbInput out[RB_PLAYERS])
+static void Rb_Collect(RbSession *s, int32_t f, RbInput out[RB_MAX_PLAYERS])
 {
     int p;
 
-    for (p = 0; p < RB_PLAYERS; p++) {
+    for (p = 0; p < s->players; p++) {
         int slot = SLOT(f);
         if (s->known[p][slot] && s->tag[p][slot] == f) {
             out[p] = s->input[p][slot];
         } else {
             /* prediction: the newest confirmed input of that player repeated */
-            int32_t last = s->next_remote - 1;
+            int32_t last = s->received[p] - 1;
             out[p] = (last >= 0 && s->known[p][SLOT(last)] && s->tag[p][SLOT(last)] == last) ? s->input[p][SLOT(last)] : 0;
         }
         s->used[p][slot] = out[p];
@@ -174,7 +188,7 @@ static int Rb_LoadFrame(RbSession *s, int32_t frame)
 
 static int Rb_RunFrame(RbSession *s, int32_t f, int replay)
 {
-    RbInput in[RB_PLAYERS];
+    RbInput in[RB_MAX_PLAYERS];
     int h = f % RB_HASH_CAP;
 
     if (!Rb_SaveFrame(s, f)) {
@@ -238,7 +252,7 @@ int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target)
     int32_t first = checkpoint + 1;
     if (s->frame - first > RB_MAX_SNAPSHOTS) return 0;
     for (int32_t f = first; f <= target; ++f) {
-        for (int player = 0; player < RB_PLAYERS; ++player) {
+        for (int player = 0; player < s->players; ++player) {
             if (s->tag[player][SLOT(f)] != f || !s->known[player][SLOT(f)]) return 0;
         }
     }

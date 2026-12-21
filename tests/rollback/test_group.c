@@ -1,0 +1,199 @@
+/* Exercise the real UDP lobby and protocol over loopback, using a tiny
+ * deterministic simulation whose hash depends on every device's controls. */
+#include "netplay.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+enum { END = 320 };
+typedef struct Sim { int players, frame; uint32_t hash; } Sim;
+static NpSession peer[8];
+static NpUdp *sock[8];
+static RbSession rb[8];
+static Sim sim[8];
+static int dropped;
+static unsigned packets;
+static int Lose(void *user, int dest, const void *buf, int n)
+{
+    if (++packets % 11 == 0) { ++dropped; return 0; }
+    return NpUdp_Routes().send(user, dest, buf, n);
+}
+static int Probe(void *u, const NpMatchConfig *cfg, NpMatchConfig *local)
+{
+    *local = *cfg;
+    if (u) ++local->hash_stage;
+    return 1;
+}
+static size_t Size(void *u) { (void)u; return sizeof(Sim); }
+static size_t Save(void *u, void *p, size_t n)
+{
+    if (n < sizeof(Sim)) return 0;
+    memcpy(p, u, sizeof(Sim));
+    return sizeof(Sim);
+}
+static int Load(void *u, const void *p, size_t n)
+{
+    if (n != sizeof(Sim)) return 0;
+    memcpy(u, p, n);
+    return 1;
+}
+static uint32_t Hash(void *u) { return ((Sim *)u)->hash; }
+static int Finished(void *u) { return ((Sim *)u)->frame >= END; }
+static void Step(void *u, const RbInput *keys, int replay)
+{
+    (void)replay;
+    Sim *v = u;
+    for (int i = 0; i < v->players; ++i) v->hash = v->hash*16777619u ^ keys[i];
+    ++v->frame;
+}
+static RbInput Key(int seat, int frame) { return 1 + 97*seat + 13*frame; }
+static void Run(int mode, int players, int mismatch)
+{
+    uint32_t now = 100;
+    NpMatchConfig cfg = { .mode = mode, .logical_width = NP_VIEW_19_5_9, .rounds = 2,
+        .delay = players % 4, .max_prediction = 8, .team = {4,0,200}, .seed = 45 };
+    for (int i = 0; i < players; ++i) {
+        NpTransport tr;
+        if (!i) CHECK(!NpUdp_Host(&sock[0], 0, &tr));
+        else CHECK(!NpUdp_Join(&sock[i], "127.0.0.1", NpUdp_LocalPort(sock[0]), &tr));
+        Np_Init(&peer[i], &tr, !i);
+        peer[i].selection = 1;
+        if (!i) {
+            Np_HostStart(&peer[0], &cfg, 999);
+            NpRoutes routes = NpUdp_Routes();
+            routes.send = Lose;
+            NpGroup_Host(&peer[0], players, routes);
+        } else Np_GuestStart(&peer[i], &cfg, Probe, mismatch && i == 2 ? &cfg : NULL, now);
+    }
+    for (int tick = 0; tick < 220; ++tick) {
+        now += 17;
+        for (int i = 0; i < players; ++i) {
+            NpSession *s = &peer[i];
+            Np_Update(s, now);
+            if (s->state != NP_SELECT) continue;
+            int seat = s->group.seat;
+            CHECK(s->group.count == players && s->cfg.mode == mode && seat == i);
+            NpPick *p = &s->group.picks[seat];
+            p->selected = NpGroup_PickCount(s, seat)-1;
+            for (int j = 0; j < p->selected; ++j) {
+                p->previous[j] = 100+seat+j*10;
+                p->colors[j] = 1;
+            }
+            p->fighter = 100+seat+p->selected*10;
+            p->palette = p->locked = 1;
+            if (!Np_ArcadeCoop(mode)) p->vote = 20+seat;
+            if (!i && NpGroup_Assemble(s)) Np_CommitSelection(s, now);
+        }
+        if (peer[0].state == NP_MISMATCH || peer[0].state == NP_PLAYING) break;
+    }
+    if (mismatch) {
+        CHECK(peer[0].state == NP_MISMATCH && peer[0].mismatch == NP_MM_STAGE);
+    } else {
+        CHECK(peer[0].state == NP_PLAYING);
+        for (int i = 0; i < players; ++i) {
+            for (int j = 0; j < 2; ++j) {
+                CHECK(peer[i].picks[j].selected+1 == Np_PickCount(mode,j));
+                CHECK(peer[i].picks[j].fighter == peer[0].picks[j].fighter);
+            }
+            sim[i] = (Sim){ .players = players };
+        }
+        Sim expected = { .players = players };
+        for (int f = 0; f < END; ++f) {
+            RbInput keys[8] = {0};
+            if (f >= cfg.delay)
+                for (int j = 0; j < players; ++j) keys[j] = Key(j,f);
+            Step(&expected, keys, 0);
+        }
+        int reselect = mode == NP_ARCADE_3;
+        for (int tick = 0; tick < 1100; ++tick) {
+            now += 17;
+            int restarted = 0;
+            for (int i = 0; i < players; ++i) {
+                NpSession *s = &peer[i];
+                if (i == 2 && tick >= 100 && tick < 130) continue;
+                if (s->session_id == 1000) {
+                    CHECK(s->state == (reselect ? NP_SELECT : NP_PLAYING));
+                    ++restarted;
+                    if (!i && !reselect) {
+                        /* Host continues announcing START after loading. */
+                        s->rb = &rb[0];
+                    }
+                    Np_Update(s, now);
+                    continue;
+                }
+                if (s->state == NP_PLAYING && !s->rb) {
+                    RbCallbacks cb = { &sim[i], Size, Save, Load, Step, Hash };
+                    CHECK(!Rb_InitGroup(&rb[i], &cb, i, players, 8, cfg.delay));
+                    rb[i].finished = Finished;
+                    Np_Attach(s, &rb[i], now);
+                }
+                if (s->rb && Rb_NeedsLocal(s->rb)) Rb_AddLocal(s->rb, Key(i, s->rb->next_local));
+                Np_Update(s, now);
+                CHECK(s->state != NP_DESYNC && s->state != NP_DISCONNECTED && s->state != NP_MISMATCH);
+                if (!s->rb || !s->peer_ts_valid) continue;
+                CHECK(Rb_Advance(s->rb) >= 0);
+                if (rb[i].confirmed+1 < END || !NpGroup_Delivered(s)) continue;
+                CHECK(sim[i].hash == expected.hash && sim[i].frame == END);
+                s->rb = NULL;
+                CHECK(Np_BeginRematch(s, now));
+                s->next_match_hash = 44;
+                s->accepted = 1;
+                s->reselect = reselect;
+            }
+            if (restarted == players) break;
+        }
+        for (int i = 0; i < players; ++i) {
+            CHECK(peer[i].session_id == 1000);
+            Rb_Free(&rb[i]);
+        }
+    }
+    for (int i = 0; i < players; ++i) NpUdp_Close(sock[i]);
+}
+
+/* A guest can back out before the room fills. A new endpoint must
+ * reclaim that seat and the first guest must not remain in the mask. */
+static void Waiting(void)
+{
+    uint32_t now = 1;
+    NpMatchConfig cfg = { .mode = NP_SIMUL_2 };
+    for (int i = 0; i < 3; ++i) {
+        NpTransport tr;
+        if (!i) {
+            CHECK(!NpUdp_Host(&sock[i], 0, &tr));
+            Np_Init(&peer[i], &tr, 1);
+            Np_HostStart(&peer[i], &cfg, 555);
+            NpGroup_Host(&peer[i], 4, NpUdp_Routes());
+            continue;
+        }
+        CHECK(!NpUdp_Join(&sock[i], "127.0.0.1", NpUdp_LocalPort(sock[0]), &tr));
+        Np_Init(&peer[i], &tr, 0);
+        peer[i].selection = 1;
+        Np_GuestStart(&peer[i], &cfg, Probe, NULL, now);
+        for (int t = 0; t < 10; ++t) {
+            now += 50;
+            Np_Update(&peer[0], now);
+            Np_Update(&peer[i], now);
+        }
+        CHECK(peer[i].group.seat == 1 && peer[0].group.members == 3);
+        Np_Close(&peer[i]);
+        Np_Update(&peer[0], now+1);
+        CHECK(peer[0].group.members == 1 && peer[0].state == NP_HOST_WAITING);
+    }
+    for (int i = 0; i < 3; ++i) NpUdp_Close(sock[i]);
+}
+
+int main(void)
+{
+    Waiting();
+    Run(NP_ARCADE_3,3,0);
+    Run(NP_SURVIVAL_4,4,0);
+    Run(NP_SIMUL_3,5,0);
+    Run(NP_TURNS_3,6,0);
+    Run(NP_TURNS_4,7,0);
+    Run(NP_SIMUL_4,8,0);
+    Run(NP_SIMUL_2,4,1);
+    CHECK(dropped > 0);
+    puts("Group UDP, selection, rollback, rematch, reselect, mismatch OK");
+    return 0;
+}
