@@ -158,8 +158,6 @@ O host via EOS escolhe o atraso durante a seleção. O protocolo 16 permite recu
 ### Resolução e câmera planejadas
 
 - [x] Permitir resolução de renderização independente por aparelho. Testes de câmera e hashes cobrem 540p, 720p, 900p e 1080p. Validar em aparelhos.
-- [ ] Avaliar zoom adaptativo conforme a distância entre lutadores, quantidade de personagens e cobertura das camadas do cenário. Respeitar o zoom autoral e impedir bordas vazias. Testar AH2, SF3, Spidey e PrisonShip em 1v1 a 4v4.
-- [ ] Separar área visível competitiva igual para ambos de uma opção Smart Fit individual. Validar ataques especiais e evitar vantagem de visão lateral no competitivo.
 
 ## Melhorias futuras
 
