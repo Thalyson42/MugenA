@@ -20,6 +20,7 @@
 #include <GL/glu.h>
 
 #include "mugen.h"
+#include "options_ext.h"
 
 /* ---- coordinates ---- */
 
@@ -181,6 +182,9 @@ int Video_SetMode(int game_width, int game_height, int width, int height, int de
         SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, (flags & VIDEO_HWBLIT) ? 1 : 0);
+        /* MUGEN-UNLEASHED (Options > Video > MSAA): a multisampled window, taken the next time the mode is created */
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, g_optExt.msaa >= 2);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, g_optExt.msaa >= 2 ? g_optExt.msaa : 0);
         if ((flags & VIDEO_RESIZABLE) && !(flags & VIDEO_FULLSCREEN)) {
             sdl_flags = SDL_OPENGL | SDL_RESIZABLE;
         }

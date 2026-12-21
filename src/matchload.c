@@ -16,6 +16,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "options_ext.h"
 #include "stage_coverage.h"
 #include "render/render_scale.h"
 #ifdef MUGEN_PLATFORM_ANDROID
@@ -1593,12 +1594,16 @@ void Match_NextRound(void)
         }
         ts = &g->teams[t];
         if (ts->cur_member + 1 < ts->member_count) {
-            g_gfxClear(0);
             g = g_game;
+            if (g_optExt.turns_loading) {
+                /* Turns Loading: the black loading screen while the next fighter loads (off: the last frame stays) */
+                g_gfxClear(0);
+                g = g_game;
+            }
             g->frame_skip_count = 0;
             g->skip_draw = 0;
             Timer_ResetFrame();
-            Screen_Present();
+            if (g_optExt.turns_loading) Screen_Present();
             ts->cur_member++;
             RotateOffline(t);
             Team_ReloadMember(t);
@@ -1692,6 +1697,24 @@ void Match_Start(void)
             g->teams[1].wins_needed = g->teams[0].member_count;
         }
         g->teams[1].draws_max = 0;
+    }
+    {
+        /* MUGEN-UNLEASHED (Options): Win Rounds for Single, Simul and Turns. Never online: both peers must agree. */
+        int online = 0, t2;
+        int turns = g->teams[0].member_count >= 2 || g->teams[1].member_count >= 2;
+        int simul = !turns && (g->teams[0].members[0].mode == TEAM_SIMUL || g->teams[1].members[0].mode == TEAM_SIMUL);
+#ifdef MUGEN_PLATFORM_ANDROID
+        online = g_onlineQuickVs != 0;
+#endif
+        for (t2 = 0; t2 < 2; t2++) {
+            TeamSel *ts = &g->teams[t2];
+            int other = g->teams[1 - t2].member_count;
+            if (turns) {
+                if (other >= 2) ts->wins_needed = OptionsExt_RoundsFor(&g_optExt, 2, ts->wins_needed, online);
+            } else {
+                ts->wins_needed = OptionsExt_RoundsFor(&g_optExt, simul ? 1 : 0, ts->wins_needed, online);
+            }
+        }
     }
     /* the strength of each team: characters per needed win, simul teams scaled by Team.1VS2Life */
     r0 = (float)((double)g->teams[0].members[0].count / g->teams[0].wins_needed);

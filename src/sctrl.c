@@ -37,6 +37,7 @@
  *   name every parameter "zoom.<name>".
  */
 #include "mugen.h"
+#include "options_ext.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "rollback_audio.h"
 RbAudio g_onlineAudio;
@@ -3398,6 +3399,8 @@ void PlaySnd_Run(PlaySndParams *ps, Player *p, StateCtrl *sc)
     Sound_SetSlotVolume(slot, volume);
     Sound_SetSlotPan(slot, pan);
     Sound_SetSlotLoop(slot, loop != 0);
+    /* a fighter's voice in the intro or after the KO ducks the BGM (Audio Ducking) */
+    if (!loop && (g->round_state == 0 || g->round_state == 1 || g->round_state == 4)) Audio_VoiceStarted();
     Sound_PlaySlot(slot);
 }
 

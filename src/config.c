@@ -4,7 +4,10 @@
  * Config_Load reads the whole file at start-up; Options_Load/Options_Save
  * handle the part the options screen edits ([Options], volumes, keys).
  */
+#include "options_ext.h"
 #include "mugen.h"
+
+static void Config_ReadOptionsExt(Ini *ini);
 
 #define CONFIG_PATH "data/mugen.cfg"
 
@@ -523,6 +526,7 @@ int Config_Load(void)
     Config_FillUnassigned(g->joy_keys_active[1], JOY_NONE);
     Config_FillUnassigned(g->joy_keys[0], JOY_NONE);
     Config_FillUnassigned(g->joy_keys[1], JOY_NONE);
+    Config_ReadOptionsExt(ini);
     Ini_Free(ini);
 
     /* Clear FirstRun once it has been seen. */
@@ -669,6 +673,81 @@ static void Options_VideoWrite(Ini *ini)
 }
 #endif
 
+
+/* MUGEN-UNLEASHED: reads the extra Options values (options_ext.h) from an open mugen.cfg. */
+static void Config_ReadOptionsExt(Ini *ini)
+{
+    OptionsExt *o = &g_optExt;
+
+    OptionsExt_SetDefaults(o);
+    if (Ini_SelectGroup(ini, "Options") != -1) {
+        Ini_GetInt(ini, "WinRounds", &o->win_rounds);
+        Ini_GetInt(ini, "WinRounds.Simul", &o->win_rounds_simul);
+        Ini_GetInt(ini, "WinRounds.Turns", &o->win_rounds_turns);
+        Ini_GetInt(ini, "VSLoading", &o->vs_loading);
+        Ini_GetInt(ini, "TurnsLoading", &o->turns_loading);
+    }
+    if (Ini_SelectGroup(ini, "Sound") != -1) {
+        Ini_GetInt(ini, "AudioDucking", &o->audio_ducking);
+        Ini_GetInt(ini, "StereoEffects", &g_game->stereo_effects);
+        Ini_GetInt(ini, "PanningWidth", &g_game->panning_width);
+    }
+    if (Ini_SelectGroup(ini, "Video") != -1) {
+        Ini_GetInt(ini, "MSAA", &o->msaa);
+        Ini_GetInt(ini, "Shaders", &o->shaders);
+        Ini_GetInt(ini, "VRetrace", &g_game->vretrace);
+    }
+    OptionsExt_Clamp(o);
+    g_game->stereo_effects = g_game->stereo_effects != 0;
+    if (g_game->panning_width < OPT_PANNING_MIN) g_game->panning_width = OPT_PANNING_MIN;
+    if (g_game->panning_width > OPT_PANNING_MAX) g_game->panning_width = OPT_PANNING_MAX;
+    o->vsync = g_game->vretrace != 0;
+}
+
+/* Replaces a key, or adds it right after the group header when the file does not have it yet. */
+static void Options_ExtSet(Ini *ini, const char *key, int value)
+{
+    char text[16];
+
+    snprintf(text, sizeof(text), "%d", value);
+    if (Ini_FindKeyLine(ini, key) >= 0) {
+        if (Ini_SetValuef(ini, key, "%s", text) != 1)
+            Error_Fatal("Unable to save %s", key);
+        return;
+    }
+    char **header = &ini->src->src_lines[ini->src->line_map[ini->group_line - 1]];
+    size_t size = strlen(*header) + strlen(key) + strlen(text) + 5;
+    char *updated = malloc(size);
+    if (!updated) Error_Fatal("Unable to save %s", key);
+    snprintf(updated, size, "%s\n%s = %s", *header, key, text);
+    free(*header);
+    *header = updated;
+}
+
+/* Writes the extra Options values back (called by Options_Save). */
+static void Options_ExtWrite(Ini *ini)
+{
+    const OptionsExt *o = &g_optExt;
+
+    if (Ini_SelectGroup(ini, "Options") != -1) {
+        Options_ExtSet(ini, "WinRounds", o->win_rounds);
+        Options_ExtSet(ini, "WinRounds.Simul", o->win_rounds_simul);
+        Options_ExtSet(ini, "WinRounds.Turns", o->win_rounds_turns);
+        Options_ExtSet(ini, "VSLoading", o->vs_loading);
+        Options_ExtSet(ini, "TurnsLoading", o->turns_loading);
+    }
+    if (Ini_SelectGroup(ini, "Sound") != -1) {
+        Options_ExtSet(ini, "AudioDucking", o->audio_ducking);
+        Options_ExtSet(ini, "StereoEffects", g_game->stereo_effects != 0);
+        Options_ExtSet(ini, "PanningWidth", g_game->panning_width);
+    }
+    if (Ini_SelectGroup(ini, "Video") != -1) {
+        Options_ExtSet(ini, "MSAA", o->msaa);
+        Options_ExtSet(ini, "Shaders", o->shaders);
+        Options_ExtSet(ini, "VRetrace", o->vsync);
+    }
+}
+
 /* 0x0045F100: option defaults; the volume percentages come from the configured volumes. */
 void Options_SetDefaults(void)
 {
@@ -678,6 +757,10 @@ void Options_SetDefaults(void)
     g->life = 100;
     g->time = 99;
     g->option_game_speed = 0;
+    OptionsExt_SetDefaults(&g_optExt);
+    g->stereo_effects = 1;
+    g->panning_width = 160;
+    g->vretrace = g_optExt.vsync;
     g->master_volume_pct = (int)(g->master_volume + 0.5);
     g->wav_volume_pct = (int)(g->wav_volume + 0.5);
     g->bgm_volume_pct = (int)(g->bgm_volume + 0.5);
@@ -798,6 +881,7 @@ void Options_Load(void)
 #if defined(MUGEN_PLATFORM_ANDROID)
     Options_VideoReadIni(ini);
 #endif
+    Config_ReadOptionsExt(ini);
     Ini_Free(ini);
     Input_InitPads();
     if (!Input_Remap()) {
@@ -872,6 +956,7 @@ void Options_Save(void)
     Options_SaveKeys(ini, "p2 keys", g_game->keys[1], KEY_NONE);
     Options_SaveKeys(ini, "p1 joystick", g_game->joy_keys[0], JOY_NONE);
     Options_SaveKeys(ini, "p2 joystick", g_game->joy_keys[1], JOY_NONE);
+    Options_ExtWrite(ini);
 #if defined(MUGEN_PLATFORM_ANDROID)
     Options_VideoWrite(ini);
 #endif

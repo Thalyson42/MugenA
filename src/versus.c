@@ -14,6 +14,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "options_ext.h"
 #include "render/render_scale.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
@@ -529,6 +530,11 @@ int Versus_Run(void)
         return 11;
     }
 #endif
+    if (!g_optExt.vs_loading) {
+        /* VS Screen Loading off: no VS screen; Match_Run loads the match itself */
+        Log_Printf("VS screen skipped (VS Screen Loading is off).\n");
+        return 11;
+    }
     if (g_game->precache_enabled) {
         int side;
         for (side = 0; side < 2; side++) {

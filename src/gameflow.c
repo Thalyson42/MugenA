@@ -12,6 +12,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "options_ext.h"
 #include "pausemenu.h"
 #if defined(MUGEN_PLATFORM_ANDROID)
 #include "online.h"
@@ -428,6 +429,7 @@ int Match_End(ScreenLoop *screen, void *state)
         Log_Printf("Avg frame rate: %.2f\n\n", Gf_UintToDouble(drawn) * g_timerTicksPerSecond / Gf_UintToDouble(ticks));
     }
     ((MatchState *)state)->unused_00 = 0;
+    Audio_DuckRelease();
     return 1;
 }
 

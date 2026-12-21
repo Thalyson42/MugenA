@@ -15,6 +15,7 @@
 #include "mugen.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
+#include "options_ext.h"
 #endif
 #include "render/gles_gl.h"
 
@@ -738,7 +739,7 @@ static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float 
         s_gpu->SetTarget(0, g_videoWidth, g_videoHeight);
         s_gpu->ClearWindow();
         unsigned tex = ((GlTex *)spr->pixels)->id;
-        if ((g_onlineQuickVs || g_androidAdaptScreen == FORMAT_SMART || g_androidAdaptScreen == FORMAT_19_5_9 || g_androidAdaptScreen == FORMAT_16_9)) {
+        if (g_optExt.shaders && (g_onlineQuickVs || g_androidAdaptScreen == FORMAT_SMART || g_androidAdaptScreen == FORMAT_19_5_9 || g_androidAdaptScreen == FORMAT_16_9)) {
             Gles_Edge(tex, 0, 0, x, h, 1, 0);
             Gles_Edge(tex, x+w, 0, g_videoWidth-x-w, h, 1, 1);
             Gles_Edge(tex, 0, 0, w, y, 0, 0);

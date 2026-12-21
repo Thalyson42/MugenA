@@ -15,6 +15,7 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#include "options_ext.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
 #include "pad_menu.h"
@@ -650,22 +651,25 @@ static int *Options_Value(GameVars *g, int n)
     /* MUGEN-UNLEASHED (D-070, D-073): the Android menu has "Touch Config" (no GameVars slot) after "Input Config"; the items after
      * it are one place down; "Video Config" uses the slot of the old "Load/Save" item, which nothing changes. */
     static int s_touch_none;
-    if (n == OPTIONS_TOUCH_CONFIG || n == OPTIONS_GAME_FOLDER || n == OPTIONS_ABOUT) {     /* D-078, D-079: no slot either */
+    if (n == OPTIONS_TOUCH_CONFIG || n == OPTIONS_EXTRA_CONFIG || n == OPTIONS_GAME_FOLDER || n == OPTIONS_ABOUT) {     /* D-078, D-079: no slot either */
         s_touch_none = 0;
         return &s_touch_none;
     }
-    if (n > OPTIONS_ABOUT) {
-        n -= 3;
-    } else if (n > OPTIONS_GAME_FOLDER) {
-        n -= 2;
-    } else if (n > OPTIONS_TOUCH_CONFIG) {
-        n--;
-    }
+    /* every item without a slot before n moves it one place down */
+    n -= (n > OPTIONS_TOUCH_CONFIG) + (n > OPTIONS_EXTRA_CONFIG) + (n > OPTIONS_GAME_FOLDER) + (n > OPTIONS_ABOUT);
 #endif
     return (int *)((char *)g + offsetof(GameVars, difficulty)) + n;
 }
 
 #if defined(MUGEN_PLATFORM_ANDROID)
+/* applies an Extra Config value that acts at once (VSync); MSAA waits for the next video mode */
+static void Options_ExtApply(int id)
+{
+    if (id == OPT_VSYNC) {
+        g_game->vretrace = g_optExt.vsync;
+        Video_SetVRetrace(g_optExt.vsync);
+    }
+}
 extern int Mugen_AndroidPadCount(void);          /* mugen_android_stub.c: gamepads Android reports */
 extern void Mugen_AndroidOpenControls(int mode); /* the app's Controls screen over the game: 1 = touch only, 2 = gamepad only */
 extern const char *Mugen_AndroidVersionName(void); /* D-079: the app's version name, for the About screen */
@@ -743,6 +747,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     st->main_items[OPTIONS_TOUCH_CONFIG] = "Touch Config";
     st->main_items[OPTIONS_VIDEO_CONFIG] = "Video Config";
+    st->main_items[OPTIONS_EXTRA_CONFIG] = "Extra Config";
     st->main_items[OPTIONS_GAME_FOLDER] = "Choose Game Folder";
     st->main_items[OPTIONS_ABOUT] = "About";
 #endif
@@ -772,6 +777,16 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->video_items[2] = "Screen Format";
     st->video_items[3] = "Return to Options";
     st->menus[OPTIONS_MENU_VIDEO] = st->video_items;
+    {
+        static const char *const names[OPT_COUNT] = {
+            "Win Rounds", "VS Screen Loading", "Turns Loading", "Win Rounds Simul", "Win Rounds Turns",
+            "Audio Ducking", "Stereo Effects", "Panning Range", "MSAA", "Shaders", "VSync"
+        };
+        int e;
+        for (e = 0; e < OPT_COUNT; e++) st->extra_items[e] = names[e];
+        st->extra_items[OPT_COUNT] = "Return to Options";
+    }
+    st->menus[OPTIONS_MENU_EXTRA] = st->extra_items;
     st->menus[OPTIONS_MENU_ABOUT] = st->main_items;     /* never listed: the About screen draws its own text */
     Options_VideoRead();
 #endif
@@ -979,18 +994,25 @@ typedef struct {
 } OptionLink;
 
 enum { TAB_GAME, TAB_TEAM, TAB_SOUND, TAB_INPUT, TAB_VIDEO, TAB_SYSTEM, TAB_COUNT };
-static const OptionLink option_tabs[TAB_COUNT][6] = {
+#define OPTION_ROWS_MAX 8
+#define OPTION_ROWS_VISIBLE 5
+static const OptionLink option_tabs[TAB_COUNT][OPTION_ROWS_MAX + 1] = {
     {{"Difficulty", OPTIONS_MENU_MAIN, OPTIONS_DIFFICULTY}, {"Life", OPTIONS_MENU_MAIN, OPTIONS_LIFE},
-     {"Time Limit", OPTIONS_MENU_MAIN, OPTIONS_TIME}, {"Game Speed", OPTIONS_MENU_MAIN, OPTIONS_GAME_SPEED}},
+     {"Time Limit", OPTIONS_MENU_MAIN, OPTIONS_TIME}, {"Game Speed", OPTIONS_MENU_MAIN, OPTIONS_GAME_SPEED},
+     {"Win Rounds", OPTIONS_MENU_EXTRA, OPT_WIN_ROUNDS}, {"VS Screen Loading", OPTIONS_MENU_EXTRA, OPT_VS_LOADING},
+     {"Turns Loading", OPTIONS_MENU_EXTRA, OPT_TURNS_LOADING}},
     {{"Single vs Simul", OPTIONS_MENU_TEAM, 0}, {"If player KO", OPTIONS_MENU_TEAM, 1},
-     {"Team defaults", OPTIONS_MENU_TEAM, 2}},
+     {"Win Rounds Simul", OPTIONS_MENU_EXTRA, OPT_WIN_ROUNDS_SIMUL},
+     {"Win Rounds Turns", OPTIONS_MENU_EXTRA, OPT_WIN_ROUNDS_TURNS}, {"Team defaults", OPTIONS_MENU_TEAM, 2}},
     {{"Master", OPTIONS_MENU_MAIN, OPTIONS_MASTER_VOLUME}, {"Wave SFX", OPTIONS_MENU_MAIN, OPTIONS_WAV_VOLUME},
-     {"BGM", OPTIONS_MENU_MAIN, OPTIONS_BGM_VOLUME}},
+     {"BGM", OPTIONS_MENU_MAIN, OPTIONS_BGM_VOLUME}, {"Audio Ducking", OPTIONS_MENU_EXTRA, OPT_AUDIO_DUCKING},
+     {"Stereo Effects", OPTIONS_MENU_EXTRA, OPT_STEREO_EFFECTS}, {"Panning Range", OPTIONS_MENU_EXTRA, OPT_PANNING_RANGE}},
     {{"Key Config", OPTIONS_MENU_INPUT, 0}, {"Joystick", OPTIONS_MENU_INPUT, 1},
      {"Joystick Config", OPTIONS_MENU_INPUT, 2}, {"Touch Config", OPTIONS_MENU_MAIN, OPTIONS_TOUCH_CONFIG},
      {"Reset joystick", OPTIONS_MENU_INPUT, 3}},
     {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1},
-     {"Screen Format", OPTIONS_MENU_VIDEO, 2}},
+     {"Screen Format", OPTIONS_MENU_VIDEO, 2}, {"MSAA", OPTIONS_MENU_EXTRA, OPT_MSAA},
+     {"Shaders", OPTIONS_MENU_EXTRA, OPT_SHADERS}, {"VSync", OPTIONS_MENU_EXTRA, OPT_VSYNC}},
     {{"Game Folder", OPTIONS_MENU_MAIN, OPTIONS_GAME_FOLDER}, {"About", OPTIONS_MENU_MAIN, OPTIONS_ABOUT},
      {"Default Values", OPTIONS_MENU_MAIN, OPTIONS_DEFAULTS}, {"Return to Main Menu", OPTIONS_MENU_MAIN, OPTIONS_RETURN}}
 };
@@ -1137,7 +1159,7 @@ static int Options_NavigateTabs(OptionsState *st, int input, int *key)
     st->menu = row->menu;
     st->cursor[0] = st->cursor[1] = row->item;
     if ((row->menu == OPTIONS_MENU_TEAM && row->item < 2) ||
-        (row->menu == OPTIONS_MENU_INPUT && row->item == 1))
+        (row->menu == OPTIONS_MENU_INPUT && row->item == 1) || row->menu == OPTIONS_MENU_EXTRA)
         input &= ~confirm;
     return input & (confirm | SCREEN_IN_LEFT | SCREEN_IN_RIGHT);
 }
@@ -1191,7 +1213,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->row_h = st->line_gap + st->line_h;
         st->item_count = OPTIONS_MAIN_COUNT;
 #if defined(MUGEN_PLATFORM_ANDROID)
-        st->box_h = st->line_h + st->row_h * 17;    /* 15 items and 2 gaps ("Touch Config", "Choose Game Folder" and "About" are new, "Video Config" replaces "Load/Save") */
+        st->box_h = st->line_h + st->row_h * 18;    /* 16 items and 2 gaps ("Touch Config", "Choose Game Folder" and "About" are new, "Video Config" replaces "Load/Save") */
 #else
         st->box_h = st->line_h + st->row_h * 14;
 #endif
@@ -1222,6 +1244,14 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->box_h = st->line_h + st->row_h * 6;
         st->columns = 1;
         st->box_w = st->char_w * 32;
+        st->value_x = st->box_w;
+        break;
+    case OPTIONS_MENU_EXTRA:
+        st->item_count = OPT_COUNT + 1;
+        st->row_h = st->line_gap + st->line_h;
+        st->box_h = st->line_h + st->row_h * (OPT_COUNT + 3);   /* the items, a gap and the title row */
+        st->columns = 1;
+        st->box_w = st->char_w * 34;
         st->value_x = st->box_w;
         break;
 #endif
@@ -1320,6 +1350,10 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         case OPTIONS_VIDEO_CONFIG:
             Title_PlaySnd(oi->done_snd);
             Options_EnterMenu(st, OPTIONS_MENU_VIDEO);
+            break;
+        case OPTIONS_EXTRA_CONFIG:
+            Title_PlaySnd(oi->done_snd);
+            Options_EnterMenu(st, OPTIONS_MENU_EXTRA);
             break;
         case OPTIONS_TOUCH_CONFIG:
             /* MUGEN-UNLEASHED (D-073): only the touch controls, in the app's Controls screen over the game */
@@ -1506,6 +1540,29 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         }
         break;
     }
+
+    case OPTIONS_MENU_EXTRA: {
+        /* MUGEN-UNLEASHED: Extra Config. Left/right change the value now; the screen saves them when it is left. */
+        int item = cursor[side];
+        if ((left || right) && item < OPT_COUNT) {
+            OptionsExt_Step(&g_optExt, item, right ? 1 : -1, &g_game->stereo_effects, &g_game->panning_width);
+            Options_ExtApply(item);
+        }
+        if (key == SDLK_ESCAPE || g_quitRequested) {
+            cursor[side] = OPT_COUNT;
+            st->accept = 1;
+        }
+        if (!st->accept) {
+            break;
+        }
+        if (cursor[side] == OPT_COUNT) {
+            Title_PlaySnd(oi->cancel_snd);
+            Options_ReturnToMain(st);
+        } else {
+            st->accept = 0;
+        }
+        break;
+    }
 #endif
 
     case OPTIONS_MENU_TEAM: {
@@ -1655,6 +1712,8 @@ static const char *Options_Hint(int menu, int col, int item)
 #if defined(MUGEN_PLATFORM_ANDROID)
     else if (menu == OPTIONS_MENU_VIDEO && item == 3) {
         return BACK_HINT;
+    } else if (menu == OPTIONS_MENU_EXTRA && item == OPT_COUNT) {
+        return BACK_HINT;
     }
 #endif
     return NULL;
@@ -1677,6 +1736,8 @@ static int Options_HasGap(int menu, int item)
 #if defined(MUGEN_PLATFORM_ANDROID)
     case OPTIONS_MENU_VIDEO:
         return item == 3;
+    case OPTIONS_MENU_EXTRA:
+        return item == OPT_COUNT;
 #endif
     }
     return 0;
@@ -1697,6 +1758,11 @@ static int Options_TabValue(const OptionLink *row, int side, char text[64])
         case OPTIONS_GAME_SPEED: return (v + 9) * 20 / 18;
         default: return (v + 1) * 20 / 102;
         }
+    }
+    if (row->menu == OPTIONS_MENU_EXTRA) {
+        int v = OptionsExt_Get(&g_optExt, i, g_game->stereo_effects, g_game->panning_width);
+        OptionsExt_Text(i, v, text, 64);
+        return OptionsExt_Level(i, v);
     }
     if (row->menu == OPTIONS_MENU_TEAM) {
         if (i == 0) {
@@ -1748,16 +1814,22 @@ static void Options_DrawTabs(OptionsState *st)
     MotifUI_Art(30, ui->entered ? ui->tab : TAB_COUNT, 355, 0);
     MotifUI_Art(35, 0, 1034, 600);
     MotifUI_MenuHints();
-    int n = ui->entered ? Options_RowCount(ui->tab) : 0;
+    int total = ui->entered ? Options_RowCount(ui->tab) : 0;
+    /* more rows than fit: a window of OPTION_ROWS_VISIBLE rows follows the focused one */
+    int n = total > OPTION_ROWS_VISIBLE ? OPTION_ROWS_VISIBLE : total;
+    int first = total > n ? ui->row - n / 2 : 0;
+    if (first > total - n) first = total - n;
+    if (first < 0) first = 0;
     float cx = ui->center_x, k = ui->width / 572.0f;
     float spacing = ui->spacing;
     if (n > 4) {
         k *= .85f;
         spacing *= .75f;
     }
-    for (int i = 0; i < n; i++) {
+    for (int w = 0; w < n; w++) {
+        int i = first + w;
         const OptionLink *row = &option_tabs[ui->tab][i];
-        float y = ui->center_y + (i - (n - 1) * .5f) * spacing;
+        float y = ui->center_y + (w - (n - 1) * .5f) * spacing;
         int focused = i == ui->row;
         char value[64];
         int level = Options_TabValue(row, ui->side, value);
@@ -1769,6 +1841,11 @@ static void Options_DrawTabs(OptionsState *st)
             MotifUI_Text(value, cx + 110*k, y - k, 144*k, 32*k, focused ? 1 : 2);
             if (focused) MotifUI_Meter(level);
         }
+    }
+    if (total > n) {
+        char more[24];
+        snprintf(more, sizeof more, "%d / %d", ui->row + 1, total);
+        MotifUI_Text(more, 1000, 560, 120, 22, 0);
     }
     if (ui->entered && ui->tab == TAB_VIDEO) {
         static const char *const tips[FORMAT_COUNT] = {
@@ -1865,6 +1942,8 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
 #if defined(MUGEN_PLATFORM_ANDROID)
     } else if (menu == OPTIONS_MENU_VIDEO) {
         title = "VIDEO CONFIG";
+    } else if (menu == OPTIONS_MENU_EXTRA) {
+        title = "EXTRA CONFIG";
     } else if (menu == OPTIONS_MENU_ABOUT) {
         title = "ABOUT";
 #endif
@@ -1967,6 +2046,11 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                     r = 0x90;
                 }
 #if defined(MUGEN_PLATFORM_ANDROID)
+            } else if (menu == OPTIONS_MENU_EXTRA) {
+                if (i < OPT_COUNT) {
+                    OptionsExt_Text(i, OptionsExt_Get(&g_optExt, i, g_game->stereo_effects, g_game->panning_width),
+                                    text, sizeof(text));
+                }
             } else if (menu == OPTIONS_MENU_VIDEO) {
                 if (i == 0) {
                     strcpy(text, Options_VideoRendererName(g_androidVideoRenderer));

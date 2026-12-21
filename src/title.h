@@ -112,7 +112,8 @@ enum {
     ,
     OPTIONS_MENU_VIDEO = 3,         /* MUGEN-UNLEASHED (D-070): renderer and resolution */
     OPTIONS_MENU_ABOUT = 4,         /* MUGEN-UNLEASHED (D-079): the app's "About" text */
-    OPTIONS_MENU_COUNT = 5
+    OPTIONS_MENU_EXTRA = 5,         /* MUGEN-UNLEASHED: Extra Config (options_ext.h): rounds, loading, sound and video extras */
+    OPTIONS_MENU_COUNT = 6
 #else
     ,
     OPTIONS_MENU_COUNT = 3
@@ -137,12 +138,13 @@ enum {
     OPTIONS_TOUCH_CONFIG = 8,
     OPTIONS_TEAM_CONFIG = 9,
     OPTIONS_VIDEO_CONFIG = 10,
-    OPTIONS_GAME_FOLDER = 11,       /* MUGEN-UNLEASHED (D-078): "Choose Game Folder", no GameVars slot either */
+    OPTIONS_EXTRA_CONFIG = 11,      /* MUGEN-UNLEASHED: "Extra Config", no GameVars slot either */
+    OPTIONS_GAME_FOLDER = 12,       /* MUGEN-UNLEASHED (D-078): "Choose Game Folder", no GameVars slot either */
     OPTIONS_LOAD_SAVE = -1,
-    OPTIONS_DEFAULTS = 12,
-    OPTIONS_ABOUT = 13,             /* MUGEN-UNLEASHED (D-079): "About", the last item before "Return to Main Menu" */
-    OPTIONS_RETURN = 14,
-    OPTIONS_MAIN_COUNT = 15
+    OPTIONS_DEFAULTS = 13,
+    OPTIONS_ABOUT = 14,             /* MUGEN-UNLEASHED (D-079): "About", the last item before "Return to Main Menu" */
+    OPTIONS_RETURN = 15,
+    OPTIONS_MAIN_COUNT = 16
 #else
     OPTIONS_TEAM_CONFIG = 8,
     OPTIONS_LOAD_SAVE = 9,
@@ -187,6 +189,7 @@ typedef struct OptionsState {
     const char **menus[OPTIONS_MENU_COUNT];     /* 0xD0 item names by OPTIONS_MENU_* */
 #if defined(MUGEN_PLATFORM_ANDROID)
     const char *video_items[4];     /* MUGEN-UNLEASHED (D-070) */
+    const char *extra_items[13];    /* MUGEN-UNLEASHED: OPT_COUNT values + "Return to Options" */
 #endif
 } OptionsState;
 MUGEN_ASSERT_OFFSET(OptionsState, skip_draw, 0x34);
