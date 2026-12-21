@@ -388,10 +388,12 @@ int Versus_End(ScreenLoop *screen, void *state)
 /* 0x00460140: any button fades out (fadeout.time). */
 int Versus_Update(ScreenLoop *screen, void *state)
 {
-    /* Android maps B to Escape on VS. A campaign's loading screen can be
-     * skipped without sending the player back to character selection. */
 #ifdef MUGEN_PLATFORM_ANDROID
-    if ((g_game->arcade_side || g_game->survival_side) && screen->key == 27 && !g_quitRequested) {
+    /* Android maps B to Escape on VS. Treat it as a loading-screen skip
+     * in campaigns, Training and Watch. */
+    int mode = g_game->game_mode;
+    if (screen->key == SDLK_ESCAPE && !g_quitRequested &&
+        (g_game->arcade_side || g_game->survival_side || mode == GAME_MODE_TRAINING || mode == GAME_MODE_WATCH)) {
         screen->done = 0;
         screen->key = 0;
         screen->input |= SCREEN_IN_CONFIRM;

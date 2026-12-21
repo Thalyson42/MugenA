@@ -192,20 +192,25 @@ static void test_composite_stages(void)
     g_androidAdaptScreen=FORMAT_SMART;
 }
 
-static void test_campaign_screens(void)
+static void test_versus_loading(void)
 {
     const int modes[] = {GAME_MODE_ARCADE, GAME_MODE_TEAM_ARCADE, GAME_MODE_TEAM_COOP,
-                         GAME_MODE_SURVIVAL, GAME_MODE_SURVIVAL_COOP};
-    for (int i = 0; i < 5; ++i) {
+                         GAME_MODE_SURVIVAL, GAME_MODE_SURVIVAL_COOP,
+                         GAME_MODE_TRAINING, GAME_MODE_WATCH};
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
         game.game_mode = modes[i];
         game.arcade_side = i < 3;
-        game.survival_side = i >= 3;
-        game.arcade_order_wins = 1;
+        game.survival_side = i == 3 || i == 4;
         game.vs_screen.fadeout_time = 10;
         ScreenLoop vs = {.kind = 9, .input = SCREEN_IN_BACK};
         Screen_MenuInput(&vs);
         CHECK(vs.key == 27);
         vs.done = 1;   /* The common screen reader marks cancellation. */
+        Versus_Update(&vs, NULL);
+        CHECK(!vs.done && vs.fade_out);
+        vs.input = SCREEN_IN_BACK;
+        Screen_MenuInput(&vs);
+        vs.done = 1;
         Versus_Update(&vs, NULL);
         CHECK(!vs.done && vs.fade_out);
         vs.key = 27;
@@ -215,6 +220,18 @@ static void test_campaign_screens(void)
         g_quitRequested = 0;
     }
 
+    game.game_mode = GAME_MODE_VERSUS;
+    ScreenLoop versus = {.kind = 9, .input = SCREEN_IN_BACK};
+    Screen_MenuInput(&versus);
+    versus.done = 1;
+    Versus_Update(&versus, NULL);
+    CHECK(versus.done && !versus.fade_out);
+    memset(&game, 0, sizeof(game));
+}
+
+static void test_campaign_result(void)
+{
+    game.arcade_order_wins = 1;
     game.survival_side = 2;
     game.player_sides[0] = 0;
     game.player_sides[1] = 1;
@@ -246,7 +263,8 @@ static void test_campaign_screens(void)
 
 int main(void)
 {
-    test_campaign_screens();
+    test_versus_loading();
+    test_campaign_result();
     test_coverage_geometry();
     test_composite_stages();
     Sprite art = {.w=320, .h=240};
