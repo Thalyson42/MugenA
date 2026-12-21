@@ -202,11 +202,12 @@ typedef struct NpSession {
     int transferring;
     unsigned host_recoveries;
     unsigned resync_attempts, resync_successes;
-    int32_t recovery_base, recovery_frame;
+    int32_t recovery_base, recovery_frame, recovery_wait_frame;
     uint32_t recovery_base_hash, recovery_hash, recovery_started, recovery_sent;
     uint32_t transfer_hash;
     uint16_t transfer_words, transfer_chunks;
     uint8_t transfer_seen[NP_STATE_CHUNKS];
+    const char *desync_reason;  /* local diagnostic, never sent over the network */
     int32_t desync_frame;       /* first checkpoint whose hash differed */
     int32_t desync_after;       /* last checkpoint that still matched: the divergence is in (desync_after, desync_frame] */
     NpMatchConfig cfg;          /* host: what it offers; guest: what it received */

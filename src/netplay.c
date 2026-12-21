@@ -489,9 +489,10 @@ static void SendPick(NpSession *s, uint32_t now)
 
 /* Both sides replay their own snapshots. Only checkpoint numbers and hashes
  * cross the network until replay fails. Repeated requests get the cached answer. */
-static void EndDesync(NpSession *s, int32_t base, int32_t frame)
+static void EndDesync(NpSession *s, int32_t base, int32_t frame, const char *reason)
 {
     uint8_t packet[HDR + 8], *p = packet;
+    s->desync_reason = reason;
     s->desync_after = base;
     s->desync_frame = frame;
     s->resyncing = 0;
@@ -534,7 +535,7 @@ static int StartRecovery(NpSession *s, int32_t base, int32_t frame, uint32_t now
         !Rb_FrameHash(s->rb, base, &s->recovery_base_hash) ||
         !Rb_Recover(s->rb, base, frame) ||
         !Rb_FrameHash(s->rb, frame, &s->recovery_hash)) {
-        EndDesync(s, base, frame);
+        EndDesync(s, base, frame, "local replay unavailable");
         return 0;
     }
     s->transferring = 0;
@@ -542,6 +543,7 @@ static int StartRecovery(NpSession *s, int32_t base, int32_t frame, uint32_t now
     memset(s->transfer_seen, 0, sizeof(s->transfer_seen));
     s->resync_attempts++;
     s->resyncing = 1;
+    s->recovery_wait_frame = 0;
     s->recovery_base = base;
     s->recovery_frame = frame;
     s->recovery_started = now;
@@ -583,21 +585,30 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count,
     uint32_t result = G32(&p);
     if (frame <= 0 || frame % NP_CHECKPOINT_EVERY || base < 0 ||
         base >= frame || base % NP_CHECKPOINT_EVERY) return;
-    if (s->resync_attempts && frame == s->recovery_frame && !s->resyncing) {
+    if (s->resync_successes && frame <= s->last_cp_checked && frame == s->recovery_frame &&
+        base == s->recovery_base && base_hash == s->recovery_base_hash && !s->resyncing) {
         /* One acknowledgement covers the whole retransmitted burst. */
         if (!reply && (type != T_HOST_STATE || now - s->recovery_sent >= NP_RESEND_MS / 2))
             SendRecovery(s, 1, now);
         return;
     }
     if (s->state != NP_PLAYING || !s->rb || frame <= s->last_cp_checked) return;
-    if (reply && frame != s->recovery_frame) return;
+    int same = frame == s->recovery_frame && base == s->recovery_base;
+    if (reply && (!same || !s->resyncing)) return;
+    if (s->resyncing && !same) {
+        /* Reordered checkpoints can make both sides start recovery with
+         * different frames. The host keeps its proposal and the guest
+         * follows it, ignoring replies to the abandoned proposal. */
+        if (s->is_host || reply) return;
+        s->resyncing = 0;
+        s->recovery_wait_frame = frame;
+    }
     if (!s->resyncing) {
         if (reply || frame > s->rb->confirmed) return;
         if (!StartRecovery(s, base, frame, now)) return;
     }
-    if (s->recovery_frame != frame || s->recovery_base != base ||
-        s->recovery_base_hash != base_hash) {
-        EndDesync(s, base, frame);
+    if (s->recovery_base_hash != base_hash) {
+        EndDesync(s, base, frame, "recovery base hash differs");
         return;
     }
     if (s->recovery_hash != result) {
@@ -605,7 +616,7 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count,
          * Lost packets resend the same result without restarting the timer. */
         if (s->is_host && (s->rb->exported_count <= 0 ||
             s->rb->exported_count > RB_RECOVERY_WORDS)) {
-            EndDesync(s, base, frame);
+            EndDesync(s, base, frame, "host state unavailable");
             return;
         }
         if (!s->transferring) {
@@ -617,7 +628,7 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count,
         if (type != T_HOST_STATE) return;
         if (!CollectHostState(s, p, count, result)) return;
         if (!Rb_ApplyHostState(s->rb, frame, result, s->rb->exported, s->transfer_words)) {
-            EndDesync(s, base, frame);
+            EndDesync(s, base, frame, "host state could not be applied");
             return;
         }
         s->my_cp_hash = s->recovery_hash = result;
@@ -880,6 +891,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         if (len >= HDR + 8 && (s->state == NP_PLAYING || s->state == NP_REMATCH)) {
             s->desync_frame = (int32_t)G32(&p);
             s->desync_after = (int32_t)G32(&p);
+            s->desync_reason = "peer ended recovery";
             s->state = NP_DESYNC;
         }
         break;
@@ -1056,12 +1068,21 @@ void Np_Update(NpSession *s, uint32_t now)
     }
     if (s->resyncing) {
         if (now - s->recovery_started >= NP_RECOVERY_TIMEOUT_MS)
-            EndDesync(s, s->recovery_base, s->recovery_frame);
-        else if (now - s->recovery_sent >= NP_RESEND_MS)
-            SendRecovery(s, 0, now);
+            EndDesync(s, s->recovery_base, s->recovery_frame,
+                      s->transferring ? "host state timed out" : "replay agreement timed out");
+        else {
+            /* The other device may still need inputs to confirm the
+             * proposed frame before it can enter recovery. */
+            SendInputs(s, now);
+            if (now - s->recovery_sent >= NP_RESEND_MS) SendRecovery(s, 0, now);
+        }
         return;
     }
-    Checkpoints(s, now);
+    if (s->recovery_wait_frame && now - s->recovery_started >= NP_RECOVERY_TIMEOUT_MS) {
+        EndDesync(s, s->recovery_base, s->recovery_wait_frame, "host proposal not confirmed in time");
+        return;
+    }
+    if (!s->recovery_wait_frame) Checkpoints(s, now);
     if (s->resyncing) return;
     if (s->state != NP_PLAYING) return;
     SendInputs(s, now);

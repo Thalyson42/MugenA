@@ -267,8 +267,9 @@ static void LogDesync(void)
     const NpSession *np = &s_on.np;
     if (np->state != NP_DESYNC || np->desync_frame < 0) return;
     unsigned end = (unsigned)np->desync_frame;
-    Log_Printf("Online: %s session=%u desync=%u last_match=%d (input/state/time/life/power/last_hit)\n",
-               np->is_host ? "host" : "guest", np->session_id, end, np->desync_after);
+    Log_Printf("Online: %s session=%u desync=%u last_match=%d reason=%s (input/state/time/life/power/last_hit)\n",
+               np->is_host ? "host" : "guest", np->session_id, end, np->desync_after,
+               np->desync_reason ? np->desync_reason : "checkpoint mismatch");
     for (unsigned age = NP_CHECKPOINT_EVERY; age > 0; age--) {
         if (age > end + 1) continue;
         unsigned frame = end + 1 - age;
@@ -493,7 +494,7 @@ int Online_WaitingForPeer(void)
 int Online_CanLeave(void)
 {
     if (!s_on.active || !s_on.rb_ready || s_on.np.state != NP_PLAYING || s_on.snapshot_error) return 1;
-    return !s_on.np.resyncing && NpGroup_Delivered(&s_on.np) && s_on.rb.confirmed >= s_on.rb.frame - 1;
+    return !s_on.np.resyncing && !s_on.np.recovery_wait_frame && NpGroup_Delivered(&s_on.np) && s_on.rb.confirmed >= s_on.rb.frame - 1;
 }
 
 void Online_FeedPlayers(void)
@@ -600,7 +601,7 @@ void Online_DrawDiagnostics(void)
         snprintf(rollback, sizeof(rollback), "RB %u F", s_on.recent_depth);
     const char *sync = np->state == NP_DESYNC ? "DESYNC" :
                        np->state != NP_PLAYING || s_on.snapshot_error ? "ERROR" :
-                       np->resyncing ? "RESYNCING" :
+                       (np->resyncing || np->recovery_wait_frame) ? "RESYNCING" :
                        np->stalled || Now() - np->last_recv_ms > NP_STALL_WARN_MS ? "WAITING" :
                        np->last_cp_checked < 0 ? "CHECKING" : "SYNC OK";
     int warning = strcmp(sync, "SYNC OK") != 0;

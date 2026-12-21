@@ -476,6 +476,55 @@ static void TestRecoveryLimits(void)
     Release(&g);
 }
 
+static void TestCrossedRecovery(int guest_behind)
+{
+    Peer host, guest;
+    Chan ch;
+    NpMatchConfig cfg = BaseCfg();
+    cfg.delay = 3;
+    Reference(cfg.delay, cfg.seed);
+    now_ms = 1000;
+    Setup(&host, &guest, &ch, &cfg, &cfg);
+    Run(&host, &guest, 90);
+    Peer *peers[] = { &host, &guest };
+    int guest_frame = guest_behind ? 124 : 128;
+    for (int i = 0; i < 2; ++i) {
+        RbSession *rb = &peers[i]->rb;
+        int goal = i ? guest_frame : 128;
+        while (rb->frame <= goal) {
+            Rb_AddPeer(rb, 1-i, rb->frame, Toy_Script(1-i, rb->frame));
+            if (Rb_NeedsLocal(rb)) Rb_AddLocal(rb, Toy_Script(i, rb->next_local));
+            if (Rb_Advance(rb) != RB_OK) break;
+        }
+    }
+    CHECK(host.rb.confirmed == 128 && guest.rb.confirmed == guest_frame, "missed recovery setup");
+    if (host.rb.confirmed == 128 && guest.rb.confirmed == guest_frame) {
+        /* Two mismatching reports arrive at different checkpoints before
+         * either device receives the other's recovery proposal. */
+        memset(ch.line, 0, sizeof(ch.line));
+        ch.base_ms = 32;
+        host.np.last_cp_checked = 112;
+        guest.np.last_cp_checked = 96;
+        host.np.peer_cp_frame = 128;
+        guest.np.peer_cp_frame = 112;
+        host.np.peer_cp_hash = ref_hash[128] ^ 1;
+        guest.np.peer_cp_hash = ref_hash[112] ^ 1;
+        Np_Update(&host.np, now_ms);
+        Np_Update(&guest.np, now_ms);
+        CHECK(host.np.resyncing && guest.np.resyncing, "expected simultaneous recovery proposals");
+        ch.loss_pct = 15;
+        ch.jitter_ms = 25;
+        Run(&host, &guest, 180);
+        CHECK(host.np.state == NP_PLAYING && guest.np.state == NP_PLAYING,
+              "crossed recovery abandoned match (%d/%d)", host.np.state, guest.np.state);
+        CHECK(host.np.resync_successes == 1 && guest.np.resync_successes == 1 &&
+              host.np.last_cp_checked >= 256 && guest.np.last_cp_checked >= 256,
+              "crossed recovery did not converge");
+    }
+    Release(&host);
+    Release(&guest);
+}
+
 static void FinishFight(Peer *p)
 {
     Release(p);
@@ -989,6 +1038,8 @@ int main(void)
     TestSlowLoad();
     TestDesync();
     TestRecoveryLimits();
+    TestCrossedRecovery(0);
+    TestCrossedRecovery(1);
     TestHostState();
     TestRematch();
     TestUnevenFinish(0);
