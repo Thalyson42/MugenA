@@ -9,6 +9,7 @@
  * stay in double and are rounded to float where the original stores a float.
  */
 #include "mugen.h"
+#include "options_ext.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
 #endif
@@ -73,6 +74,7 @@ static void Rd_PlayFightSound(int group, int number)
     }
     if (Sound_PlayOnSlot(slot, snd, group, number, v) != -1) {
         g_sndSlots[slot].owner = -1;
+        Audio_VoiceStarted();       /* the announcer: the BGM ducks */
     }
 }
 
@@ -807,6 +809,8 @@ int Round_Tick(ScreenLoop *screen)
     int *run = g->player_tick;
     int px[65];
     int i;
+
+    Audio_DuckTick();
 
     if (screen->kind == 4 && g->match_has_result != 0 && screen->fade_out == 0) {
         screen->fade_out = 1;

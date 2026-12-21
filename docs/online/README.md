@@ -182,12 +182,23 @@ O host via EOS escolhe o atraso durante a seleção. O protocolo 16 permite recu
 
 ### Options
 
-| Categoria | Opções planejadas |
-| --- | --- |
-| **Game** | **VS Screen Loading** e **Turns Loading**, cada uma com ativação independente. **Win Rounds** define quantos rounds é preciso vencer em partidas Single no Arcade e no VS Mode. |
-| **Team** | **Win Rounds Simul** e **Win Rounds Turns** definem separadamente quantos rounds é preciso vencer em Simul e Turns no Team Arcade, Team Versus e Team Co-op. |
-| **Sound** | **Audio Ducking**, **Stereo Effects** e **Panning Range**. |
-| **Video** | **MSAA**, **Shaders** e **VSync**. |
+Implementadas em `feature/melhorias-options`, no Options clássico (submenu **Extra Config**) e no Options de vidro (linhas novas em cada categoria, com rolagem). Os valores ficam em `mugen.cfg`. **Validar em aparelhos:** áudio, MSAA, Shaders, VSync e a tela de vidro só foram verificados por compilação e testes de host.
+
+| Categoria | Opção | O que faz | Chave em `mugen.cfg` |
+| --- | --- | --- | --- |
+| **Game** | **Win Rounds** | Rounds para vencer em partidas Single (Arcade e VS Mode). `Default` usa o `match.wins` do `fight.def`; 1 a 9 substitui. | `[Options] WinRounds` |
+| **Game** | **VS Screen Loading** | Ligada, mostra a tela VS enquanto a partida carrega. Desligada, vai direto à luta. | `[Options] VSLoading` |
+| **Game** | **Turns Loading** | Ligada, a tela de carregamento (preta) aparece quando um lutador troca no Turns. Desligada, o último quadro permanece. | `[Options] TurnsLoading` |
+| **Team** | **Win Rounds Simul** | Rounds para vencer em Simul (Team Arcade, Team Versus, Team Co-op). `Auto` usa o `fight.def`. | `[Options] WinRounds.Simul` |
+| **Team** | **Win Rounds Turns** | Lutadores adversários a derrotar em Turns. `Auto` é o número de lutadores do time rival. | `[Options] WinRounds.Turns` |
+| **Sound** | **Audio Ducking** | Abaixa a BGM enquanto toca a voz do locutor (round, fight, KO, win) ou de um lutador na intro e no fim do round, e a restaura depois. | `[Sound] AudioDucking` |
+| **Sound** | **Stereo Effects** | Liga e desliga o pan estéreo dos efeitos. | `[Sound] StereoEffects` |
+| **Sound** | **Panning Range** | Largura do pan, de 20 a 320 em passos de 20. | `[Sound] PanningWidth` |
+| **Video** | **MSAA** | Off, 2x, 4x ou 8x na janela GL. Vale na próxima vez que o modo de vídeo for criado (reabra o app). | `[Video] MSAA` |
+| **Video** | **Shaders** | Liga e desliga o passe de bordas suaves do Smart Fit no renderer GLES. | `[Video] Shaders` |
+| **Video** | **VSync** | Aplica na hora; é a mesma chave `VRetrace`. | `[Video] VRetrace` |
+
+No online, **Win Rounds**, **Win Rounds Simul** e **Win Rounds Turns** são ignorados e a partida usa os rounds do motor, para os dois aparelhos simularem a mesma luta. A **VS Screen Loading** não afeta o online, que já carrega direto. O código está em `src/options_ext.c` (valores e regras testados em `tests/simul/test_options.c`) e `src/audio_duck.c`.
 
 ### Modos em consideração
 

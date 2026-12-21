@@ -98,6 +98,8 @@ set(MUGEN_SOURCES
   src/render/renderer_vulkan.c
   src/result.c
   src/round.c
+  src/options_ext.c
+  src/audio_duck.c
   src/sctrl.c
   src/sdlmain.c
   src/select.c

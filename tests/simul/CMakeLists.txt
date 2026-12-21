@@ -12,6 +12,12 @@ enable_testing()
 add_test(NAME simul_tests COMMAND simul_tests)
 
 # Real engine code (src/playerrel.c unchanged) over in-memory Player/GameVars objects.
+add_executable(options_tests test_options.c "${ROOT}/src/options_ext.c")
+target_include_directories(options_tests PRIVATE "${ROOT}/src")
+target_compile_options(options_tests PRIVATE -Wall -Werror)
+add_test(NAME options_tests COMMAND options_tests)
+set(OPTIONS_GLUE "${ROOT}/src/options_ext.c" "${CMAKE_CURRENT_SOURCE_DIR}/options_stubs.c")
+
 add_executable(engine_tests test_engine.c "${ROOT}/src/playerrel.c")
 # Selection integration with in-memory INI data and the real engine's script, palette and input paths.
 add_executable(motif_tests test_motif.c "${ROOT}/src/system.c" "${ROOT}/src/select.c" "${ROOT}/src/ini.c" "${ROOT}/src/util.c"
@@ -56,6 +62,9 @@ target_link_options(online_state_tests PRIVATE -Wl,--gc-sections
     -Wl,--wrap=BgElem_DrawParallaxSoft,--wrap=BgElem_DrawParallaxSoftMasked)
 add_test(NAME online_state_tests COMMAND online_state_tests)
 
+target_sources(motif_tests PRIVATE ${OPTIONS_GLUE})
+target_sources(pause_tests PRIVATE ${OPTIONS_GLUE})
+target_sources(screen_format_tests PRIVATE ${OPTIONS_GLUE})
 foreach(test engine_tests motif_tests pause_tests screen_format_tests online_state_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"
         "${ROOT}/third_party/glew-1.5.4/include" "${ROOT}/third_party/sdl12-compat/include/SDL" "${ROOT}/third_party/lua-5.1.4/src"

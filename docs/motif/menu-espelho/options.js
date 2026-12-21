@@ -17,21 +17,32 @@ const optionsView = (() => {
       setting('DIFFICULTY','difficulty',range(1,8),4,n=>(n<3?'EASY ':n>5?'HARD ':'MEDIUM ')+n),
       setting('LIFE','life',range(30,300,10),100,pct),
       setting('TIME LIMIT','time',[20,40,60,80,99,-1],99,n=>n<0?'NONE':String(n)),
-      setting('GAME SPEED','speed',range(-9,9),0,n=>n===0?'NORMAL':n<0?'SLOW '+(-n):'FAST '+n)
+      setting('GAME SPEED','speed',range(-9,9),0,n=>n===0?'NORMAL':n<0?'SLOW '+(-n):'FAST '+n),
+      setting('WIN ROUNDS','winRounds',range(0,9),0,n=>n?String(n):'DEFAULT'),
+      setting('VS SCREEN LOADING','vsLoading',['OFF','ON'],'ON'),
+      setting('TURNS LOADING','turnsLoading',['OFF','ON'],'ON')
     ],
     TEAM:[
       setting('SINGLE VS SIMUL','advantage',range(100,300,10),200,pct),
-      setting('IF PLAYER KO','ko',['TEAM LOSES','AI FIGHTS ON'],'TEAM LOSES')
+      setting('IF PLAYER KO','ko',['TEAM LOSES','AI FIGHTS ON'],'TEAM LOSES'),
+      setting('WIN ROUNDS SIMUL','winSimul',range(0,9),0,n=>n?String(n):'AUTO'),
+      setting('WIN ROUNDS TURNS','winTurns',range(0,9),0,n=>n?String(n):'AUTO')
     ],
     SOUND:[
       setting('MASTER','master',volumes,80,vol),
       setting('WAVE SFX','sfx',volumes,80,vol),
-      setting('BGM','bgm',volumes,70,vol)
+      setting('BGM','bgm',volumes,70,vol),
+      setting('AUDIO DUCKING','ducking',['OFF','ON'],'OFF'),
+      setting('STEREO EFFECTS','stereo',['OFF','ON'],'ON'),
+      setting('PANNING RANGE','panning',range(20,320,20),160)
     ],
     INPUT:[link('KEY CONFIG','KEYS'),setting('JOYSTICK','pad',['OFF','ON'],'ON'),
       link('JOYSTICK CONFIG','GAMEPAD'),link('TOUCH CONFIG','TOUCH')],
     VIDEO:[setting('RENDERER','renderer',['SYSTEM','GLES','VULKAN'],'SYSTEM'),
-      setting('RESOLUTION','resolution',['960X540','1280X720','1600X900'],'1280X720')],
+      setting('RESOLUTION','resolution',['960X540','1280X720','1600X900'],'1280X720'),
+      setting('MSAA','msaa',['OFF','2X','4X','8X'],'OFF'),
+      setting('SHADERS','shaders',['OFF','ON'],'ON'),
+      setting('VSYNC','vsync',['OFF','ON'],'ON')],
     SYSTEM:[link('GAME FOLDER','FOLDER'),link('ABOUT','ABOUT')],
     TOUCH:[setting('SIZE','size',range(60,160,5),100,pct),setting('OPACITY','opacity',range(30,250,5),100,pct),
       setting('PLAYER','touchPlayer',['P1','P2'],'P1')],
@@ -172,9 +183,13 @@ const optionsView = (() => {
       }
     }
   }
+  const VISIBLE=5;
+  const windowStart=()=>Math.max(0,Math.min(cursor-2,rows().length-VISIBLE));
   function settingRow(row,i){
+    const total=rows().length,shown=Math.min(total,VISIBLE),first=total>shown?windowStart():0;
+    if(i<first||i>=first+shown)return;
     const selected=i===cursor;
-    const y=337+(i-(rows().length-1)/2)*87;
+    const y=337+(i-first-(shown-1)/2)*87;
     const tilt=i%2===0?1:-1;
     const w=selected?516:484,x=640-w/2;
     const pts=[[x,y-6],[x+27,y-32-tilt*2],[x+w-45,y-33+tilt*3],[x+w,y-16],
