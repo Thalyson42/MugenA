@@ -161,6 +161,28 @@ O host via EOS escolhe o atraso durante a seleção. O protocolo 16 permite recu
 - [ ] Avaliar zoom adaptativo conforme a distância entre lutadores, quantidade de personagens e cobertura das camadas do cenário. Respeitar o zoom autoral e impedir bordas vazias. Testar AH2, SF3, Spidey e PrisonShip em 1v1 a 4v4.
 - [ ] Separar área visível competitiva igual para ambos de uma opção Smart Fit individual. Validar ataques especiais e evitar vantagem de visão lateral no competitivo.
 
+## Melhorias futuras
+
+### Online
+
+- [ ] **P3 a P8 remotos.** Permitir que jogadores adicionais conectem seus próprios aparelhos e ocupem as vagas disponíveis no modo escolhido. Simul e Turns já comportam até oito personagens, com dois jogadores conectados por sala.
+- [ ] **Lobby com lista de salas.** Permitir criar uma sala escolhendo o modo online, procurar salas disponíveis e entrar pela lista. O modo escolhido na criação define a organização das equipes e as vagas da sala.
+- [ ] **IPv4 público.** Oferecer a opção de hospedar pela internet via IPv4 e porta UDP, com entrada pelo endereço e pela porta do host. A opção é voltada a quem tem um IPv4 público acessível e pode encaminhar a porta no roteador. A conexão por IPv4 na rede local já está disponível.
+
+### Options
+
+| Categoria | Opções planejadas |
+| --- | --- |
+| **Game** | **VS Screen Loading** e **Turns Loading**, cada uma com ativação independente. **Win Rounds** define quantos rounds é preciso vencer em partidas Single no Arcade e no VS Mode. |
+| **Team** | **Win Rounds Simul** e **Win Rounds Turns** definem separadamente quantos rounds é preciso vencer em Simul e Turns no Team Arcade, Team Versus e Team Co-op. |
+| **Sound** | **Audio Ducking**, **Stereo Effects** e **Panning Range**. |
+| **Video** | **MSAA**, **Shaders** e **VSync**. |
+
+### Modos em consideração
+
+- [ ] **Beat ’em Up.** Possível modo futuro.
+- [ ] **Destruction.** Possível modo futuro.
+
 ## Próximas validações
 
 Validar o lobby em dois aparelhos com e sem `online.cfg`, incluindo cancelamento, IP incorreto e nova tentativa.
