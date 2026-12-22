@@ -467,6 +467,15 @@ void MotifUI_OnlineText(const char *text, float x, float y, float width, float h
     draw_text(font ? font : g_game->motif_fonts[ui.font], text, x, y, width, height, bank);
 }
 
+void MotifUI_LobbyPane(int id, float x, float y)
+{
+    if (id >= 4) { MotifUI_Art(37, id, x, y); return; }
+    int index = find(ui.art, 37, id);
+    if (index < 0) return;
+    float s = (float)g_game->motif_scale;
+    Sprite_DrawAlpha(ui.art, index, (x + MotifUI_Inset())*s, y*s, s, s, 189, 67);
+}
+
 void MotifUI_Row(int id, float x, float y, float scale) { draw_art(33, id, x, y, scale, 256); }
 
 void MotifUI_Meter(int level) { MotifUI_Art(34, level < 0 ? 0 : level > 20 ? 20 : level, 445, 514); }

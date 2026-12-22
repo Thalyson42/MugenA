@@ -34,6 +34,7 @@ extern MotifOptions g_motifOptions;
 void MotifUI_Text(const char *text, float x, float y, float width, float height, int bank);
 void MotifUI_OnlineText(const char *text, float x, float y, float width, float height, int bank);
 void MotifUI_Art(int group, int number, float x, float y);
+void MotifUI_LobbyPane(int id, float x, float y);
 void MotifUI_Row(int id, float x, float y, float scale);
 void MotifUI_Meter(int level);
 #endif

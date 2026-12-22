@@ -1,9 +1,15 @@
 # Online com rollback
 
-Atualize todos os aparelhos para a mesma versão. Em **Host Match**, escolha o modo, o tamanho das equipes, a quantidade de aparelhos em **Players** e o formato de tela. Use cima e baixo para navegar, esquerda e direita para alterar e **A** para criar. A seleção começa quando todas as vagas estão ocupadas. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
+Atualize todos os aparelhos para a mesma versão. Em **Host Match**, escolha o modo, o tamanho das equipes, o limite de aparelhos em **Player Limit** e o formato de tela. Use cima e baixo para navegar, esquerda e direita para alterar e **A** para criar. O host abre a seleção com **Start Match**. Nos modos em equipe, a dificuldade, Team.LoseOnKO e Team.1VS2Life vêm do host e valem também nas revanches. Cada aparelho recupera seus valores locais ao sair da luta. As demais regras e os arquivos da partida continuam sujeitos à verificação de compatibilidade.
+
+Em **Online → Player Name**, use o teclado do Android para salvar um nome no aparelho. Use até 16 caracteres, com letras de A a Z, números, espaços, pontos ou hífens.
+
+Todos entram na lista **In Lobby**. Navegue pelo direcional ou por **C/Z**. Use **Join Team** para escolher um lado e **Switch** para trocar quando houver vaga. **B** sai do time e, na lista, abre a confirmação de saída. O host pode selecionar um nome da lista ou uma linha com **X** e confirmar a remoção. **Change Mode** mantém os jogadores conectados e limpa os times. O limite de pessoas respeita a capacidade do modo e o limite inicial da sala.
+
+O host usa **Add Bot** para preencher os espaços de lutadores. Os bots não consomem vagas de conexão. Em Turns, as posições posteriores podem ficar livres. No cooperativo, o segundo time é automático. Quando todos estiverem em times e as posições obrigatórias estiverem preenchidas, o host pode iniciar mesmo que sobrem vagas de conexão.
 
 - **VS Mode** — 1v1.
-- **Team VS** — escolha Simul ou Turns de 2 a 4 por lado. O limite de aparelhos é o total de lutadores, até oito. P1, P3, P5 e P7 enfrentam P2, P4, P6 e P8. Cada pessoa escolhe seu lutador. P1 e P2 escolhem os demais personagens das respectivas equipes. A CPU controla essas vagas em Simul. Em Turns o controle passa ao dono do próximo lutador e volta ao primeiro jogador do lado nas vagas restantes.
+- **Team VS** — escolha Simul ou Turns de 2 a 4 por lado. O limite de aparelhos é o total de lutadores, até oito. P1, P3, P5 e P7 enfrentam P2, P4, P6 e P8. Cada pessoa escolhe seu lutador. Os aparelhos dividem a escolha dos lutadores extras. A CPU controla os bots. Em Turns o controle passa ao dono do próximo lutador e volta ao primeiro jogador do lado nas vagas restantes.
 - **Team Co-op** — 2v2, 3v3 ou 4v4. O sorteio usa os grupos de `order` e os limites de `team.maxmatches` do `select.def`. Sem limites positivos, usa todos os grupos válidos. Se faltar um integrante, o sorteio repete alguém do mesmo grupo. Configure o chefe no último grupo para enfrentá-lo no final.
 - **Survival Co-op** — 2v2, 3v3 ou 4v4. Cada vitória em round único leva a uma nova equipe sorteada. Cada aliado recupera 20% da vida máxima, até o limite de 100%. Um aliado nocauteado volta com 20% se o time vencer.
 
@@ -37,7 +43,7 @@ Após cada vitória, todos confirmam **Next Match** com **A** em até 30 segundo
    ```
    O valor de `stage` do anfitrião ou, na ausência dele, `StartStage`, sugere a posição inicial do cursor. Se o cenário não constar da lista, o cursor começa em **Random**. As entradas antigas `p1` e `p2` são ignoradas.
 3. Conecte todos os aparelhos à mesma rede local. P1 cria a sala em **Local Network → Host Match** e informa aos convidados o IP e a porta mostrados. Se aparecer **Check WiFi IP** ou houver várias interfaces, confira o IPv4 da rede usada nas configurações do aparelho.
-   Cada convidado escolhe **Join by IP**. O editor começa com o IP de `online.cfg` se for válido. Esquerda/direita escolhem um dos quatro números, cima/baixo mudam uma unidade, **C** diminui dez e **Z** aumenta dez. **A** conecta e **B** volta. O último IP usado fica disponível nas tentativas dentro do lobby, sem gravar no arquivo. Sem configuração, ambos usam a porta UDP 7777.
+   Cada convidado escolhe **Join by IP**. O editor começa com o IP de `online.cfg` se for válido. Digite o endereço no teclado. **Z** reabre o teclado e o direcional permite ajustar os números. **A** conecta e **B** volta. O último IP usado fica disponível nas tentativas dentro do lobby, sem gravar no arquivo. Sem configuração, ambos usam a porta UDP 7777.
 4. Repita a escolha de personagem e cor até completar a escalação. Cada aparelho controla seu próprio cursor. Use **A** para escolher o personagem, **esquerda/direita** para visualizar as cores e **A** novamente para confirmar. Nos modos com votação de cenário, enquanto o outro jogador ainda escolhe, **B** desfaz a confirmação e volta à grade. Nos modos co-op, confirmar a última cor finaliza a equipe. A partir daí, **B** abre a confirmação de saída. Com mais de 64 personagens, **C/Z** mudam apenas a sua página.
    A ordem do `select.def` pode variar. Os personagens escolhidos precisam existir em todos os elencos, com os mesmos caminhos relativos e arquivos compatíveis. A tela exibe as escolhas recebidas. O anfitrião define o número de rounds.
 5. Em modos com votação de cenário, depois de confirmar as duas equipes, cada jogador usa **esquerda/direita** para escolher um cenário e **A** para votar. Antes de votar, **B** volta à escolha de cor. O voto é definitivo. **Random** sorteia um cenário local ao confirmar. Votos iguais escolhem esse cenário. Quando os votos diferem, a semente da partida escolhe um dos votos com pesos iguais. A tela VS do Espelho mostra o vencedor.
@@ -48,7 +54,7 @@ O Android usa as permissões `INTERNET` e `ACCESS_NETWORK_STATE` declaradas no `
 
 ### Direct IPv4
 
-No roteador do host, encaminhe a porta UDP escolhida para o IP local do celular. Em **Direct IPv4 → Host Match**, ajuste **UDP Port** com esquerda e direita ou **C/Z** para passos de 100. Compartilhe o IPv4 público e a porta. Em **Join by IP**, avance à direita do quarto número para editar a porta. Use cima e baixo ou **C/Z**. O padrão é 7777.
+No roteador do host, encaminhe a porta UDP escolhida para o IP local do celular. Em **Direct IPv4 → Host Match**, pressione **A** em **UDP Port** para digitar ou ajuste com esquerda e direita. Compartilhe o IPv4 público e a porta. Em **Join by IP**, avance à direita do quarto número para editar a porta. O teclado abre depois do endereço. **Z** reabre o campo selecionado. O padrão é 7777.
 
 Esse caminho exige IPv4 público acessível e pode falhar com CGNAT. O UDP direto aceita convidados sem autenticação e sem criptografia. Remova o encaminhamento ao terminar. O EOS oferece a alternativa com retransmissão.
 
@@ -152,7 +158,7 @@ Testes automatizados cobrem mosaicos RGB, lacunas reais em RGBA, animações com
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 17 permite recuperar divergências transitórias em LAN e EOS.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 18 permite recuperar divergências transitórias em LAN e EOS.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -250,7 +256,7 @@ O AAR exige API 23, compatível com o mínimo 24 do MugenA. A compilação inclu
 ## Roteiro de teste em dois celulares
 
 1. **Mesmo Wi-Fi**: celular A "Host Match", celular B "Join by IP" com o IP do A. Jogar 3 partidas completas.
-2. **Wi-Fi contra 4G/5G**: com EOS, entre em Online → Internet → Host Match. Use cima/baixo para alternar entre **Screen Format** e **Input Delay**. Use esquerda/direita para mudar o formato ou escolher AUTO ou um atraso de 0 a 8 quadros. A cria a sala e B volta sem criar. Aguarde a entrada dos convidados. No outro aparelho escolha Join by Code. Use esquerda/direita para escolher o dígito, cima/baixo para alterar e A para entrar. Teste código errado, B, nova tentativa, luta e revanche. Inverta os papéis.
+2. **Wi-Fi contra 4G/5G**: com EOS, entre em Online → Internet → Host Match. Use cima/baixo para alternar entre **Screen Format** e **Input Delay**. Use esquerda/direita para mudar o formato ou escolher AUTO ou um atraso de 0 a 8 quadros. A cria a sala e B volta sem criar. Aguarde a entrada dos convidados. No outro aparelho escolha Join by Code. Digite o código com o teclado e use A para entrar. Cada jogador entra em um time e o host seleciona Start Match. Teste código errado, B, nova tentativa, luta e revanche. Inverta os papéis.
 3. Em cada partida, anotar: desyncs (estado "dessincronizado" e o intervalo de quadros do log), ping medio/maximo, quadros refeitos por segundo, `connection` (direta/retransmitida), se houve "aguardando o outro jogador" e quando.
 4. Repetir com personagens com projeteis e helpers e com troca de round no meio de rollback.
 
@@ -284,7 +290,7 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize os dois aparelhos para o protocolo 17. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize os dois aparelhos para o protocolo 18. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
 O histórico cobre 32 quadros. Os buffers são dimensionados conforme o estado salvo e reutilizados durante a luta. As tabelas de projéteis, efeitos e IA gravam apenas os itens ocupados. O `mugen.log` registra o total alocado em `rollback history`, os bytes de snapshots salvos e o espaço temporário (`scratch`).
 

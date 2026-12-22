@@ -50,6 +50,12 @@ int NpGroup_Welcome(NpSession *s, const uint8_t *b, int n, uint32_t now)
  * In Turns their device takes control again for those later rounds. */
 int NpGroup_PickCount(const NpSession *s, int seat)
 {
+    if (s->lineup.active) {
+        int picks = 0;
+        for (int i = 0; i < Np_Seats(s->cfg.mode); ++i)
+            picks += s->lineup.picker[i] == seat;
+        return picks;
+    }
     int count = 1;
     if (seat < 2)
         for (int i = s->group.count; i < Np_Seats(s->cfg.mode); ++i)
@@ -102,9 +108,9 @@ int NpGroup_Assemble(NpSession *s)
     uint32_t vote = g->picks[s->cfg.seed % g->count].vote;
     memset(s->picks, 0, sizeof(s->picks));
     for (int i = 0; i < Np_Seats(s->cfg.mode); ++i) {
-        int owner = i < g->count ? i : i & 1;
+        int owner = s->lineup.active ? s->lineup.picker[i] : (i < g->count ? i : i & 1);
         NpPick *src = &g->picks[owner], *dst = &s->picks[i & 1];
-        int k = used[owner]++;
+        int k = s->lineup.active ? s->lineup.ordinal[i] : used[owner]++;
         if (i >= 2) {
             dst->previous[dst->selected] = dst->fighter;
             dst->colors[dst->selected++] = dst->palette;

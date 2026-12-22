@@ -1,5 +1,6 @@
 /* UDP transport for LAN matches ("Create LAN Match" / "Join by IP"). POSIX sockets (Linux, Android). */
 #include "netplay.h"
+#include "net_lobby.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -15,7 +16,8 @@ struct NpUdp {
     int fd;
     struct sockaddr_in peer;
     int have_peer;
-    struct sockaddr_in guests[RB_MAX_PLAYERS];
+    /* One reply-only endpoint for a rejected join at full capacity. */
+    struct sockaddr_in guests[RB_MAX_PLAYERS+1];
     int host;
 };
 
@@ -81,7 +83,9 @@ static int ReceiveSeat(void *user, int *seat, void *buf, int max)
             }
         }
         const uint8_t *b = buf;
-        if (vacant && n == 15 && b[0] == 'M' && b[1] == 'A' && b[2] == NP_PROTO_VERSION && b[3] == 1) {
+        if (!vacant && n == LOBBY_REQUEST_BYTES && b[1] == 'L') vacant = RB_MAX_PLAYERS;
+        if (vacant && ((n == 15 && b[1] == 'A') || (n == LOBBY_REQUEST_BYTES && b[1] == 'L')) &&
+            b[0] == 'M' && b[2] == NP_PROTO_VERSION && b[3] == 1) {
             u->guests[vacant] = from;
             *seat = vacant;
             return n;

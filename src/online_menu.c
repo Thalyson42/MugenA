@@ -2,6 +2,8 @@
  * the initial stage cursor and round rules. Only local roster entries can enter quick VS. */
 #include "mugen.h"
 #include "online.h"
+#include "lobby_view.h"
+#include "online_entry.h"
 #include "online_teams.h"
 #include "online_campaign.h"
 #ifdef MUGEN_EOS
@@ -42,11 +44,14 @@ typedef struct OnlineMenuState {
     int editing, field;
     int host_format, mode, seats;
     int network_menu, internet, direct;
+    LobbyView view;
+    int entry;
+    const char *message;
+    char player[LOBBY_NAME];
 #ifdef MUGEN_EOS
     int connecting, browsing, room_index;
     int host_delay; /* -1 AUTO, otherwise fixed frames */
     char code[ROOM_DIGITS+1];
-    uint32_t connected_at;
 #endif
     uint8_t octets[4];
     char local_ip[16], last_ip[16];
@@ -558,6 +563,16 @@ static uint32_t RosterContent(int index, int ids[8], uint32_t hashes[8], int *co
     return hash;
 }
 
+/* The pair protocol sends one pick list per device. Group matches
+ * already send the assembled, interleaved roster. */
+static int PickSlot(const NpSession *np, int seat, int k)
+{
+    if (np->lineup.active)
+        for (int i = 0; i < Np_Seats(np->cfg.mode); ++i)
+            if (np->lineup.picker[i] == seat && np->lineup.ordinal[i] == k) return i;
+    return 2*k + seat;
+}
+
 /* The guest computes the hashes of what the host named, with its own files. */
 static int ResolveRoster(const NpSession *np, NpMatchConfig *cfg)
 {
@@ -577,8 +592,9 @@ static int ResolveRoster(const NpSession *np, NpMatchConfig *cfg)
             if (!content) return 0;
             uint32_t entry[] = { key, palette, content };
             hash = Fnv(hash, entry, sizeof(entry));
-            online_fighters[2*k + side] = index;
-            online_palettes[2*k + side] = palette - 1;
+            int slot = np->group.count ? 2*k + side : PickSlot(np, side, k);
+            online_fighters[slot] = index;
+            online_palettes[slot] = palette - 1;
         }
         cfg->hash_char[side] = hash;
     }
@@ -645,6 +661,14 @@ void Online_SetupTeams(void)
     int devices = Online_Selection()->group.count;
     Online_BuildTeams(g->teams, mode, devices ? devices : 2, online_fighters, online_palettes);
     for (int side = 0; side < 2; ++side) {
+        const NpLineup *layout = &Online_Selection()->lineup;
+        if (layout->active && (mode < NP_ARCADE_2 || !side)) {
+            for (int i = 0; i < Np_TeamSize(mode); ++i) {
+                int turns = Np_Turns(mode);
+                TeamMember *member = &g->teams[side].members[turns ? i : 0];
+                member->slots[turns ? 0 : i].ai = layout->control[Np_RosterIndex(mode, side, i)] < 0;
+            }
+        }
         g->match_members[side] = g->teams[side].members[0];
         g->player_sides[side] = mode >= NP_ARCADE_2 ? 0 : side;
     }
@@ -713,12 +737,23 @@ static const char *const mode_names[] = {
     "SURVIVAL CO-OP 2V2", "SURVIVAL CO-OP 3V3", "SURVIVAL CO-OP 4V4"
 };
 
+const char *Lobby_ModeName(int mode)
+{
+    static const char *const names[] = {
+        "WAITING", "VS MODE", "TEAM VS - SIMUL 2", "TEAM VS - SIMUL 3", "TEAM VS - SIMUL 4",
+        "TEAM VS - TURNS 2", "TEAM VS - TURNS 3", "TEAM VS - TURNS 4",
+        "TEAM CO-OP 2", "TEAM CO-OP 3", "TEAM CO-OP 4",
+        "SURVIVAL CO-OP 2", "SURVIVAL CO-OP 3", "SURVIVAL CO-OP 4"
+    };
+    return names[mode];
+}
+
 static const char *const networks[] = {
     "LOCAL NETWORK",
 #ifdef MUGEN_EOS
     "INTERNET",
 #endif
-    "DIRECT IPV4", "BACK"
+    "DIRECT IPV4", "PLAYER NAME"
 };
 enum { NETWORK_COUNT = sizeof(networks)/sizeof(networks[0]) };
 
@@ -764,21 +799,103 @@ static void HostSettings(OnlineMenuState *st, unsigned in)
 #endif
 }
 
-static void HostRoom(OnlineMenuState *st)
+/* Transport adapters keep this object alive through selection, rollback
+ * and rematches, beyond the lifetime of OnlineMenuState. */
+static NpLobby lobby;
+
+static void OpenLobby(OnlineMenuState *st)
 {
     NpSession *np = Online_Selection();
-    np->cfg.mode = st->mode;
     NpRoutes routes = NpUdp_Routes();
+    st->view = (LobbyView){0};
+    if (np->is_host) np->cfg.mode = st->mode;
 #ifdef MUGEN_EOS
     if (st->internet) {
         routes = EosRoom_Routes();
-        if (st->host_delay >= 0) {
+        if (np->is_host && st->host_delay >= 0) {
             np->auto_delay = 0;
             np->cfg.delay = st->host_delay;
         }
-    }
+        strcpy(st->view.code, st->code);
+        strcpy(st->view.address, "INTERNET");
+    } else
 #endif
-    NpGroup_Host(np, st->seats, routes);
+    {
+        const char *ip = np->is_host ? st->local_ip : st->setup.ip;
+        snprintf(st->view.address, sizeof(st->view.address), "%s  /  %d",
+                 np->is_host && st->direct ? "PUBLIC IPV4" : ip, st->setup.port);
+    }
+    uint32_t now = timeGetTime();
+    Lobby_Init(&lobby, np, routes, st->player, st->seats, now ^ (uint32_t)rand(), now);
+    st->editing = 0;
+    st->in_session = 1;
+    st->status = NP_HOST_WAITING;
+}
+
+static void UpdateLobby(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
+{
+    uint32_t now = timeGetTime();
+#ifdef MUGEN_EOS
+    if (st->internet) EosRoom_Sync(&lobby, now);
+#endif
+    if (lobby.phase < LOBBY_PLAY) {
+        if (lobby.me < 0 && (in & SCREEN_IN_BACK)) Lobby_Leave(&lobby);
+        else LobbyView_Input(&st->view, &lobby, in, now);
+        Lobby_Update(&lobby, Online_Selection(), now);
+    }
+    if (!st->internet)
+        snprintf(st->view.code, sizeof(st->view.code), "%08u", lobby.session%100000000u);
+    if (lobby.phase == LOBBY_PLAY) {
+#ifdef MUGEN_EOS
+        if (st->internet) EosRoom_Sync(&lobby, now);
+#endif
+        st->status = NP_SELECT;
+        screen->done = 1;
+    } else if (lobby.phase > LOBBY_PLAY) {
+        Online_Cancel();
+        st->in_session = 0;
+        st->status = NP_IDLE;
+        st->message = lobby.phase == LOBBY_KICKED ? "REMOVED BY HOST" :
+            lobby.phase == LOBBY_FULL ? "LOBBY FULL" : lobby.phase == LOBBY_TIMEOUT ?
+            "CONNECTION LOST" : lobby.phase == LOBBY_VERSION ? "VERSION MISMATCH" : "LOBBY CLOSED";
+    }
+}
+
+static void Keyboard(OnlineMenuState *st, int kind)
+{
+    char text[48] = "", unused[48];
+    if (kind == ENTRY_NAME) strcpy(text, st->player);
+    else if (kind == ENTRY_PORT) snprintf(text, sizeof(text), "%d", st->setup.port);
+    else if (kind == ENTRY_IP) {
+        const uint8_t *ip = st->octets;
+        snprintf(text, sizeof(text), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+    }
+#ifdef MUGEN_EOS
+    else if (kind == ENTRY_CODE && strcmp(st->code, "00000000")) strcpy(text, st->code);
+#endif
+    if (!Mugen_OnlineEntry(kind, text, unused, sizeof(unused))) st->entry = kind;
+}
+
+static void PollKeyboard(OnlineMenuState *st)
+{
+    char text[48];
+    int ok = Mugen_OnlineEntry(ENTRY_POLL, "", text, sizeof(text));
+    if (!ok) return;
+    int kind = st->entry;
+    st->entry = 0;
+    if (ok < 0) return;
+    if (kind == ENTRY_NAME && Lobby_NameValid(text)) strcpy(st->player, text);
+    else if (kind == ENTRY_PORT) {
+        int port = atoi(text);
+        if (port > 0 && port <= 65535) st->setup.port = port;
+        st->field = 0;
+    } else if (kind == ENTRY_IP) {
+        if (!NpUdp_ParseIPv4(text, st->octets)) { st->status = -2; return; }
+        if (st->direct) Keyboard(st, ENTRY_PORT);
+    }
+#ifdef MUGEN_EOS
+    else if (kind == ENTRY_CODE && strlen(text) == ROOM_DIGITS) strcpy(st->code, text);
+#endif
 }
 
 static void ConnectLobby(OnlineMenuState *st)
@@ -798,16 +915,14 @@ static void ConnectLobby(OnlineMenuState *st)
         st->status = r;
         return;
     }
-    Online_Selection()->selection = 1;
-    if (!st->sel) HostRoom(st);
-    st->editing = 0;
-    st->in_session = 1;
-    st->status = st->sel ? NP_CONNECTING : NP_HOST_WAITING;
+    OpenLobby(st);
 }
 
 static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st)
 {
     st->network_menu = 1;
+    if (Mugen_OnlineEntry(ENTRY_LOAD, "", st->player, sizeof(st->player)) < 1 ||
+        !Lobby_NameValid(st->player)) strcpy(st->player, "Player");
     st->mode = NP_SINGLE;
     st->seats = 2;
 #ifdef MUGEN_EOS
@@ -841,9 +956,9 @@ static void InternetUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
         if (st->browsing) {
             Online_Cancel();
             st->browsing = 0;
-        } else if (st->connecting || st->in_session) {
+        } else if (st->connecting) {
             Online_Cancel();
-            st->connecting = st->in_session = 0;
+            st->connecting = 0;
             st->editing = st->sel == 1;
         } else if (st->editing) st->editing = 0;
         else { st->network_menu = 1; st->sel = 1; }
@@ -869,25 +984,13 @@ static void InternetUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
         st->connecting = 0;
         st->status = st->sel ? StartJoin(&st->setup, &tr) : StartHost(&st->setup, host_formats[st->host_format].width, &tr);
         if (st->status < 0) { Online_Cancel(); return; }
-        NpSession *np = Online_Selection();
-        if (np->is_host) HostRoom(st);
-        np->selection = 1;
-        st->in_session = 1;
-        st->connected_at = timeGetTime();
-    }
-    if (st->in_session) {
-        if (st->status == NP_DISCONNECTED) return;
-        st->status = Online_Poll();
-        if (st->status == NP_SELECT) screen->done = 1;
-        if (st->status == NP_HOST_WAITING && (uint32_t)timeGetTime() - st->connected_at > 15000) {
-            Online_Cancel();
-            st->status = NP_DISCONNECTED;
-        }
+        OpenLobby(st);
         return;
     }
     if (st->editing && st->sel == 0) {
         HostSettings(st, in);
     } else if (st->editing) {
+        if (in & SCREEN_IN_Z) { Keyboard(st, ENTRY_CODE); return; }
         if (in & SCREEN_IN_LEFT) st->field = (st->field + ROOM_DIGITS - 1) % ROOM_DIGITS;
         if (in & SCREEN_IN_RIGHT) st->field = (st->field + 1) % ROOM_DIGITS;
         int delta = !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN);
@@ -906,6 +1009,7 @@ static void InternetUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
             st->editing = 1;
             st->field = 0;
             if (!st->sel) st->host_delay = -1;
+            else Keyboard(st, ENTRY_CODE);
             return;
         }
     }
@@ -952,10 +1056,14 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
         }
         return 1;
     }
+    if (st->entry) { PollKeyboard(st); return 1; }
+    if (st->in_session) { UpdateLobby(screen, st, in); return 1; }
+    if (in) st->message = NULL;
     if (st->network_menu) {
         int dir = !!(in & SCREEN_IN_DOWN) - !!(in & SCREEN_IN_UP);
         st->sel = (st->sel + dir + NETWORK_COUNT) % NETWORK_COUNT;
-        if ((in & SCREEN_IN_BACK) || ((in & SCREEN_IN_CONFIRM) && st->sel == NETWORK_COUNT-1)) screen->done = 1;
+        if (in & SCREEN_IN_BACK) screen->done = 1;
+        else if ((in & SCREEN_IN_CONFIRM) && st->sel == NETWORK_COUNT-1) Keyboard(st, ENTRY_NAME);
         else if (in & SCREEN_IN_CONFIRM) {
             st->direct = st->sel == NETWORK_COUNT-2;
             st->internet = !st->direct && st->sel == 1;
@@ -966,37 +1074,26 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
 #ifdef MUGEN_EOS
     if (st->internet) { InternetUpdate(screen, st, in); return 1; }
 #endif
-    if (!st->editing && !st->in_session &&
+    if (!st->editing &&
         ((in & SCREEN_IN_BACK) || ((in & SCREEN_IN_CONFIRM) && st->sel == 2))) {
         st->network_menu = 1;
         st->sel = st->direct ? NETWORK_COUNT-2 : 0;
-        return 1;
-    }
-    if (st->in_session) {
-        if (in & SCREEN_IN_BACK) {
-            Online_Cancel();
-            st->in_session = 0;
-            st->status = NP_IDLE;
-            if (st->sel == 1) EditAddress(st);
-            return 1;
-        }
-        st->status = Online_Poll();
-        if (st->status == NP_SELECT) screen->done = 1;
-        else if (Online_Ready(&st->info)) st->ready = screen->done = 1;
         return 1;
     }
     if (st->editing) {
         if (in & SCREEN_IN_BACK) { st->editing = 0; st->status = NP_IDLE; return 1; }
         if (st->sel == 0) {
             HostSettings(st, in);
-            if (in & SCREEN_IN_CONFIRM) ConnectLobby(st);
+            if ((in & SCREEN_IN_CONFIRM) && st->direct && st->field == 4) Keyboard(st, ENTRY_PORT);
+            else if (in & SCREEN_IN_CONFIRM) ConnectLobby(st);
             return 1;
         }
+        if (in & SCREEN_IN_Z) { Keyboard(st, st->field == 4 ? ENTRY_PORT : ENTRY_IP); return 1; }
         int fields = st->direct ? 5 : 4;
         if (in & SCREEN_IN_LEFT) st->field = (st->field + fields-1) % fields;
         if (in & SCREEN_IN_RIGHT) st->field = (st->field + 1) % fields;
-        int delta = !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN) +
-                    10 * (!!(in & SCREEN_IN_Z) - !!(in & SCREEN_IN_C));
+        int delta = !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN) -
+                    10 * !!(in & SCREEN_IN_C);
         if (st->field == 4) ChangePort(st, !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN), in);
         else if (delta) {
             st->octets[st->field] = (uint8_t)(st->octets[st->field] + delta);
@@ -1014,7 +1111,7 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
         if (st->sel == 2) { screen->done = 1; return 1; }
         LoadSetup(&st->setup);
         NpUdp_LocalIPv4(st->local_ip);
-        if (st->sel == 1) EditAddress(st);
+        if (st->sel == 1) { EditAddress(st); Keyboard(st, ENTRY_IP); }
         else {
             st->field = 0;
             st->editing = 1;
@@ -1073,7 +1170,7 @@ static void DrawRematch(const OnlineMenuState *st)
 }
 
 /* The fallback uses the same positions without requiring Espelho assets. */
-static void LobbyText(const char *s, int x, int y, int width, int height, int bank)
+void LobbyText(const char *s, int x, int y, int width, int height, int bank)
 {
     if (g_motifOptions.enabled) MotifUI_OnlineText(s, x, y, width, height, bank);
     else Font_DrawText(s, height < 32 ? g_game->font_small : g_game->font_medium,
@@ -1094,7 +1191,7 @@ static void DrawHostSettings(const OnlineMenuState *st, int internet)
     char rows[5][48];
     snprintf(rows[0], 48, "%s", families[Family(st->mode)]);
     snprintf(rows[1], 48, "%s", mode_names[st->mode]);
-    snprintf(rows[2], 48, "PLAYERS  %d / %d", st->seats, Np_Seats(st->mode));
+    snprintf(rows[2], 48, "PLAYER LIMIT  %d / %d", st->seats, Np_Seats(st->mode));
     snprintf(rows[3], 48, "SCREEN FORMAT   %s", host_formats[st->host_format].label);
     snprintf(rows[4], 48, "UDP PORT   %d", st->setup.port);
 #ifdef MUGEN_EOS
@@ -1105,10 +1202,10 @@ static void DrawHostSettings(const OnlineMenuState *st, int internet)
 #endif
     for (int i = 0; i < 4 + !!(internet || st->direct); ++i)
         LobbyRow(rows[i], 226 + i*72, i == st->field);
-    LobbyText(st->direct && st->field == 4 ? "C / Z  CHANGE PORT BY 100" :
+    LobbyText(st->direct && st->field == 4 ? "A  EDIT PORT" :
               "UP DOWN   SELECT     LEFT RIGHT   CHANGE", 640, 560, 460, 22, 2);
     const char *action = st->status == -1 ? "CANNOT OPEN PORT" :
-                         st->status < 0 ? "CHECK GAME FILES" : "A  CREATE ROOM     B  BACK";
+                         st->status < 0 ? "CHECK GAME FILES" : st->direct && st->field == 4 ? "B  BACK" : "A  CREATE ROOM     B  BACK";
     LobbyText(action, 640, 586, 450, 30, 0);
 }
 
@@ -1120,11 +1217,20 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
     if (g_motifOptions.enabled) MotifUI_Art(1, 0, 0, 0);
     else g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
 
+    if (st->in_session) {
+        if (lobby.me >= 0) LobbyView_Draw(&st->view, &lobby, timeGetTime());
+        else {
+            LobbyRow("CONNECTING", 340, 1);
+            LobbyText("B  BACK", 640, 510, 300, 30, 0);
+        }
+        return 1;
+    }
     char detail[80];
     LobbyText("ONLINE", 640, 144, 406, 70, 1);
     if (st->network_menu) {
         for (int i = 0; i < NETWORK_COUNT; ++i)
             LobbyRow(networks[i], 394 + (2*i-NETWORK_COUNT+1)*47, i == st->sel);
+        LobbyText(st->player, 640, 598, 340, 28, 2);
         return 1;
     }
 #ifdef MUGEN_EOS
@@ -1154,9 +1260,9 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
                 LobbyText(digit, 458 + i*52, 364, 44, active ? 48 : 34, active ? 1 : 0);
             }
             LobbyText("LEFT RIGHT   SELECT", 640, 455, 405, 26, 2);
-            LobbyText("UP DOWN   CHANGE", 640, 498, 405, 26, 2);
+            LobbyText("UP DOWN  CHANGE    Z  KEYBOARD", 640, 498, 405, 26, 2);
             LobbyText("A  JOIN     B  BACK", 640, 586, 366, 30, 0);
-        } else if (st->connecting || st->in_session) {
+        } else if (st->connecting) {
             const char *msg = st->status == NP_MISMATCH ? "VERSION MISMATCH" :
                 st->status == NP_DISCONNECTED ? "CONNECTION LOST" : EosRoom_Status();
             LobbyRow(msg, 322, 1);
@@ -1168,32 +1274,11 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
             LobbyRow("JOIN BY CODE", 363, st->sel == 1);
             LobbyRow("BROWSE ROOMS", 448, st->sel == 2);
             LobbyRow("BACK", 533, st->sel == 3);
-            LobbyText(st->status < 0 ? "CHECK GAME FILES" : "VERSUS AND CO-OP", 640, 586, 380, 28, 2);
+            LobbyText(st->message ? st->message : st->status < 0 ? "CHECK GAME FILES" : "VERSUS AND CO-OP", 640, 586, 380, 28, 2);
         }
         return 1;
     }
 #endif
-    if (st->in_session) {
-        int host = st->sel == 0;
-        const char *status = st->status == NP_DISCONNECTED ? "CONNECTION LOST" :
-            st->status == NP_MISMATCH ? "VERSION MISMATCH" :
-            host ? "WAITING FOR P2" : "CONNECTING";
-        NpGroup *group = &Online_Selection()->group;
-        if (group->count && st->status == NP_HOST_WAITING) {
-            int players = 0;
-            for (int i = 0; i < group->count; ++i) players += (group->members >> i)&1;
-            snprintf(detail, sizeof(detail), "PLAYERS   %d / %d", players, group->count);
-            status = detail;
-        }
-        LobbyText(host ? "P1   HOST" : "GUEST", 640, 220, 350, 31, 2);
-        LobbyRow(status, 320, 1);
-        const char *ip = host ? st->local_ip : st->setup.ip;
-        LobbyRow(host && st->direct ? "SHARE PUBLIC IPV4" : *ip ? ip : "CHECK WIFI IP", 424, 0);
-        snprintf(detail, sizeof(detail), "PORT  %d", st->setup.port);
-        LobbyText(detail, 640, 508, 320, 27, 2);
-        LobbyText("B  BACK", 640, 595, 250, 30, 0);
-        return 1;
-    }
     if (st->editing && st->sel == 0) {
         DrawHostSettings(st, 0);
         return 1;
@@ -1211,7 +1296,7 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
         }
         LobbyText("LEFT RIGHT   SELECT", 640, 435, 380, 26, 0);
         LobbyText("UP DOWN   CHANGE BY 1", 640, 478, 410, 26, 0);
-        LobbyText(st->field == 4 ? "C / Z  CHANGE PORT BY 100" : "C  DOWN 10     Z  UP 10", 640, 521, 370, 27, 2);
+        LobbyText(st->field == 4 ? "Z  EDIT PORT" : "Z  EDIT IP", 640, 521, 370, 27, 2);
         snprintf(detail, sizeof(detail), st->field == 4 ? "< UDP PORT  %d >" : "UDP PORT  %d", st->setup.port);
     } else {
         LobbyText(st->direct ? "DIRECT IPV4" : "LOCAL NETWORK", 640, 211, 382, 28, 2);
@@ -1220,7 +1305,7 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
         LobbyRow("BACK", 493, st->sel == 2);
         snprintf(detail, sizeof(detail), st->direct ? "FORWARD UDP PORT  %d" : "VERSUS AND CO-OP     PORT  %d", st->setup.port);
     }
-    const char *note = st->status == -1 ? "CANNOT OPEN PORT" :
+    const char *note = st->message ? st->message : st->status == -1 ? "CANNOT OPEN PORT" :
         st->status == -2 ? "INVALID HOST IP" : st->status < 0 ? "CHECK GAME FILES" : detail;
     LobbyText(note, 640, 594, 440, 27, st->status < 0 ? 1 : 2);
     if (g_motifOptions.enabled) MotifUI_MenuHints();
@@ -1243,7 +1328,7 @@ static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
     NpSession *np = Online_Selection();
     Charsel_Init(screen, &p->view);
     int seat = np->group.count ? np->group.seat : !np->is_host;
-    int side = seat & 1;
+    int side = PickSlot(np, seat, 0) & 1;
     int start = g_selectInfo->start_row[side] * g_selectColumns + g_selectInfo->start_col[side];
     int count = g_selectRows * g_selectColumns;
     p->cursor = start >= 0 && start < count && g_selectCells[start].char_index >= 0 ?
@@ -1279,41 +1364,24 @@ static int OfferFighters(NpSession *np)
     return 1;
 }
 
-static void ShowPicks(OnlinePicker *p, int side, const NpPick *pick, int cell, int preview)
-{
-    for (int k = 0; k < 4; ++k) {
-        if (k < pick->selected) {
-            if (p->shown_keys[side][k] != pick->previous[k]) {
-                int index = FindFighter(pick->previous[k]);
-                p->shown_keys[side][k] = pick->previous[k];
-                p->shown_cells[side][k] = index >= 0 ? g_game->char_info[index].cell : -1;
-            }
-            int prev = p->shown_cells[side][k];
-            Select_OnlineSlot(&p->view, side, k, prev, prev, pick->colors[k], 1);
-        } else if (k == pick->selected) {
-            Select_OnlineSlot(&p->view, side, k, cell, preview, pick->palette, pick->locked);
-        } else {
-            Select_OnlineSlot(&p->view, side, k, -1, -1, 0, 0);
-        }
-    }
-}
-
 /* Render the two columns of a group roster. Write the local cursor last
  * so an ally on a different page cannot move the player's grid. */
 static void ShowGroup(OnlinePicker *p, const NpSession *np)
 {
-    int local = -1, used[8] = {0};
+    const NpPick *picks = np->group.count ? np->group.picks : np->picks;
+    int seat = np->group.count ? np->group.seat : !np->is_host;
+    int local = -1;
     for (int i = 0; i < 8; ++i) {
         int side = i & 1, k = i/2;
-        int owner = i < np->group.count ? i : side;
-        const NpPick *pick = &np->group.picks[owner];
-        int j = used[owner]++;
-        if (i >= Np_Seats(np->cfg.mode) || j > pick->selected) {
+        int owner = np->lineup.picker[i];
+        int j = np->lineup.ordinal[i];
+        if (i >= Np_Seats(np->cfg.mode) || owner < 0 || j > picks[owner].selected) {
             Select_OnlineSlot(&p->view, side, k, -1, -1, 0, 0);
             continue;
         }
+        const NpPick *pick = &picks[owner];
         int current = j == pick->selected;
-        if (owner == np->group.seat && current) {
+        if (owner == seat && current) {
             local = i;
             continue;
         }
@@ -1328,7 +1396,7 @@ static void ShowGroup(OnlinePicker *p, const NpSession *np)
                           !current || pick->locked);
     }
     if (local >= 0) {
-        const NpPick *me = &np->group.picks[np->group.seat];
+        const NpPick *me = &picks[seat];
         Select_OnlineSlot(&p->view, local & 1, local/2, p->cursor, p->preview, me->palette, me->locked);
     }
 }
@@ -1337,9 +1405,9 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
 {
     NpSession *np = Online_Selection();
     int seat = np->group.count ? np->group.seat : !np->is_host;
-    int side = seat & 1;
-    NpPick *me = np->group.count ? &np->group.picks[seat] : &np->picks[side];
-    NpPick *other = np->group.count ? &np->group.picks[1-side] : &np->picks[1-side];
+    NpPick *me = np->group.count ? &np->group.picks[seat] : &np->picks[seat];
+    int side = PickSlot(np, seat, me->selected) & 1;
+    NpPick *other = np->group.count ? &np->group.picks[seat ? 0 : 1] : &np->picks[1-seat];
     unsigned in = screen->input;
     int state = Online_Poll();
     if (state == NP_PLAYING) {
@@ -1415,7 +1483,7 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
         if (dir) me->palette = Select_OnlinePalette(g_selectCells[p->preview].char_index, me->palette, dir);
         if (in & SCREEN_IN_CONFIRM) {
-            if (me->selected + 1 == (np->group.count ? NpGroup_PickCount(np, seat) : Np_PickCount(np->cfg.mode, side))) me->locked = 1;
+            if (me->selected + 1 == (np->group.count ? NpGroup_PickCount(np, seat) : Np_PickCount(np->cfg.mode, seat))) me->locked = 1;
             else {
                 me->previous[me->selected] = me->fighter;
                 me->colors[me->selected++] = me->palette;
@@ -1423,16 +1491,26 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
             }
         }
     }
+    if (np->group.count == 1 && !other->locked) {
+        /* A room with just its owner can still start against bots. */
+        int n = NpGroup_PickCount(np, 1);
+        for (int i = 0; i < n; ++i) {
+            int index = Select_RandomChar();
+            if (i) {
+                other->previous[i-1] = other->fighter;
+                other->colors[i-1] = other->palette;
+            }
+            other->fighter = FighterKey(index);
+            other->palette = Select_OnlinePalette(index, 0, 1);
+        }
+        other->selected = n-1;
+        other->locked = 1;
+    }
     if (p->remote_key != other->fighter) {
         p->remote_key = other->fighter;
         p->remote = FindFighter(other->fighter);
     }
-    int remote_cell = p->remote < 0 ? -1 : g_game->char_info[p->remote].cell;
-    if (np->group.count) ShowGroup(p, np);
-    else {
-        ShowPicks(p, side, me, p->cursor, p->preview);
-        ShowPicks(p, 1-side, other, remote_cell, remote_cell);
-    }
+    ShowGroup(p, np);
     int commit = np->group.count ? np->is_host && NpGroup_Assemble(np) : Np_CanCommitSelection(np);
     if (!p->view.exit_choice && commit && !OfferFighters(np)) {
         p->error = 1;
@@ -1457,9 +1535,10 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     if (g_game->skip_draw) return 1;
     NpSession *np = Online_Selection();
     int seat = np->group.count ? np->group.seat : !np->is_host;
-    int side = seat & 1;
-    NpPick me = np->group.count ? np->group.picks[seat] : np->picks[side];
-    NpPick other = np->group.count ? np->group.picks[1-side] : np->picks[1-side];
+    NpPick me = np->group.count ? np->group.picks[seat] : np->picks[seat];
+    int slot = PickSlot(np, seat, me.selected);
+    int side = slot & 1;
+    NpPick other = np->group.count ? np->group.picks[seat ? 0 : 1] : np->picks[1-seat];
     if (np->group.count) other.locked = NpGroup_Locked(np);
     if (!np->cfg.mode && np->state == NP_SELECT && !p->view.exit_choice && !p->error) {
         if (g_motifOptions.enabled) MotifUI_Art(1, 0, 0, 0);
@@ -1497,17 +1576,17 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     if (np->group.count) {
         int ready = 0;
         for (int i = 0; i < np->group.count; ++i) ready += np->group.picks[i].locked;
-        snprintf(label, sizeof(label), "P%d  %s  %d/%d", seat+1,
-                 !me.locked && me.selected ? (Np_Turns(mode) ? "NEXT FIGHTER" : "CPU ALLY") : status,
+        snprintf(label, sizeof(label), "P%d  %s  %d/%d", slot+1,
+                 !me.locked && me.selected ? (np->lineup.control[slot] < 0 ? "CPU FIGHTER" : "NEXT FIGHTER") : status,
                  ready, np->group.count);
     } else if (mode >= NP_ARCADE_2 && !me.locked && np->state == NP_SELECT && !p->error) {
-        int i = 2 * me.selected + side;
-        const char *role = i < 2 ? "YOU" : i < count ? "ALLY CPU" : "ENEMY CPU";
+        const char *role = me.selected ? "ALLY CPU" : "YOU";
         snprintf(label, sizeof(label), "%s  %s  %s", mode_names[mode], role,
                  me.palette ? "COLOR" : "FIGHTER");
     } else if (count > 1 && !me.locked)
-        snprintf(label, sizeof(label), "%s  %d OF %d  %s", mode_names[mode], me.selected+1, count, status);
-    else snprintf(label, sizeof(label), "P%d  %s", side + 1, status);
+        snprintf(label, sizeof(label), "P%d  %d OF %d  %s", slot+1, me.selected+1, count,
+                 np->lineup.control[slot] < 0 ? "CPU FIGHTER" : status);
+    else snprintf(label, sizeof(label), "P%d  %s", slot + 1, status);
     if (MotifUI_SelectionEnabled()) {
         MotifUI_Row(3, 448, 624, .67f);
         MotifUI_OnlineText(label, 640, 656, 328, 23, side + 1);

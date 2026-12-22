@@ -14,6 +14,7 @@
 #include "platform/platform.h"
 #include "title_video.h"
 #include "pad_menu.h"
+#include "online_entry.h"
 
 #define TAG "mugen"
 
@@ -22,7 +23,7 @@ extern int P3a_SelfTest(char *report, size_t cap, const char *altDir);
 static JavaVM *g_vm;
 static jclass g_nativeClass;        /* global reference to io.github.thalyson42.mugen.Native */
 static jmethodID g_showError;       /* static void showError(String title, String text) */
-static jmethodID g_padMenu;
+static jmethodID g_padMenu, g_onlineEntry;
 static jmethodID g_padCount;        /* static int padCount(): gamepads connected (P13b, D-072) */
 static jmethodID g_versionName;     /* static String versionName(): the app's version, for the engine's About screen (D-079) */
 static jmethodID g_chooseFolder;    /* static void chooseGameFolder(): "Choose Game Folder" of the Options menu (P15, D-078) */
@@ -224,6 +225,28 @@ Java_io_github_thalyson42_mugen_Native_padState(JNIEnv *env, jclass cls, jint pl
     AndroidPad_Publish(player, mask);
 }
 
+int Mugen_OnlineEntry(int kind, const char *initial, char *out, int capacity)
+{
+    JNIEnv *env = CurrentEnv();
+    if (!env || !g_nativeClass || !g_onlineEntry) return -1;
+    jstring value = (*env)->NewStringUTF(env, initial);
+    jstring result = value ? (*env)->CallStaticObjectMethod(env, g_nativeClass, g_onlineEntry, kind, value) : NULL;
+    if (value) (*env)->DeleteLocalRef(env, value);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return -1;
+    }
+    if (!result) return 0;
+    const char *text = (*env)->GetStringUTFChars(env, result, NULL);
+    int ok = text && *text && (int)strlen(text) < capacity;
+    if (ok) strcpy(out, text);
+    if (text) (*env)->ReleaseStringUTFChars(env, result, text);
+    else (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, result);
+    return ok ? 1 : -1;
+}
+
+
 int Mugen_AndroidPadMenu(PadMenu *menu, int player, int slot, int choice)
 {
     JNIEnv *env = CurrentEnv();
@@ -317,6 +340,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
         if (c != NULL) {
             g_nativeClass = (*env)->NewGlobalRef(env, c);
             g_showError = (*env)->GetStaticMethodID(env, c, "showError", "(Ljava/lang/String;Ljava/lang/String;)V");
+            g_onlineEntry = (*env)->GetStaticMethodID(env, c, "onlineEntry", "(ILjava/lang/String;)Ljava/lang/String;");
             g_padMenu = (*env)->GetStaticMethodID(env, c, "padMenu", "(III)[Ljava/lang/String;");
             g_padCount = (*env)->GetStaticMethodID(env, c, "padCount", "()I");
             g_openControls = (*env)->GetStaticMethodID(env, c, "openControls", "(I)V");

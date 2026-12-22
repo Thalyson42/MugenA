@@ -158,7 +158,7 @@ static int StartSession(int host, const NpMatchConfig *cfg, NpProbeFn probe, voi
 {
     Np_Init(&s_on.np, &s_on.tr, host);
     if (host) Np_HostStart(&s_on.np, cfg, (uint32_t)Now() | 1u);
-    else Np_GuestStart(&s_on.np, cfg, probe, user, Now());
+    else Np_GuestInit(&s_on.np, cfg, probe, user, Now());
     s_on.np_ready = 1;
     s_on.local_side = !host;
     return 0;
@@ -502,9 +502,17 @@ void Online_FeedPlayers(void)
     GameVars *g = g_game;
     int mode = s_on.np.cfg.mode;
     int turns = Np_Turns(mode);
-    for (int side = 0; side < (turns ? 2 : s_on.rb.players); ++side) {
+    NpLineup *layout = &s_on.np.lineup;
+    int count = layout->active ? Np_Seats(mode) : s_on.rb.players;
+    for (int side = 0; side < (turns ? 2 : count); ++side) {
         int player = mode >= NP_ARCADE_2 ? 1 + 2*side : 1 + side;
         int seat = Online_CommandSeat(mode, s_on.rb.players, side, turns ? g->teams[side].cur_member : 0);
+        if (layout->active) {
+            int slot = turns ? 2*g->teams[side].cur_member + side : side;
+            if (slot < 0 || slot >= count) continue;
+            seat = layout->control[slot];
+            if (seat < 0 || seat >= s_on.rb.players) continue;
+        }
         Player *p = g->players[player];
         unsigned int want, held, diff, i;
         if (p == NULL || !p->active) continue;

@@ -1,0 +1,219 @@
+/* Real loopback datagrams, including sparse routes, late joins and lost
+ * room snapshots. No Android or Epic service required. */
+#include "net_lobby.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+static NpLobby room[9];
+static NpSession np[9];
+static NpUdp *sock[9];
+static uint32_t now = 222;
+static unsigned seq;
+
+static int Send(void *u, int id, const void *buf, int len)
+{
+    if (++seq % 11 == 0) return 0;
+    return NpUdp_Routes().send(u, id, buf, len);
+}
+
+static int Probe(void *u, const NpMatchConfig *host, NpMatchConfig *local)
+{
+    (void)u;
+    *local = *host;
+    return 1;
+}
+
+static void Open(int i, int mode, int cap)
+{
+    NpMatchConfig cfg = {.mode = mode, .rounds = 2, .logical_width = NP_VIEW_16_9,
+        .max_prediction = 8, .delay = 3, .seed = 11, .team = {4,0,200}};
+    NpTransport tr;
+    NpRoutes routes = NpUdp_Routes();
+    routes.send = Send;
+    if (i) CHECK(!NpUdp_Join(&sock[i], "127.0.0.1", NpUdp_LocalPort(sock[0]), &tr));
+    else CHECK(!NpUdp_Host(&sock[i], 0, &tr));
+    Np_Init(&np[i], &tr, !i);
+    if (i) Np_GuestInit(&np[i], &cfg, Probe, NULL, now);
+    else Np_HostStart(&np[i], &cfg, 778);
+    char name[17];
+    snprintf(name, sizeof(name), "P%d", i);
+    Lobby_Init(&room[i], &np[i], routes, name, cap, now+i, now);
+}
+
+static void Pump(int frames)
+{
+    while (frames--) {
+        now += 17;
+        for (int i = 0; i < 9; ++i) {
+            if (!sock[i]) continue;
+            if (room[i].phase == LOBBY_PLAY) Np_Update(&np[i], now);
+            else Lobby_Update(&room[i], &np[i], now);
+        }
+    }
+}
+
+static void Close(void)
+{
+    for (int i = 0; i < 9; ++i) {
+        NpUdp_Close(sock[i]);
+        sock[i] = NULL;
+    }
+}
+
+static RbSession rb[9];
+typedef struct { int players; uint32_t hash; } Fight;
+static Fight sim[9];
+static size_t Size(void *u) { (void)u; return sizeof(Fight); }
+static size_t Save(void *u, void *b, size_t n)
+{
+    CHECK(n >= sizeof(Fight));
+    memcpy(b, u, sizeof(Fight));
+    return sizeof(Fight);
+}
+static int Load(void *u, const void *b, size_t n)
+{
+    CHECK(n == sizeof(Fight));
+    memcpy(u,b,n);
+    return 1;
+}
+static uint32_t Hash(void *u) { return ((Fight *)u)->hash; }
+static void Step(void *u, const RbInput *keys, int replay)
+{
+    Fight *f = u;
+    (void)replay;
+    for (int i = 0; i < f->players; ++i) f->hash = f->hash*31u + keys[i];
+}
+
+static void Inputs(int humans)
+{
+    for (int i = 0; i < 9; ++i) {
+        if (!sock[i] || room[i].phase != LOBBY_PLAY) continue;
+        sim[i] = (Fight){humans,0};
+        RbCallbacks cb = {&sim[i],Size,Save,Load,Step,Hash};
+        int seat = np[i].group.count ? np[i].group.seat : !!i;
+        CHECK(!Rb_InitGroup(&rb[i],&cb,seat,humans,8,np[i].cfg.delay));
+        Np_Attach(&np[i], &rb[i], now);
+    }
+    for (int t = 0; t < 165; ++t) {
+        for (int i = 0; i < 9; ++i) {
+            if (!sock[i] || room[i].phase != LOBBY_PLAY) continue;
+            if (Rb_NeedsLocal(&rb[i])) Rb_AddLocal(&rb[i], 133*rb[i].local+rb[i].next_local);
+        }
+        Pump(1);
+        for (int i = 0; i < 9; ++i) {
+            if (!sock[i] || room[i].phase != LOBBY_PLAY) continue;
+            CHECK(np[i].state == NP_PLAYING);
+            if (np[i].peer_ts_valid) CHECK(Rb_Advance(&rb[i]) >= 0);
+        }
+    }
+    uint32_t reference;
+    CHECK(Rb_FrameHash(&rb[0],99,&reference));
+    for (int i = 0; i < 9; ++i) {
+        if (!sock[i] || room[i].phase != LOBBY_PLAY) continue;
+        uint32_t hash;
+        CHECK(rb[i].confirmed >= 99 && Rb_FrameHash(&rb[i],99,&hash) && hash == reference);
+        Rb_Free(&rb[i]);
+    }
+}
+
+static void Play(void)
+{
+    CHECK(Lobby_Start(room));
+    Pump(60);
+    int humans = Lobby_Count(room);
+    for (int i = 0; i < 9; ++i) {
+        if (!sock[i] || room[i].phase > LOBBY_PLAY) continue;
+        NpSession *s = &np[i];
+        CHECK(room[i].phase == LOBBY_PLAY && s->state == NP_SELECT);
+        CHECK(!memcmp(&s->lineup, &np[0].lineup, sizeof(s->lineup)));
+        CHECK(s->cfg.mode == room->mode && s->cfg.logical_width == NP_VIEW_16_9);
+        int seat = s->group.count ? s->group.seat : !!i;
+        for (int j = seat; j <= (humans == 1 ? 1 : seat); ++j) {
+            NpPick *p = s->group.count ? &s->group.picks[j] : &s->picks[j];
+            int count = NpGroup_PickCount(s, j);
+            CHECK(count >= 1 && count <= 4);
+            if (humans <= 2) CHECK(count == Np_PickCount(s->cfg.mode,j));
+            p->selected = count-1;
+            for (int k = 0; k < count-1; ++k) {
+                p->previous[k] = 100+j+10*k;
+                p->colors[k] = 1;
+            }
+            p->fighter = 100+j+10*(count-1);
+            p->palette = p->locked = 1;
+            if (Np_VotesForStage(s->cfg.mode)) p->vote = 33;
+        }
+    }
+    Pump(50);
+    CHECK(np->group.count ? NpGroup_Assemble(np) : Np_CanCommitSelection(np));
+    Np_CommitSelection(np, now);
+    Pump(60);
+    for (int i = 0; i < 9; ++i)
+        if (sock[i] && room[i].phase == LOBBY_PLAY) CHECK(np[i].state == NP_PLAYING);
+    Inputs(humans);
+}
+
+static void Membership(void)
+{
+    for (int i = 0; i < 4; ++i) Open(i, NP_SIMUL_4, 3);
+    Pump(40);
+    CHECK(Lobby_Count(room) == 3 && room[3].phase == LOBBY_FULL);
+    CHECK(!Lobby_Mode(room, NP_SINGLE));
+    CHECK(!Lobby_Mode(room+1, NP_SIMUL_2) && !Lobby_Bot(room+1, 1) && !Lobby_Start(room+1));
+    CHECK(Lobby_Join(room, 0) && Lobby_Join(room+1, 1) && Lobby_Join(room+2, 0));
+    Pump(25);
+    CHECK(Lobby_Team(room, 2) == 0 && Lobby_Team(room+2, 1) == 1);
+    CHECK(Lobby_Join(room+2, 1));
+    Pump(25);
+    CHECK(Lobby_Team(room, 2) == 1);
+    CHECK(Lobby_Mode(room, NP_SIMUL_2));
+    Pump(25);
+    CHECK(room[2].mode == NP_SIMUL_2 && Lobby_Team(room+2,2) == -1);
+    Lobby_Kick(room, 1);
+    Pump(20);
+    CHECK(room[1].phase == LOBBY_KICKED && Lobby_Count(room) == 2);
+    Open(4, NP_SINGLE, 2);
+    Pump(25);
+    CHECK(room[4].me == 1 && !strcmp(room->name[1], "P4"));
+    Lobby_Leave(room+4);
+    Pump(20);
+    CHECK(Lobby_Count(room) == 2 && !room->name[1][0]);
+    CHECK(Lobby_Join(room, 1) && Lobby_Join(room+2, 0));
+    Pump(25);
+    CHECK(Lobby_Bot(room, 1) && Lobby_Bot(room, 0) && !Lobby_Bot(room, 1));
+    CHECK(Lobby_Remove(room, 3) && !Lobby_Ready(room) && Lobby_Bot(room, 1));
+    Play();
+    CHECK(np->lineup.control[0] == 1 && np->lineup.control[1] == 0 && np->lineup.control[2] == -1);
+    Close();
+}
+
+static void Match(int mode, int n)
+{
+    int coop = mode >= NP_ARCADE_2;
+    for (int i = 0; i < n; ++i) Open(i,mode,Np_Seats(mode));
+    Pump(90);
+    CHECK(Lobby_Count(room) == n && !Lobby_Start(room));
+    for (int i = 0; i < n; ++i) CHECK(Lobby_Join(&room[i],coop ? 0 : !(i&1)));
+    Pump(30);
+    if (!Np_Turns(mode) || n == 1)
+        for (int t = 0; t < 2; ++t) while (Lobby_Bot(room,t)) {}
+    Play();
+    CHECK(np->lineup.control[!coop] == 0);
+    Close();
+}
+
+int main(void)
+{
+    CHECK(Lobby_NameValid("Player 01") && !Lobby_NameValid("   ") &&
+          !Lobby_NameValid("01234567890123456") && !Lobby_NameValid("P1\nP2"));
+    for (int i = 0; i < 9; ++i) Open(i,NP_SIMUL_4,8);
+    Pump(70);
+    CHECK(Lobby_Count(room) == 8 && room[8].phase == LOBBY_FULL);
+    Close();
+    Membership();
+    for (int mode = 1; mode <= NP_LAST_MODE; ++mode)
+        for (int i = 1; i <= Np_Seats(mode); ++i) Match(mode, i);
+    puts("Lobby membership, CPU slots, team assignment and match launch OK");
+    return 0;
+}

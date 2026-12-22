@@ -29,18 +29,28 @@ In local Team VS Simul, P1 and P2 choose the teams. Odd-numbered controllers pla
 
 ## How to play online
 
-Use the same version and matching game files on every phone. Open **Online** and choose a connection method.
+Use the same version and matching game files on every phone. Open **Online → Player Name** to save a display name on this device. Use up to 16 letters (A–Z), digits, spaces, dots or dashes. Choose a connection method.
 
 - **Internet** requires an EOS build. Create a public room with **Host Match**. Guests can use **Browse Rooms** and press **A** to join or **Z** to refresh. **Join by Code** takes the eight-digit room code. Anyone browsing can see these rooms.
 - **Local Network** uses the host's local IP address. The default UDP port is 7777.
 - **Direct IPv4** works without EOS. Forward the selected UDP port to the host phone on your router. Guests select **Join by IP**, enter the public IPv4 address and use the same port. You need a reachable public address. Carrier-grade NAT can prevent incoming connections. This transport has no user authentication or encryption. Close the forwarding rule after playing.
 
-Before creating the room, the host sets the mode, team size, number of devices and screen format. The selection screen opens when all requested devices have connected. Press **A** to choose a fighter and confirm a color. **B** undoes a pick before voting for a stage. In VS, the stage picker opens over the grid as soon as your own picks are complete. Online Co-op chooses the stage automatically.
+In **Host Match**, choose the mode, team size, **Player Limit** and screen format. For direct IPv4, press **A** on **UDP Port** to type a port. Guests can use the Android keyboard to enter the IP address, port or code. Press **Z** to edit the highlighted field again.
+
+### Inside the lobby
+
+- Everyone starts in **In Lobby**, including the host. Navigate with the D-pad or **C/Z**, then press **A** on **Join Team**. Use the arrows between teams to switch when space is available.
+- Press **B** to return to the waiting list. Press **B** there to confirm leaving. Closing the lobby as host disconnects everyone.
+- The host can select a waiting player or a team row marked **X** to confirm removal. **Add Bot** fills a fighter slot without using a device connection. Players can reclaim open places after someone leaves.
+- **Change Mode** keeps everyone connected and clears the teams. Only modes that fit everyone are available. The player limit is capped by the current mode.
+- The host chooses **Start Match** after everyone has joined a team. Fill remaining fighter slots with bots, except optional later Turns slots. In Co-op the game builds the opposing team automatically. The lobby locks when the match starts.
+
+Press **A** to choose a fighter and confirm a color. **B** undoes a pick before voting for a stage. In VS, the stage picker opens over the grid as soon as your own picks are complete. Online Co-op chooses the stage automatically.
 
 | Mode | Devices | Who plays |
 | --- | --- | --- |
 | VS Mode | 2 | One player on each side |
-| Team VS · Simul | 2–8 | Odd seats face even seats. The CPU plays any unclaimed fighters. |
+| Team VS · Simul | 2–8 | Each device controls its chosen team slot. The CPU controls bots. |
 | Team VS · Turns | 2–8 | Control passes to the next seat on the team after a defeat. The first player on each side controls any unclaimed turns. |
 | Team Co-op | 2–4 | Allies play an Arcade ladder against CPU teams drawn from `select.def`. |
 | Survival Co-op | 2–4 | Allies face successive CPU teams and recover up to 20% of maximum life after a win. |

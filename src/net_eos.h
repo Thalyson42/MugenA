@@ -1,6 +1,7 @@
 #ifndef MUGEN_NET_EOS_H
 #define MUGEN_NET_EOS_H
-#include "netplay.h"
+#include "net_lobby.h"
+void EosRoom_Sync(NpLobby *l, uint32_t now);
 #define ROOM_DIGITS 8
 typedef struct EosListing {
     char code[ROOM_DIGITS+1];

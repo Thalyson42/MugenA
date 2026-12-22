@@ -3,6 +3,12 @@ package io.github.thalyson42.mugen
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Looper
+import android.text.InputFilter
+import android.text.InputType
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -87,6 +93,80 @@ object Native {
         return (PadBindings.codes.map { Commands.description(PadBindings.action(player, it)) } +
             PadBindings.choices.map(Commands::description)).toTypedArray()
     }
+
+    // SDL must keep pumping lifecycle events while the Android IME has focus.
+    @Volatile private var onlineResult: String? = ""
+
+    @JvmStatic
+    fun onlineEntry(kind: Int, initial: String): String? {
+        if (kind == 0) return onlineResult
+        val act = activity ?: return ""
+        val prefs = act.getSharedPreferences("online", Activity.MODE_PRIVATE)
+        if (kind == 5) return prefs.getString("playerName", "Player")
+        val labels = arrayOf("", "Player Name", "Host IPv4", "UDP Port", "Lobby Code")
+        if (kind !in 1..4) return ""
+        onlineResult = null
+        act.runOnUiThread {
+            try {
+                var result = ""
+                val field = EditText(act).apply {
+                    setSingleLine()
+                    imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    inputType = when (kind) {
+                        1 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                        2 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                        else -> InputType.TYPE_CLASS_NUMBER
+                    }
+                    filters = arrayOf(InputFilter.LengthFilter(intArrayOf(0, 16, 15, 5, 8)[kind]))
+                    setText(initial)
+                    selectAll()
+                }
+                val dialog = AlertDialog.Builder(act, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle(labels[kind])
+                    .setView(field)
+                    .setPositiveButton("OK", null)
+                    .setNegativeButton("Cancel", null)
+                    .setOnDismissListener { onlineResult = result }
+                    .create()
+                dialog.setOnShowListener {
+                    val ok = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                    ok.setOnClickListener {
+                        val text = field.text.toString().trim()
+                        val error = when (kind) {
+                            1 -> if (!text.matches(Regex("[a-zA-Z0-9 .-]{1,16}")) ||
+                                text.none { it.isLetterOrDigit() }) "Use letters, numbers, spaces, dots or dashes" else null
+                            2 -> {
+                                val parts = text.split('.')
+                                if (parts.size != 4 || parts.first().toIntOrNull() !in 1..223 ||
+                                    parts.any { it.toIntOrNull() !in 0..255 || it.toInt().toString() != it })
+                                    "Enter a valid IPv4 address" else null
+                            }
+                            3 -> if (text.toIntOrNull() !in 1..65535) "Use a port from 1 to 65535" else null
+                            else -> if (!text.matches(Regex("[0-9]{8}"))) "Enter all eight digits" else null
+                        }
+                        if (error != null) field.error = error else {
+                            if (kind == 1) prefs.edit().putString("playerName", text).apply()
+                            result = text
+                            dialog.dismiss()
+                        }
+                    }
+                    field.setOnEditorActionListener { _, action, _ ->
+                        if (action == EditorInfo.IME_ACTION_DONE) ok.performClick() else false
+                    }
+                    field.requestFocus()
+                    field.post { (act.getSystemService(Activity.INPUT_METHOD_SERVICE) as InputMethodManager)
+                        .showSoftInput(field, InputMethodManager.SHOW_IMPLICIT) }
+                }
+                dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                dialog.show()
+            } catch (e: Exception) {
+                onlineResult = ""
+                android.util.Log.w("mugen-input", "Cannot open online entry", e)
+            }
+        }
+        return null
+    }
+
 
     /** D-079: the app's version name, for the engine's About screen. */
     @JvmStatic

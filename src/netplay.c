@@ -214,9 +214,8 @@ void Np_HostStart(NpSession *s, const NpMatchConfig *cfg, uint32_t session_id)
     s->state = NP_HOST_WAITING;
 }
 
-void Np_GuestStart(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, void *probe_user, uint32_t now)
+void Np_GuestInit(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, void *probe_user, uint32_t now)
 {
-    uint8_t pl[5], *p = pl;
     s->local = *local;
     s->local.proto_version = NP_PROTO_VERSION;
     s->probe = probe;
@@ -224,6 +223,12 @@ void Np_GuestStart(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, vo
     s->state = NP_CONNECTING;
     s->clock_init = 1;
     s->start_ms = s->last_recv_ms = now;
+}
+
+void Np_GuestStart(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, void *probe_user, uint32_t now)
+{
+    uint8_t pl[5], *p = pl;
+    Np_GuestInit(s, local, probe, probe_user, now);
     P32(&p, local->engine_version);
     P8(&p, 1); /* optional capabilities, bit 0 = delay in rematch START */
     Queue(s, T_HELLO, pl, sizeof(pl), now);
@@ -307,6 +312,7 @@ static uint32_t NextId(uint32_t id) { return id == UINT32_MAX ? 1 : id + 1; }
  * input, checkpoints and votes from the previous match. */
 static void Restart(NpSession *s, uint32_t now)
 {
+    NpLineup lineup = s->lineup;
     NpTransport tr = s->tr;
     NpMatchConfig cfg = s->cfg;
     uint32_t old = s->session_id;
@@ -314,6 +320,7 @@ static void Restart(NpSession *s, uint32_t now)
     NpProbeFn probe = s->probe;
     void *probe_user = s->probe_user;
     Np_Init(s, &tr, s->is_host);
+    s->lineup = lineup;
     s->auto_delay = auto_delay;
     s->peer_rematch_delay = capable;
     s->probe = probe;
@@ -746,6 +753,8 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
             s->session_id = sid;
             s->out_pending = 0;
             s->state = NP_SELECT;
+        }
+        if (!s->is_host && (first || !s->pick_rx)) {
             memcpy(s->cfg.stage, p, sizeof(s->cfg.stage));
             s->cfg.stage[sizeof(s->cfg.stage)-1] = 0;
         }

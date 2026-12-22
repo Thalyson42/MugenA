@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 17
+#define NP_PROTO_VERSION 18
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
@@ -193,7 +193,15 @@ static inline int Np_Seats(int mode)
     return Np_TeamSize(mode) * (mode >= NP_ARCADE_2 ? 1 : 2);
 }
 
+/* Physical fighter order is independent from transport order. The first
+ * pick of each device is always its own fighter, then its CPU/Turns picks. */
+typedef struct NpLineup {
+    int active;
+    int8_t control[8], picker[8], ordinal[8];
+} NpLineup;
+
 typedef struct NpSession {
+    NpLineup lineup;
     NpGroup group;
     int selection;
     NpPick picks[2];
@@ -275,6 +283,7 @@ int NpGroup_Delivered(const NpSession *s);
 void Np_Init(NpSession *s, const NpTransport *tr, int is_host);
 /* host: offer cfg (seed, delay... already filled); waits for a guest. guest: starts the handshake with local. */
 void Np_HostStart(NpSession *s, const NpMatchConfig *cfg, uint32_t session_id);
+void Np_GuestInit(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, void *probe_user, uint32_t now);
 void Np_GuestStart(NpSession *s, const NpMatchConfig *local_defaults, NpProbeFn probe, void *probe_user, uint32_t now_ms);
 /* Bind the loaded fight and start the wait for the peer’s first input. */
 void Np_Attach(NpSession *s, RbSession *rb, uint32_t now_ms);

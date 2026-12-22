@@ -10,8 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BUCKET "MugenA17Rooms"
-#define PREFIX "mga17"
+#define BUCKET "MugenA18Rooms"
+#define PREFIX "mga18"
 #define RESULTS 50
 enum Phase { OFF, LOGIN, OPENING, LISTING, WAITING, DIALING, LINKED, FAILED, CLOSING, DONE };
 static struct {
@@ -20,7 +20,9 @@ static struct {
     int host, joined, network, capacity, browsing, count, peers;
     unsigned connected;
     EosListing results[RESULTS];
-    char waiting[48];
+    uint32_t joined_at[8], published_at;
+    unsigned departed;
+    int desired, advertised, publishing, frozen, kicked;
     const char *status;
     char id[48];
     EOS_HPlatform platform;
@@ -29,7 +31,7 @@ static struct {
     EOS_HLobbySearch search;
     EOS_HP2P p2p;
     EOS_ProductUserId me, peer[RB_MAX_PLAYERS];
-    EOS_NotificationId established, requested;
+    EOS_NotificationId established, requested, changed;
 } room;
 static const EOS_P2P_SocketId socket_id = { EOS_P2P_SOCKETID_API_LATEST, "MugenA" };
 
@@ -77,9 +79,23 @@ static int Listing(EOS_HLobbyDetails details, EosListing *entry)
     if (EOS_LobbyDetails_CopyInfo(details, &copy, &info) != EOS_Success) return 0;
     int ok = info->LobbyId && info->BucketId && !strcmp(info->BucketId, BUCKET) &&
         !strncmp(info->LobbyId, PREFIX, strlen(PREFIX)) && info->AvailableSlots &&
-        ParseCode(info->LobbyId+strlen(PREFIX), entry) && info->MaxMembers == (unsigned)entry->capacity &&
+        ParseCode(info->LobbyId+strlen(PREFIX), entry) && info->MaxMembers <= (unsigned)entry->capacity &&
         info->AvailableSlots < info->MaxMembers;
-    if (ok) entry->members = info->MaxMembers - info->AvailableSlots;
+    if (ok) {
+        entry->capacity = info->MaxMembers;
+        entry->members = info->MaxMembers - info->AvailableSlots;
+        EOS_LobbyDetails_CopyAttributeByKeyOptions key = {
+            .ApiVersion = EOS_LOBBYDETAILS_COPYATTRIBUTEBYKEY_API_LATEST, .AttrKey = "MODE" };
+        EOS_Lobby_Attribute *attr = NULL;
+        if (EOS_LobbyDetails_CopyAttributeByKey(details, &key, &attr) == EOS_Success) {
+            if (attr->Data && attr->Data->ValueType == EOS_AT_INT64) {
+                int64_t mode = attr->Data->Value.AsInt64;
+                if (mode < NP_SINGLE || mode > NP_LAST_MODE) ok = 0;
+                else entry->mode = (int)mode;
+            }
+            EOS_Lobby_Attribute_Release(attr);
+        }
+    }
     EOS_LobbyDetails_Info_Release(info);
     return ok;
 }
@@ -193,6 +209,7 @@ static void EOS_CALL DeviceReady(const EOS_Connect_CreateDeviceIdCallbackInfo *i
 static void Release(void)
 {
     room.phase = OFF;
+    if (room.changed) EOS_Lobby_RemoveNotifyLobbyMemberStatusReceived(room.lobby, room.changed);
     if (room.requested) EOS_P2P_RemoveNotifyPeerConnectionRequest(room.p2p, room.requested);
     if (room.established) EOS_P2P_RemoveNotifyPeerConnectionEstablished(room.p2p, room.established);
     if (room.search) EOS_LobbySearch_Release(room.search);
@@ -292,7 +309,97 @@ static void EOS_CALL Requested(const EOS_P2P_OnIncomingConnectionRequestInfo *in
         AcceptPeer(info->RemoteUserId);
 }
 
-/* Freeze the lobby membership at capacity. Guests only connect to the owner. */
+/* EOS membership changes independently of the fight's input order. Keep
+ * existing routes pinned while the owner fills and edits the room. */
+static void EOS_CALL MemberChanged(const EOS_Lobby_LobbyMemberStatusReceivedCallbackInfo *info)
+{
+    if (!info->LobbyId || strcmp(info->LobbyId, room.id) || !room.joined || room.frozen) return;
+    if (info->CurrentStatus == EOS_LMS_JOINED || info->CurrentStatus == EOS_LMS_PROMOTED) return;
+    int id = Route(info->TargetUserId);
+    if (info->TargetUserId == room.me || (!room.host && id)) {
+        room.departed |= 1;
+        room.kicked = info->CurrentStatus == EOS_LMS_KICKED;
+    } else if (id) room.departed |= 1u << id;
+}
+
+static void Forget(void *u, int i)
+{
+    (void)u;
+    if (i <= 0 || i >= RB_MAX_PLAYERS) return;
+    room.peer[i] = NULL;
+    room.connected &= ~(1u << (i-1));
+}
+
+static void EOS_CALL Kicked(const EOS_Lobby_KickMemberCallbackInfo *info)
+{
+    if (info->ResultCode != EOS_Success && info->ResultCode != EOS_NotFound)
+        fprintf(stderr, "EOS kick: %s\n", EOS_EResult_ToString(info->ResultCode));
+}
+
+static void KickPeer(int i)
+{
+    if (!room.host || !room.peer[i]) return;
+    EOS_Lobby_KickMemberOptions kick = { .ApiVersion = EOS_LOBBY_KICKMEMBER_API_LATEST,
+        .LobbyId = room.id, .LocalUserId = room.me, .TargetUserId = room.peer[i] };
+    EOS_Lobby_KickMember(room.lobby, &kick, NULL, Kicked);
+}
+
+static void EOS_CALL Published(const EOS_Lobby_UpdateLobbyCallbackInfo *info)
+{
+    room.publishing = 0;
+    if (info->ResultCode != EOS_Success && info->ResultCode != EOS_NoChange) {
+        room.advertised = 0;
+        fprintf(stderr, "EOS room update: %s\n", EOS_EResult_ToString(info->ResultCode));
+    }
+}
+
+static void Publish(int mode)
+{
+    EOS_Lobby_UpdateLobbyModificationOptions opts = {
+        .ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST,
+        .LocalUserId = room.me, .LobbyId = room.id };
+    EOS_HLobbyModification mod;
+    if (EOS_Lobby_UpdateLobbyModification(room.lobby, &opts, &mod) != EOS_Success) return;
+    EOS_Lobby_AttributeData attr = { .ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST,
+        .Key = "MODE", .Value.AsInt64 = mode, .ValueType = EOS_AT_INT64 };
+    EOS_LobbyModification_AddAttributeOptions add = {
+        .ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST, .Attribute = &attr, .Visibility = EOS_LAT_PUBLIC };
+    EOS_LobbyModification_SetPermissionLevelOptions perm = {
+        .ApiVersion = EOS_LOBBYMODIFICATION_SETPERMISSIONLEVEL_API_LATEST,
+        .PermissionLevel = room.frozen ? EOS_LPL_INVITEONLY : EOS_LPL_PUBLICADVERTISED };
+    EOS_LobbyModification_SetMaxMembersOptions cap = {
+        .ApiVersion = EOS_LOBBYMODIFICATION_SETMAXMEMBERS_API_LATEST, .MaxMembers = room.capacity };
+    if (EOS_LobbyModification_SetMaxMembers(mod, &cap) == EOS_Success &&
+        EOS_LobbyModification_AddAttribute(mod, &add) == EOS_Success &&
+        EOS_LobbyModification_SetPermissionLevel(mod, &perm) == EOS_Success) {
+        EOS_Lobby_UpdateLobbyOptions update = { .ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST,
+            .LobbyModificationHandle = mod };
+        room.advertised = mode;
+        room.publishing = 1;
+        EOS_Lobby_UpdateLobby(room.lobby, &update, NULL, Published);
+    }
+    EOS_LobbyModification_Release(mod);
+}
+
+void EosRoom_Sync(NpLobby *l, uint32_t now)
+{
+    l->kick = KickPeer;
+    if (l->phase == LOBBY_PLAY) room.frozen = 1;
+    if (room.departed & 1) l->phase = room.kicked ? LOBBY_KICKED : LOBBY_CLOSED;
+    for (int i = 1; i < RB_MAX_PLAYERS; ++i) {
+        if (room.departed & (1u << i)) {
+            Lobby_Depart(l, i);
+        } else if (room.host && room.peer[i] && !l->name[i][0] && now-room.joined_at[i] > 35000) {
+            KickPeer(i);
+            Forget(NULL, i);
+        }
+    }
+    room.departed = 0;
+    if (!room.host) return;
+    room.capacity = l->capacity;
+    room.desired = room.frozen ? -1 : l->mode;
+}
+
 static void FindPeer(uint32_t now)
 {
     EOS_Lobby_CopyLobbyDetailsHandleOptions copy = {
@@ -300,49 +407,63 @@ static void FindPeer(uint32_t now)
         .LocalUserId = room.me, .LobbyId = room.id };
     EOS_HLobbyDetails details = NULL;
     if (EOS_Lobby_CopyLobbyDetailsHandle(room.lobby, &copy, &details) != EOS_Success) return;
+    if (!room.requested) {
+        EOS_Lobby_AddNotifyLobbyMemberStatusReceivedOptions change = {
+            .ApiVersion = EOS_LOBBY_ADDNOTIFYLOBBYMEMBERSTATUSRECEIVED_API_LATEST };
+        room.changed = EOS_Lobby_AddNotifyLobbyMemberStatusReceived(room.lobby, &change, NULL, MemberChanged);
+        EOS_P2P_AddNotifyPeerConnectionEstablishedOptions notify = {
+            .ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONESTABLISHED_API_LATEST,
+            .LocalUserId = room.me, .SocketId = &socket_id };
+        room.established = EOS_P2P_AddNotifyPeerConnectionEstablished(room.p2p, &notify, NULL, Established);
+        EOS_P2P_AddNotifyPeerConnectionRequestOptions request = {
+            .ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONREQUEST_API_LATEST,
+            .LocalUserId = room.me, .SocketId = &socket_id };
+        room.requested = EOS_P2P_AddNotifyPeerConnectionRequest(room.p2p, &request, NULL, Requested);
+        if (!room.established || !room.requested || !room.changed) {
+            EOS_LobbyDetails_Release(details);
+            Fail("P2P SETUP FAILED", EOS_UnexpectedError);
+            return;
+        }
+    }
     EOS_LobbyDetails_GetMemberCountOptions count = {
         .ApiVersion = EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST };
     unsigned n = EOS_LobbyDetails_GetMemberCount(details, &count);
-    snprintf(room.waiting, sizeof(room.waiting), "PLAYERS  %u / %d", n, room.capacity);
-    room.status = room.waiting;
-    room.peers = 0;
-    if (n == (unsigned)room.capacity && n >= 2 && n <= RB_MAX_PLAYERS) {
-        EOS_LobbyDetails_GetLobbyOwnerOptions owner = { .ApiVersion = EOS_LOBBYDETAILS_GETLOBBYOWNER_API_LATEST };
-        EOS_ProductUserId host = EOS_LobbyDetails_GetLobbyOwner(details, &owner);
-        for (unsigned i = 0; i < n && room.peers < RB_MAX_PLAYERS-1; ++i) {
-            EOS_LobbyDetails_GetMemberByIndexOptions index = {
-                .ApiVersion = EOS_LOBBYDETAILS_GETMEMBERBYINDEX_API_LATEST, .MemberIndex = i };
-            EOS_ProductUserId id = EOS_LobbyDetails_GetMemberByIndex(details, &index);
-            if (id && id != room.me && (room.host || id == host)) room.peer[++room.peers] = id;
+    EOS_LobbyDetails_GetLobbyOwnerOptions owner = { .ApiVersion = EOS_LOBBYDETAILS_GETLOBBYOWNER_API_LATEST };
+    EOS_ProductUserId host = EOS_LobbyDetails_GetLobbyOwner(details, &owner);
+    if (room.host) room.phase = LINKED;
+    for (unsigned i = 0; i < n; ++i) {
+        EOS_LobbyDetails_GetMemberByIndexOptions index = {
+            .ApiVersion = EOS_LOBBYDETAILS_GETMEMBERBYINDEX_API_LATEST, .MemberIndex = i };
+        EOS_ProductUserId id = EOS_LobbyDetails_GetMemberByIndex(details, &index);
+        if (!id || id == room.me || (!room.host && id != host) || Route(id)) continue;
+        int seat = 1;
+        while (seat < RB_MAX_PLAYERS && room.peer[seat]) ++seat;
+        if (seat >= RB_MAX_PLAYERS) break;
+        room.peer[seat] = id;
+        room.joined_at[seat] = now;
+        if (seat > room.peers) room.peers = seat;
+        if (!room.host) {
+            room.phase = DIALING;
+            room.status = "CONNECTING";
+            room.since = now;
         }
+        AcceptPeer(id);
     }
     EOS_LobbyDetails_Release(details);
-    if (room.peers != (room.host ? room.capacity-1 : 1)) return;
-    EOS_P2P_AddNotifyPeerConnectionEstablishedOptions notify = {
-        .ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONESTABLISHED_API_LATEST,
-        .LocalUserId = room.me, .SocketId = &socket_id };
-    room.established = EOS_P2P_AddNotifyPeerConnectionEstablished(room.p2p, &notify, NULL, Established);
-    EOS_P2P_AddNotifyPeerConnectionRequestOptions request = {
-        .ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONREQUEST_API_LATEST,
-        .LocalUserId = room.me, .SocketId = &socket_id };
-    room.requested = EOS_P2P_AddNotifyPeerConnectionRequest(room.p2p, &request, NULL, Requested);
-    if (!room.established || !room.requested) { Fail("P2P SETUP FAILED", EOS_UnexpectedError); return; }
-    for (int i = 1; i <= room.peers; ++i) {
-        EOS_EResult r = AcceptPeer(room.peer[i]);
-        if (r != EOS_Success) { Fail("P2P FAILED", r); return; }
-    }
-    room.phase = DIALING;
-    room.status = "CONNECTING";
-    room.since = now;
 }
 
 void EosRoom_Tick(uint32_t now)
 {
     if (!room.platform) return;
     EOS_Platform_Tick(room.platform);
+    if (room.phase == LINKED && room.host && room.desired && room.desired != room.advertised &&
+        !room.publishing && now - room.published_at >= 500) {
+        room.published_at = now;
+        Publish(room.desired);
+    }
     if (room.phase == DONE || (room.phase == CLOSING && now - room.since > 3000)) {
         Release();
-    } else if (room.phase == WAITING && now - room.checked >= 200) {
+    } else if ((room.phase == WAITING || (room.phase == LINKED && room.host && !room.frozen)) && now - room.checked >= 200) {
         room.checked = now;
         FindPeer(now);
     } else if (room.phase == DIALING) {
@@ -370,6 +491,7 @@ const char *EosRoom_Status(void) { return room.status; }
 static int SendSeat(void *u, int i, const void *data, int len)
 {
     (void)u;
+    if (!room.peer[i]) return -1;
     EOS_P2P_SendPacketOptions o = { .ApiVersion = EOS_P2P_SENDPACKET_API_LATEST,
         .LocalUserId = room.me, .RemoteUserId = room.peer[i], .SocketId = &socket_id,
         .Data = data, .DataLengthBytes = (uint32_t)len, .bAllowDelayedDelivery = EOS_TRUE,
@@ -396,7 +518,7 @@ static int ReceiveSeat(void *u, int *seat, void *buf, int max)
     return 0;
 }
 
-NpRoutes EosRoom_Routes(void) { return (NpRoutes){ SendSeat, ReceiveSeat, NULL }; }
+NpRoutes EosRoom_Routes(void) { return (NpRoutes){ SendSeat, ReceiveSeat, Forget }; }
 static int Send(void *u, const void *data, int len) { return SendSeat(u, 1, data, len); }
 static int Receive(void *u, void *buf, int max)
 {
@@ -426,6 +548,7 @@ void EosRoom_Close(uint32_t now)
     room.phase = CLOSING;
     room.since = now;
     for (int i = 1; i <= room.peers; ++i) {
+        if (!room.peer[i]) continue;
         EOS_P2P_CloseConnectionOptions close = { .ApiVersion = EOS_P2P_CLOSECONNECTION_API_LATEST,
             .LocalUserId = room.me, .RemoteUserId = room.peer[i], .SocketId = &socket_id };
         EOS_P2P_CloseConnection(room.p2p, &close);

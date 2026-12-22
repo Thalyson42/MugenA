@@ -166,5 +166,41 @@ async () => {
   type('CANCEL',212,25,17,'silver',72);
   save(35,2,0,0,256,56);
   controllerSheet(clear,save);
+  // Lobby panes are drawn with runtime alpha over the scrolling title art.
+  // Each team has its own bevel and header, sharing the character-select colors.
+  for (const [id,w,h,tone] of [[0,290,392,ice],[1,406,392,gold],[2,406,392,blue],[3,304,86,ice]]) {
+    clear();
+    const edge=id===3?13:23;
+    const pts=[[9,edge+4],[edge+12,9],[w-edge-8,6],[w-8,edge],
+               [w-12,h-edge],[w-edge-8,h-12],[edge,h-9],[7,h-edge-4]];
+    glass(pts,[6,6,w-12,h-12],()=>{
+      ctx.fillStyle=gradient(0,0,w,h,'#07112b','#123756','#07132c');
+      ctx.fillRect(0,0,w,h);
+      if (id!==3) {
+        poly([[0,0],[w,0],[w,59],[0,64]],gradient(0,0,w,48,'#081226','#194161','#09142a'));
+        poly([[0,59],[w,57],[w,59],[w*.22,63]],tone);
+        for(let k=0;k<3;k++){
+          const x=w-78+15*k;
+          poly([[x,26],[x+9,26],[x+1,44],[x-8,44]],tone);
+        }
+        dots(loop([[0,0],[w*.45,0],[0,135]]),0,0,w*.45,135,6,'#061228a0');
+      }
+    },{color:tone,depth:4,glint:1});
+    if(id!==3)poly([[14,66],[w-16,63],[w-20,h-25],[26,h-19],[15,h-33]],'#05132988');
+    save(37,id,0,0,w,h);
+  }
+  for (let active=0;active<2;active++) {
+    clear();
+    const tone=active?gold:ice;
+    glass([[7,45],[26,10],[90,7],[108,38],[86,80],[29,80]],
+          [7,7,101,73],()=>{},{color:tone,depth:4});
+    for(let i=0;i<2;i++){
+      ctx.save();if(i){ctx.translate(114,88);ctx.rotate(Math.PI);}
+      poly([[28,32],[65,32],[65,21],[85,36],[65,48],[65,41],[28,41]],tone,ink,2);
+      ctx.restore();
+    }
+    save(37,4+active,0,0,116,92);
+  }
+
   return {images,config:config.join('\n').trim()};
 }

@@ -15,7 +15,7 @@ int Rb_InitGroup(RbSession *s, const RbCallbacks *cb, int local, int players, in
     int p, f;
 
     if (s == NULL || cb == NULL || cb->state_size == NULL || cb->save == NULL || cb->load == NULL ||
-        cb->step == NULL || cb->hash == NULL || local < 0 || players < 2 || players > RB_MAX_PLAYERS || local >= players || max_prediction < 1 ||
+        cb->step == NULL || cb->hash == NULL || local < 0 || players < 1 || players > RB_MAX_PLAYERS || local >= players || max_prediction < 1 ||
         max_prediction > RB_MAX_SNAPSHOTS - 2 || delay < 0 || delay > max_prediction) {
         return RB_ERR_ARGS;
     }
@@ -80,6 +80,7 @@ int Rb_AddLocal(RbSession *s, RbInput in)
     s->known[p][SLOT(f)] = 1;
     s->tag[p][SLOT(f)] = f;
     s->next_local++;
+    if (s->players == 1) s->next_remote = s->next_local; /* host vs CPU */
     return RB_OK;
 }
 
