@@ -289,7 +289,7 @@ static int RandomStage(void)
 
 static uint32_t StageHash(const char *stage)
 {
-    char path[160], dir[160];
+    char path[160], dir[160], sprite_dir[512];
     int ok = 1;
     snprintf(path, sizeof(path), "stages/%s", stage);
     uint32_t hash = FnvFile(2166136261u, path, &ok);
@@ -298,7 +298,8 @@ static uint32_t StageHash(const char *stage)
     if (!ini) return 0;
     Path_Split(path, dir, NULL);
     if (Ini_SelectGroup(ini, "BGdef") != -1) {
-        hash = HashDependency(hash, ini, "spr", dir, 0, &ok);
+        Stage_SpriteDirectory(path, Ini_GetValue(ini, "spr"), sprite_dir);
+        hash = HashDependency(hash, ini, "spr", sprite_dir, 0, &ok);
         const char *model = Ini_GetValue(ini, "model");
         if (model && *model) {
             hash = HashModel(hash, model, dir, &ok);
@@ -308,13 +309,6 @@ static uint32_t StageHash(const char *stage)
     }
     Ini_Free(ini);
     return ok ? (hash ? hash : 1) : 0;
-}
-
-static int StageFileExists(const char *stage)
-{
-    char path[160];
-    snprintf(path, sizeof(path), "stages/%s", stage);
-    return File_Exists(path);
 }
 
 static uint32_t SharedHash(void)
@@ -402,7 +396,7 @@ static void FillCommon(NpMatchConfig *c, int rounds, int logical_width)
  * initialized on both peers when validating a new selection. */
 static struct {
     uint32_t seed;
-    int wave, length, stage, life[4];
+    int wave, length, life[4];
     int continue_arcade;
 } campaign;
 
@@ -427,11 +421,11 @@ void Online_CampaignLife(int save)
 
 /* The last opponent has stage priority, as in local Team Arcade. An
  * opponent's stage can be valid even with includestage=0. */
-static const char *ArcadeStage(const int *cpu, int size)
+static const char *CampaignStage(const int *cpu, int size, uint32_t *hash)
 {
     for (int k = size - 1; k >= 0; --k) {
         const char *name = StageRelativePath(g_game->char_info[cpu[k]].stage);
-        if (name && StageFileExists(name)) return name;
+        if (name && (*hash = StageHash(name))) return name;
     }
 
     /* Rank by path and shared seed so changing the stage list order on one
@@ -443,19 +437,25 @@ static const char *ArcadeStage(const int *cpu, int size)
         const char *name = StageName(i);
         if (!name) continue;
         uint32_t rank = CampaignRank(StageKey(name) ^ seed);
-        if ((!best || rank < best_rank) && StageFileExists(name)) {
-            best = name;
-            best_rank = rank;
+        if (!best || rank < best_rank) {
+            uint32_t candidate = StageHash(name);
+            if (candidate) {
+                best = name;
+                best_rank = rank;
+                *hash = candidate;
+            }
         }
+    }
+    if (!best) {
+        const char *fallback = StageRelativePath(g_game->start_stage);
+        if (fallback && (*hash = StageHash(fallback))) return fallback;
     }
     return best;
 }
 
-static uint32_t SetMatchStage(const char *name)
+static uint32_t SetMatchStage(const char *name, uint32_t hash)
 {
-    if (!name) return 0;
-    uint32_t hash = StageHash(name);
-    if (!hash) return 0;
+    if (!name || !hash) return 0;
     g_onlineStage = FindStage(StageKey(name));
     snprintf(match_stage, sizeof(match_stage), "%s", name);
     match_stage_hash = hash;
@@ -472,7 +472,10 @@ static uint32_t CampaignPrepare(int mode)
     campaign.length = CampaignDraw(pool, n, g_game->team_maxmatches, mode,
                                    campaign.seed, campaign.wave, cpu);
     free(pool);
-    if (!campaign.length) return 0;
+    if (!campaign.length) {
+        Log_Printf("Online campaign: no opponents for wave %d. Check order and team.maxmatches.\n", campaign.wave);
+        return 0;
+    }
     uint32_t meta[] = {mode, campaign.seed, campaign.wave, campaign.length};
     uint32_t h = Fnv(2166136261u, meta, sizeof(meta));
     h = Fnv(h, campaign.life, sizeof(campaign.life));
@@ -482,35 +485,34 @@ static uint32_t CampaignPrepare(int mode)
         while (pal <= 12 && !HasPalette(index, pal)) ++pal;
         if (pal > 12) return 0;
         uint32_t content = CharHash(index);
-        if (!content) return 0;
+        if (!content) {
+            Log_Printf("Online campaign: cannot verify CPU fighter %s%s.\n",
+                       g_game->char_info[index].dir, g_game->char_info[index].def_file);
+            return 0;
+        }
         uint32_t entry[] = {FighterKey(index), pal, content};
         h = Fnv(h, entry, sizeof(entry));
         online_fighters[size+k] = index;
         online_palettes[size+k] = pal - 1;
     }
-    const char *name = StageName(campaign.stage);
-    if (Np_ArcadeCoop(mode)) {
-        name = ArcadeStage(cpu, size);
-    } else if (campaign.wave) {
-        const char *path = StageRelativePath(g_game->char_info[cpu[size-1]].stage);
-        int stage = path ? FindStage(StageKey(path)) : -1;
-        if (stage >= 0) name = StageName(stage);
+    uint32_t stage_hash = 0;
+    const char *name = CampaignStage(cpu, size, &stage_hash);
+    if (!SetMatchStage(name, stage_hash)) {
+        Log_Printf("Online campaign: no stage with readable assets for wave %d.\n", campaign.wave);
+        return 0;
     }
-    uint32_t stage_hash = SetMatchStage(name);
-    if (!stage_hash) return 0;
     uint32_t stage[] = {StageKey(name), stage_hash};
     h = Fnv(h, stage, sizeof(stage));
     return h ? h : 1;
 }
 
-static int CampaignStart(NpMatchConfig *cfg, int stage)
+static int CampaignStart(NpMatchConfig *cfg)
 {
     if (cfg->mode < NP_ARCADE_2) return 1;
     if (!campaign.continue_arcade || !Np_ArcadeCoop(cfg->mode)) {
         memset(&campaign, 0, sizeof(campaign));
         campaign.seed = cfg->seed;
     }
-    campaign.stage = stage;
     uint32_t hash = CampaignPrepare(cfg->mode);
     if (!hash) return 0;
     cfg->hash_char[1] = Fnv(cfg->hash_char[1], &hash, sizeof(hash));
@@ -583,20 +585,14 @@ static int ResolveRoster(const NpSession *np, NpMatchConfig *cfg)
     return 1;
 }
 
-/* Resolve the vote locally or derive the same Arcade stage from the
- * opponent roster. CampaignStart also checks the campaign's CPU content. */
+/* Campaigns pick their opponents and stage together. Competitive modes
+ * resolve the shared vote against the local stage list. */
 static uint32_t PrepareSelectionStage(const NpSession *np, NpMatchConfig *cfg)
 {
-    int stage = -1;
-    if (!Np_ArcadeCoop(cfg->mode)) {
-        stage = FindStage(Np_StageWinner(np, cfg->seed));
-        if (stage < 0) return 0;
-    }
-    if (cfg->mode >= NP_ARCADE_2) {
-        if (!CampaignStart(cfg, stage)) return 0;
-        return match_stage_hash;
-    }
-    return SetMatchStage(StageName(stage));
+    if (!Np_VotesForStage(cfg->mode))
+        return CampaignStart(cfg) ? match_stage_hash : 0;
+    const char *name = StageName(FindStage(Np_StageWinner(np, cfg->seed)));
+    return name ? SetMatchStage(name, StageHash(name)) : 0;
 }
 
 static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *local)
@@ -1266,7 +1262,10 @@ static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
 
 static int OfferFighters(NpSession *np)
 {
-    if (!ResolveRoster(np, &np->cfg)) return 0;
+    if (!ResolveRoster(np, &np->cfg)) {
+        Log_Printf("Online selection: cannot verify the locked fighter roster.\n");
+        return 0;
+    }
     if (np->cfg.mode > NP_SINGLE) np->cfg.team = Online_HostRules(g_game);
     np->cfg.rules_hash = RulesHash(np->cfg.rounds, np->cfg.mode, np->cfg.team, np->cfg.logical_width);
     for (int i = 0; i < 2; ++i) {
@@ -1373,7 +1372,7 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
             me->palette = me->colors[prev];
             int index = FindFighter(me->fighter);
             if (index >= 0) p->cursor = p->preview = g_game->char_info[index].cell;
-        } else if (!me->palette || me->vote || (Np_ArcadeCoop(np->cfg.mode) && me->locked))
+        } else if (!me->palette || me->vote || (!Np_VotesForStage(np->cfg.mode) && me->locked))
             p->view.exit_choice = 1;
         else if (!me->locked) me->palette = 0;
         else {
@@ -1383,7 +1382,7 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         in = 0;
     }
     if (!np->cfg.mode) return 1;
-    int vote_stage = !Np_ArcadeCoop(np->cfg.mode);
+    int vote_stage = Np_VotesForStage(np->cfg.mode);
     p->view.stage_select_shown = vote_stage;
     if (vote_stage && !screen->done && p->stage < 0 && StepStage(-1, 1) < 0) {
         p->error = 1;
@@ -1486,7 +1485,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         np->state != NP_SELECT ? "CHECKING MATCH" :
         other.fighter && p->remote < 0 ? "OPPONENT CHARACTER MISSING" :
         me.vote ? "VOTED - WAITING" :
-        me.locked && other.locked ? (Np_ArcadeCoop(np->cfg.mode) ? "PREPARING MATCH" : "SELECT STAGE") :
+        me.locked && other.locked ? (Np_VotesForStage(np->cfg.mode) ? "SELECT STAGE" : "PREPARING MATCH") :
         me.locked ? "READY - WAITING" : me.palette ? "SELECT COLOR" :
         other.locked ? "OPPONENT READY" : "SELECT FIGHTER";
     int mode = np->cfg.mode;

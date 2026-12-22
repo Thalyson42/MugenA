@@ -28,13 +28,19 @@ extern FightExtras g_fightExtras;
 
 void Fight_LoadExtras(Ini *ini, FightDef *fd);
 
-/* Individual helpers inherit the creating player's references after Player_Reset. */
+/* Simul fighters own their meter independently of the motif's bars.
+ * A helper uses the meter of the fighter that created it. */
 static inline Player *Player_PowerOwner(Player *p)
 {
-    if (!g_fightExtras.individual && (p->team_side == 1 || p->team_side == 2)) {
-        return g_game->players[p->team_side];
+    Player *fighter = p->root ? p->root : p;
+    int side = fighter->team_side;
+    if (!g_fightExtras.individual && (side == 1 || side == 2)) {
+        const TeamSel *team = &g_game->teams[side - 1];
+        const TeamMember *member = &team->members[team->cur_member];
+        if (member->mode != TEAM_SIMUL && g_game->players[side])
+            return g_game->players[side];
     }
-    return p;
+    return fighter;
 }
 
 static inline int Fight_SideSize(int side)

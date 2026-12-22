@@ -263,6 +263,14 @@ static void test_campaign_result(void)
 
 int main(void)
 {
+    char sprite_dir[512];
+    Stage_SpriteDirectory("stages/training.def", "stages/training.sff", sprite_dir);
+    CHECK(!strcmp(sprite_dir, ""));
+    Stage_SpriteDirectory("game/stages/training.def", "stages/training.sff", sprite_dir);
+    CHECK(!strcmp(sprite_dir, "game/"));
+    Stage_SpriteDirectory("stages/gym/training.def", "training.sff", sprite_dir);
+    CHECK(!strcmp(sprite_dir, "stages/gym/"));
+
     test_versus_loading();
     test_campaign_result();
     test_coverage_geometry();

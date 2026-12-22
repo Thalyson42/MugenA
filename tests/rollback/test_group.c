@@ -82,7 +82,7 @@ static void Run(int mode, int players, int mismatch)
             }
             p->fighter = 100+seat+p->selected*10;
             p->palette = p->locked = 1;
-            if (!Np_ArcadeCoop(mode)) p->vote = 20+seat;
+            if (Np_VotesForStage(mode)) p->vote = 20+seat;
             if (!i && NpGroup_Assemble(s)) Np_CommitSelection(s, now);
         }
         if (peer[0].state == NP_MISMATCH || peer[0].state == NP_PLAYING) break;

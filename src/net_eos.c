@@ -10,8 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BUCKET "MugenA16Rooms"
-#define PREFIX "mga16"
+#define BUCKET "MugenA17Rooms"
+#define PREFIX "mga17"
 #define RESULTS 50
 enum Phase { OFF, LOGIN, OPENING, LISTING, WAITING, DIALING, LINKED, FAILED, CLOSING, DONE };
 static struct {

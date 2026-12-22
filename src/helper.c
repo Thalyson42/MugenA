@@ -156,11 +156,9 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
         h->consts.shadowoffset = v;
     }
     h->pal_no = p->pal_no;
+    h->root = p->root != NULL ? p->root : p;
+    h->team_side = p->team_side;
     Player_Reset(h);
-    if (g_fightExtras.individual) {
-        h->power_ref = p->power_ref;
-        h->power_max_ref = p->power_max_ref;
-    }
     memset(h->var, 0, sizeof(h->var));
     memset(h->fvar, 0, sizeof(h->fvar));
     v = Expr_EvalInt(p, &hp->stateno, 1);
@@ -170,7 +168,6 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
     }
     Player_ChangeState(v, h);
     h->pos = p->pos;
-    h->team_side = p->team_side;
     h->input_keys = p->input_keys;
     h->no_keyctrl = Expr_EvalInt(p, &hp->keyctrl, 0) == 0;
     if (Expr_EvalInt(p, &hp->keyctrl, 0) != 0) {
@@ -185,7 +182,6 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
     h->helper_id = v;
     h->parent_id = p->id;
     h->parent = p;
-    h->root = p->root != NULL ? p->root : p;
     h->helper_player = hp->helpertype;
 
     Player_GetPosOrigin(NULL, p, hp->postype, &ctx->enemy, 0, &x, &y, &off_x, &off_y, &h->facing);

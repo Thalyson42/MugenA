@@ -433,7 +433,7 @@ static void MeasureRtt(NpSession *s, int sample)
 static int SelectionLocked(const NpSession *s)
 {
     return s->cfg.mode != NP_PENDING && s->picks[0].locked && s->picks[1].locked &&
-           (Np_ArcadeCoop(s->cfg.mode) || Np_StageWinner(s, s->cfg.seed));
+           (!Np_VotesForStage(s->cfg.mode) || Np_StageWinner(s, s->cfg.seed));
 }
 
 int Np_CanCommitSelection(const NpSession *s)
@@ -465,7 +465,7 @@ static void SendPick(NpSession *s, uint32_t now)
     p += Header(s, b, T_PICK);
     P32(&p, ++s->pick_tx);
     P32(&p, s->pick_rx);
-    int ready = Np_ArcadeCoop(s->cfg.mode) ? pick.locked : pick.vote != 0;
+    int ready = !Np_VotesForStage(s->cfg.mode) ? pick.locked : pick.vote != 0;
     if (!ready) s->lock_tx = 0;
     else if (!s->lock_tx) s->lock_tx = s->pick_tx;
     P32(&p, pick.fighter);

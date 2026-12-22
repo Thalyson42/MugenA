@@ -591,6 +591,31 @@ static void power(void)
         Player_SetPower(&roster[7], -5);
         CHECK(roster[1].power == (individual ? 1000 : 0));
     }
+    g_fightExtras.individual = 0; /* The HUD can still use a single bar per side. */
+    for (int size = 2; size <= 4; ++size) {
+        for (int side = 0; side < 2; ++side) {
+            game.teams[side].cur_member = 0;
+            game.teams[side].members[0] = (TeamMember){.mode = TEAM_SIMUL, .count = size};
+        }
+        for (int i = 0; i < 2*size; ++i) {
+            Player *p = &roster[i];
+            p->power = 0;
+            Player *owner = Player_PowerOwner(p);
+            CHECK(owner == p);
+            p->power_ref = &owner->power;
+            p->power_max_ref = &owner->power_max;
+        }
+        Player *attacker = &roster[2*size-2];
+        Player_SetPower(attacker, 700);
+        CHECK(attacker->power == 700 && roster[0].power == 0 && roster[1].power == 0);
+        static Player helper;
+        helper.root = attacker;
+        CHECK(Player_PowerOwner(&helper) == attacker);
+        Player_SetPower(Player_PowerOwner(&helper), attacker->power + 100);
+        CHECK(attacker->power == 800 && roster[0].power == 0);
+    }
+    memset(game.teams, 0, sizeof(game.teams));
+
 }
 
 static void TestCampaign(void)

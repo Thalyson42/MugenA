@@ -1124,59 +1124,27 @@ int Stage_Activate(Stage *st)
     return 1;
 }
 
-/*
- * 0x004236E0: loads the stage backgrounds ("BG" groups), with the sprites of
- * [BGdef] spr relative to the stage's directory (a "stages/" prefix of spr
- * is dropped from that directory). Legacy (pre-1.0) stages get the old
- * background behaviour. Returns 0 when the backgrounds cannot be loaded.
- */
+/* Resolve legacy sprites declared as "stages/foo.sff" relative to the
+ * parent of the stages directory. Other names stay relative to the DEF. */
+void Stage_SpriteDirectory(const char *path, const char *sprite, char dir[512])
+{
+    size_t len = strlen(path);
+    while (len && path[len-1] != '/' && path[len-1] != '\\') --len;
+    if (len >= 7 && (len == 7 || path[len-8] == '/' || path[len-8] == '\\') &&
+        (!_strnicmp(path+len-7, "stages/", 7) || !_strnicmp(path+len-7, "stages\\", 7)) &&
+        sprite && (!_strnicmp(sprite, "stages/", 7) || !_strnicmp(sprite, "stages\\", 7)))
+        len -= 7;
+    if (len > 511) len = 511;
+    memcpy(dir, path, len);
+    dir[len] = '\0';
+}
+
 int Stage_LoadBg(Stage *st, Ini *ini)
 {
-    char dir[0x200];
-    const char *spr;
+    char dir[512] = {0};
+    if (Ini_SelectGroup(ini, "BGdef") != -1)
+        Stage_SpriteDirectory(g_game->select_stage, Ini_GetValue(ini, "spr"), dir);
     Bg *bg;
-    int n;
-
-    dir[0] = '\0';
-    if (Ini_SelectGroup(ini, "BGdef") != -1) {
-        const char *path = g_game->select_stage;
-        if (path[0] != '\0') {
-            n = (int)strlen(path) - 1;
-            while (n >= 0 && path[n] != '\\' && path[n] != '/') {
-                n--;
-            }
-            n++;
-            if (n > 0) {
-                strncpy(dir, path, n);
-            }
-            dir[n] = '\0';
-        } else {
-            dir[0] = '\0';
-        }
-        spr = Ini_GetValue(ini, "spr");
-        if (spr != NULL && (Str_PrefixMatchI(spr, "stages/", 7) || Str_PrefixMatchI(spr, "stages\\", 7))) {
-            int len = (int)strlen(dir);
-            char *tail = NULL;
-            /*
-             * The original tests dir[len - 8] for a backslash whatever the
-             * length: below 8 it reads uninitialised stack bytes in front
-             * of dir, taken here as not a backslash.
-             */
-            if (len > 8 && dir[len - 8] == '/') {
-                tail = dir + len;
-            } else if (len >= 8 && dir[len - 8] == '\\') {
-                tail = dir + len;
-            } else if (len == 7) {
-                tail = dir + len;
-            }
-            if (tail != NULL) {
-                char *t = tail - 7;
-                if (_stricmp(t, "stages/") == 0 || _stricmp(t, "stages\\") == 0) {
-                    *t = '\0';
-                }
-            }
-        }
-    }
     bg = Bg_Load("BG", ini, dir, NULL, NULL);
     st->bg = bg;
     if (bg == NULL) {

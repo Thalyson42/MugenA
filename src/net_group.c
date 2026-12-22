@@ -96,7 +96,7 @@ int NpGroup_Assemble(NpSession *s)
     NpGroup *g = &s->group;
     if (!g->count || !NpGroup_Locked(s)) return 0;
     for (int i = 0; i < g->count; ++i)
-        if ((!Np_ArcadeCoop(s->cfg.mode) && !g->picks[i].vote) ||
+        if ((Np_VotesForStage(s->cfg.mode) && !g->picks[i].vote) ||
             g->picks[i].selected + 1 != NpGroup_PickCount(s, i)) return 0;
     int used[8] = {0};
     uint32_t vote = g->picks[s->cfg.seed % g->count].vote;

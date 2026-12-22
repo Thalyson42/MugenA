@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 16
+#define NP_PROTO_VERSION 17
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
@@ -58,6 +58,11 @@ static inline int Np_Turns(int mode)
 static inline int Np_ArcadeCoop(int mode)
 {
     return mode >= NP_ARCADE_2 && mode <= NP_ARCADE_4;
+}
+
+static inline int Np_VotesForStage(int mode)
+{
+    return mode < NP_ARCADE_2;
 }
 
 /* Alternate picks between devices. Co-op fills the allied team first. */

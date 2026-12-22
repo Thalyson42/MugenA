@@ -649,7 +649,7 @@ static void TestTeamSelection(void)
             int prior = Np_PickCount(mode, side)-1;
             NpPick *pick = side ? &g.np.picks[1] : &h.np.picks[0];
             *pick = (NpPick){.fighter=700+side, .palette=12, .locked=1, .selected=prior};
-            if (!Np_ArcadeCoop(mode)) pick->vote = 91;
+            if (Np_VotesForStage(mode)) pick->vote = 91;
             for (int i = 0; i < prior; ++i) {
                 pick->previous[i] = 100+2*i+side;
                 pick->colors[i] = 1+2*i+side;
@@ -664,8 +664,8 @@ static void TestTeamSelection(void)
             for (unsigned i = 0; i < remote->selected; ++i)
                 CHECK(remote->previous[i] == 100+2*i+side && remote->colors[i] == 1+2*i+side, "wrong team");
         }
-        if (Np_ArcadeCoop(mode)) {
-            CHECK(!h.np.picks[0].vote && !h.np.picks[1].vote, "Arcade selection requires no stage votes");
+        if (!Np_VotesForStage(mode)) {
+            CHECK(!h.np.picks[0].vote && !h.np.picks[1].vote, "co-op selection requires no stage votes");
         }
         CHECK(Np_CanCommitSelection(&h.np), "confirmed team picks cannot start selection handshake");
         Np_CommitSelection(&h.np, now_ms);
@@ -738,7 +738,7 @@ static void TestCampaignReselect(int mode)
     for (int side = 0; side < 2; ++side) {
         NpPick *pick = side ? &g.np.picks[1] : &h.np.picks[0];
         *pick = (NpPick){.fighter=801+side, .palette=4, .locked=1,
-                        .vote=Np_ArcadeCoop(mode) ? 0 : 71};
+                        .vote=Np_VotesForStage(mode) ? 71 : 0};
     }
     h.np.cfg.hash_char[0] = g.local.hash_char[0] = 999;
     Run(&h, &g, 75);

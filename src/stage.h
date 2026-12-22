@@ -89,4 +89,6 @@ MUGEN_ASSERT_OFFSET(Stage, hires, 0x370);
 MUGEN_ASSERT_OFFSET(Stage, bgm, 0x3A0);
 MUGEN_ASSERT_SIZE(Stage, 0x5C0);
 
+void Stage_SpriteDirectory(const char *path, const char *sprite, char dir[512]);
+
 #endif /* MUGEN_STAGE_H */
