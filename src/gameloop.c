@@ -15,6 +15,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "pad_menu.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
 #ifdef MUGEN_EOS
@@ -652,6 +653,9 @@ int Screen_Init(ScreenLoop *screen)
     g_padQueueWrite = 0;
     g_padQueueRead = 0;
     Input_ResetState();
+#ifdef MUGEN_PLATFORM_ANDROID
+    AndroidPad_Poll(); /* carry held state without confirming the next screen */
+#endif
     g = g_game;
     g_keyQueue.write = 0;
     g_keyQueue.read = 0;
@@ -769,6 +773,9 @@ int Screen_ReadInput(ScreenLoop *screen)
     screen->input = 0;
     screen->input_side = 0;
     Events_Poll();
+#ifdef MUGEN_PLATFORM_ANDROID
+    AndroidPad_Poll();
+#endif
     if (g_keyboardQueueRead != g_keyboardQueueWrite) {
         if (!g_keyboardActive) {
             key = 0;

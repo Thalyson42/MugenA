@@ -21,6 +21,12 @@ To change the folder, go to **Options → System → Game Folder**. If you run i
 - **Video settings** with software, OpenGL ES, and Vulkan rendering, four screen formats (Smart Fit, 4:3, 16:9, and 19.5:9), and internal resolutions up to 1080p. Widescreen formats keep the 4:3 vertical scale. Smart Fit adapts the stage view to the device. Stage fitting checks combined opaque panels and animation frames, including indexed, RGB/RGBA and Hires artwork. Scrolling or animated backdrops can supply reflected side extensions when native coverage cannot be established. The online host chooses a shared 4:3, 16:9, or 19.5:9 view, with each phone rendering at its own selected resolution (540p, 720p, 900p, or 1080p) without changing the simulation.
 - **Online Versus and Co-op** over LAN, direct IPv4, or public rooms in builds with Epic Online Services (EOS). Online play supports rollback, character and stage selection, and rematches. EOS matches offer automatic and manual input delay.
 
+## Local gamepads
+
+Press a button on each controller in player order before loading the fight. The first controller gets P1, the second gets P2, and so on up to P8. In **Options → Input → Joystick Config**, use **C** for the previous profile and **Z** for the next one. Select a physical button, choose its fight command and press **A** to save. **B** cancels. Menu navigation stays fixed. Reset Joystick only resets the indicated profile.
+
+In local Team VS Simul, P1 and P2 choose the teams. Odd-numbered controllers play on the left and even-numbered controllers on the right. In local Co-op, extra controllers join the human side up to the selected team size. The CPU handles unclaimed partner slots.
+
 ## How to play online
 
 Use the same version and matching game files on every phone. Open **Online** and choose a connection method.
@@ -29,7 +35,7 @@ Use the same version and matching game files on every phone. Open **Online** and
 - **Local Network** uses the host's local IP address. The default UDP port is 7777.
 - **Direct IPv4** works without EOS. Forward the selected UDP port to the host phone on your router. Guests select **Join by IP**, enter the public IPv4 address and use the same port. You need a reachable public address. Carrier-grade NAT can prevent incoming connections. This transport has no user authentication or encryption. Close the forwarding rule after playing.
 
-Before creating the room, the host sets the mode, team size, number of devices and screen format. The selection screen opens when all requested devices have connected. Press **A** to choose a fighter and confirm a color. **B** undoes a pick before voting for a stage.
+Before creating the room, the host sets the mode, team size, number of devices and screen format. The selection screen opens when all requested devices have connected. Press **A** to choose a fighter and confirm a color. **B** undoes a pick before voting for a stage. In VS, the stage picker opens over the grid as soon as your own picks are complete. Online Co-op chooses the stage automatically.
 
 | Mode | Devices | Who plays |
 | --- | --- | --- |

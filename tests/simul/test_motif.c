@@ -374,6 +374,7 @@ static void selection_colors(void)
     for (int count = 1; count <= 4; count++) {
         memset(&st, 0, sizeof(st));
         Charsel_SetupMode(&st, GAME_MODE_TEAM_VERSUS, 0);
+        g_selectInfo->teammenu[1].saved_item = 0;
         g_selectInfo->teammenu[0].saved_item = count == 1 ? 0 : 1;
         g_selectInfo->teammenu[0].saved_value = count == 1 ? -1 : count;
         select_input(&st, 0, 0);
@@ -382,13 +383,22 @@ static void selection_colors(void)
             select_input(&st, 0, SCREEN_IN_CONFIRM);
             select_input(&st, 0, SCREEN_IN_CONFIRM);
         }
-        CHECK(st.teams[0].char_count == count && st.stage_select_shown);
+        CHECK(st.teams[0].char_count == count && !st.stage_select_shown);
+        st.scripts[0].ticks = 120;
         select_input(&st, 0, SCREEN_IN_CONFIRM);
-        CHECK(st.stage_done);
-        select_input(&st, 0, SCREEN_IN_BACK);
-        CHECK(!st.stage_done && st.teams[0].char_count == count);
+        CHECK(!st.stage_done && !st.stage_select_shown && !st.scripts[0].ticks);
+        select_input(&st, 1, SCREEN_IN_CONFIRM); /* type */
+        select_input(&st, 1, SCREEN_IN_CONFIRM); /* character */
+        CHECK(!st.stage_select_shown && Select_GetColor(1, 0)->number);
+        select_input(&st, 1, SCREEN_IN_CONFIRM); /* last palette */
+        CHECK(st.stage_select_shown && !st.stage_done);
+        select_input(&st, 1, SCREEN_IN_BACK);
+        CHECK(!st.stage_select_shown && !st.team_done[1]);
+        select_input(&st, 1, SCREEN_IN_CONFIRM);
+        CHECK(st.stage_select_shown && !st.stage_done);
         for (int i = count - 1; i >= 0; i--) {
             select_input(&st, 0, SCREEN_IN_BACK);
+            CHECK(!st.stage_select_shown);
             CHECK(st.teams[0].char_count == i && st.teams[0].members[0].count == i);
             CHECK(Select_GetColor(0, i)->number && st.cursors[0].slot == i);
             select_input(&st, 0, SCREEN_IN_BACK);
@@ -467,7 +477,7 @@ static void selection(void)
             CHECK(!input.key && input.input == SCREEN_IN_BACK);
         else
             CHECK(input.key == 27 && !input.input);
-        if (kind == SCREEN_KIND_ONLINE) {
+        if (kind == 3 || kind == SCREEN_KIND_ONLINE) {
             input.input = SCREEN_IN_C | SCREEN_IN_Z;
             Screen_MenuInput(&input);
             CHECK(input.input == (SCREEN_IN_C | SCREEN_IN_Z));

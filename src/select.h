@@ -582,7 +582,8 @@ static inline void Screen_MenuInput(ScreenLoop *screen)
     unsigned int allowed = SCREEN_IN_UP | SCREEN_IN_DOWN | SCREEN_IN_LEFT | SCREEN_IN_RIGHT | SCREEN_IN_CONFIRM;
     if (screen->kind == 2 || screen->kind == 3) allowed |= SCREEN_IN_START;
     if (handles_back) allowed |= SCREEN_IN_BACK;
-    if (screen->kind == SCREEN_KIND_ONLINE || (screen->kind == 2 && Select_HasPages())) allowed |= SCREEN_IN_C | SCREEN_IN_Z;
+    if (screen->kind == 3 || screen->kind == SCREEN_KIND_ONLINE || (screen->kind == 2 && Select_HasPages()))
+        allowed |= SCREEN_IN_C | SCREEN_IN_Z;
     screen->input &= allowed;
 }
 #endif

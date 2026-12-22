@@ -27,7 +27,7 @@ void MotifUI_ClearStage(void);
 typedef struct {
     int enabled, tab, row, side, entered, center_x, center_y, spacing, width;
     int cards[6][2];
-    int controller, pad_open, pad_slot, pad_choice;
+    int controller, pad_open, pad_player, pad_slot, pad_choice;
 } MotifOptions;
 
 extern MotifOptions g_motifOptions;

@@ -16,6 +16,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "pad_menu.h"
 #include "options_ext.h"
 #include "stage_coverage.h"
 #include "render/render_scale.h"
@@ -1272,6 +1273,27 @@ void Team_ReloadMember(int team)
     }
     PalGroups_Build();
     memcpy(&g_game->match_members[team], m, sizeof(TeamMember));
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* Only the active match changes. Keep the captain's roster intact for
+     * the next load, and let the KO rules see which partners are human. */
+    TeamMember *active = &g_game->match_members[team];
+    if (!g_onlineQuickVs && !g_game->demo_mode && !g_game->stresstest && active->mode == TEAM_SIMUL) {
+        int mode = g_game->game_mode;
+        for (int k = 1; k < active->count; ++k) {
+            TeamSlot *slot = &active->slots[k];
+            int pad = -1;
+            if (mode == GAME_MODE_TEAM_VERSUS) pad = slot->player - 1;
+            /* Co-op's second human already uses the other keyboard row. */
+            if ((mode == GAME_MODE_TEAM_COOP || mode == GAME_MODE_SURVIVAL_COOP) &&
+                active->simul_mode == 1 && k >= 2) pad = k;
+            const int *keys = AndroidPad_ExtraKeys(pad);
+            if (!keys) continue;
+            Player *partner = g_game->players[slot->player];
+            partner->input_keys = keys;
+            partner->ai = slot->ai = 0;
+        }
+    }
+#endif
     Players_ForceAi();
 }
 

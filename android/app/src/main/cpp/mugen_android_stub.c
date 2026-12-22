@@ -216,11 +216,19 @@ int Mugen_AndroidPadCount(void)
     return n;
 }
 
-int Mugen_AndroidPadMenu(PadMenu *menu, int slot, int choice)
+JNIEXPORT void JNICALL
+Java_io_github_thalyson42_mugen_Native_padState(JNIEnv *env, jclass cls, jint player, jint mask)
+{
+    (void)env;
+    (void)cls;
+    AndroidPad_Publish(player, mask);
+}
+
+int Mugen_AndroidPadMenu(PadMenu *menu, int player, int slot, int choice)
 {
     JNIEnv *env = CurrentEnv();
     if (!env || !g_nativeClass || !g_padMenu) return 0;
-    jobjectArray entries = (*env)->CallStaticObjectMethod(env, g_nativeClass, g_padMenu, slot, choice);
+    jobjectArray entries = (*env)->CallStaticObjectMethod(env, g_nativeClass, g_padMenu, player, slot, choice);
     if ((*env)->ExceptionCheck(env) || !entries) {
         (*env)->ExceptionClear(env);
         return 0;
@@ -309,7 +317,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
         if (c != NULL) {
             g_nativeClass = (*env)->NewGlobalRef(env, c);
             g_showError = (*env)->GetStaticMethodID(env, c, "showError", "(Ljava/lang/String;Ljava/lang/String;)V");
-            g_padMenu = (*env)->GetStaticMethodID(env, c, "padMenu", "(II)[Ljava/lang/String;");
+            g_padMenu = (*env)->GetStaticMethodID(env, c, "padMenu", "(III)[Ljava/lang/String;");
             g_padCount = (*env)->GetStaticMethodID(env, c, "padCount", "()I");
             g_openControls = (*env)->GetStaticMethodID(env, c, "openControls", "(I)V");
             g_chooseFolder = (*env)->GetStaticMethodID(env, c, "chooseGameFolder", "()V");

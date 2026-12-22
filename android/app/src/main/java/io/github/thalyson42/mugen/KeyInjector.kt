@@ -4,7 +4,7 @@ import android.util.Log
 import org.libsdl.app.SDLActivity
 
 /**
- * P10 (D-040): the single door to the engine's keyboard. Several sources (the touch overlay, two gamepads) may hold the
+ * P10 (D-040): the single door to the engine's keyboard. Several sources (the touch overlay, debug shortcuts) may hold the
  * same key; SDL gets one key-down when the first of them presses it and one key-up when the last of them lets go.
  * Main thread only.
  */

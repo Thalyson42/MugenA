@@ -75,12 +75,16 @@ object Native {
         }
     }
 
+    /** Logical Act bits, independent of the SDL keyboard layout. -1 releases the device slot. */
+    @JvmStatic
+    external fun padState(player: Int, mask: Int)
+
     /** Called on the SDL thread. A negative slot reads, the slot after R3 resets the map. */
     @JvmStatic
-    fun padMenu(slot: Int, choice: Int): Array<String> {
-        if (slot == PadBindings.codes.size) PadBindings.reset()
-        else if (slot >= 0) PadBindings.bind(slot,choice)
-        return (PadBindings.codes.map { Commands.description(PadBindings.action(it)) } +
+    fun padMenu(player: Int, slot: Int, choice: Int): Array<String> {
+        if (slot == PadBindings.codes.size) PadBindings.reset(player)
+        else if (slot >= 0) PadBindings.bind(player, slot, choice)
+        return (PadBindings.codes.map { Commands.description(PadBindings.action(player, it)) } +
             PadBindings.choices.map(Commands::description)).toTypedArray()
     }
 

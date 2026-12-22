@@ -698,9 +698,9 @@ static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, 
     int first = pages->slots ? pages->cursor[view] / size * size : 0;
     int active = -1;
     if (dual)
-        MotifUI_Art(16, view, 420, view ? 487 : 76);
+        MotifUI_Art(16, view, 420, view ? 543 : 132);
     else if (pages->slots)
-        draw_art(16, 0, 497, 73, .65f, 256);
+        draw_art(16, 0, 497, 129, .65f, 256);
     for (int slot = 0; slot < size; slot++) {
         int i = first + slot;
         int id = start + slot;
@@ -762,11 +762,16 @@ void MotifUI_Select(CharselState *state, int ticks, const SelectPages *pages)
         draw_team(state, t, ticks);
     draw_grid(state, ticks, pages, 0);
     if (pages->size == SELECT_DUAL_SIZE) draw_grid(state, ticks, pages, 1);
-    int stage = state->stage_select_shown ? state->stage : 0;
+    if (!state->stage_select_shown) return;
+    int stage = state->stage;
     if (stage < 0 || stage >= g_game->stage_count) stage = -1;
     if (ui.stages && stage >= 0 && stage != ui.last_stage) load_stage(stage);
     int index = stage >= 0 ? find(ui.stage, ui.stage_group, ui.stage_number) : -1;
-    draw_pane(STAGE_PANE, ui.stage, index, 0, state->stage_select_shown ? 0 : -1, ticks);
+    int shade = find(ui.art, 15, 1);
+    if (shade >= 0)
+        Sprite_DrawAlpha(ui.art, shade, 0, 0, g_targetWidth / 64.f, g_targetHeight / 64.f, 125, 131);
+    draw_pane(STAGE_PANE, ui.stage, index, 0, 0, ticks);
+    MotifUI_Art(15, 0, 340, 330);
     Pane *p = &ui.panes[STAGE_PANE];
     MotifUI_Text("STAGE", p->x + p->w * .5f, p->y + 14, 150, 26, 1);
     const char *label = stage >= 0 ? g_game->select_screen[stage].name : "RANDOM";

@@ -82,8 +82,10 @@ Na seleção, cada lado mostra de um a quatro retratos. O sprite ao lado
 usa até 16 quadros da ação 0 do AIR. Sem os quadros necessários, pode
 aparecer só o retrato. A imagem do cenário usa preview.spr em [BGdef]
 ou a primeira camada BG com spriteno. Se não houver imagem compatível,
-o nome continua visível. Até entrar na escolha de cenário, a janela
-mostra o primeiro cenário da lista.
+o nome continua visível. O seletor aparece sobre a grade depois que
+todos confirmam seus personagens e cores. No online, cada jogador vota
+assim que termina suas escolhas. Os modos cooperativos online definem
+o cenário automaticamente.
 
 Pressione A sobre o personagem para abrir o seletor de cores.
 Esquerda e direita mudam a cor da pose ao lado do retrato. A confirma
@@ -94,8 +96,8 @@ direita aumenta o tamanho da equipe e esquerda diminui para P1 e P2.
 
 No Android, use o direcional para escolher uma categoria e A para
 abri-la. Dentro da categoria, cima e baixo selecionam a opção,
-esquerda e direita alteram valores e A confirma ações. B ou Esc
-volta às categorias. Pressione B ou Esc novamente para sair de
+esquerda e direita alteram valores e A confirma ações. B
+volta às categorias. Pressione B novamente para sair de
 Options e salvar os ajustes. Start abre a confirmação de restaurar
 os padrões. A confirma e B volta nas telas do MugenA para Android,
 inclusive na seleção. A configuração de luta permanece independente
@@ -106,9 +108,12 @@ CONTROLES
 Em Input > Joystick Config, use o direcional para escolher um dos 16
 botões. Pressione A para abrir a lista. Cima e baixo mudam o comando,
 esquerda e direita pulam sete itens. A salva a escolha e B cancela.
-O mapa de luta vale para os dois controles. O analógico esquerdo mantém
-o movimento. L3 e R3 são os cliques dos analógicos. A opção Unassigned
-desativa o botão na luta. Reset Joystick restaura o mapa original.
+Na tela do controle, C volta um perfil e Z avança entre P1 e P8.
+O jogo atribui os perfis pela ordem de uso dos controles. Pressione um
+botão de cada controle antes de carregar a luta. Os ajustes valem para
+a luta e ficam salvos por perfil. Reset Joystick restaura só o perfil
+indicado. O analógico esquerdo mantém o movimento. L3 e R3 são os
+cliques dos analógicos. Unassigned desativa o botão na luta.
 
 Em Input > Touch Config, toque e arraste cada botão. Resize muda o
 tamanho. Command troca a ação, Macro combina comandos simultâneos de

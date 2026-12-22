@@ -6,26 +6,17 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import kotlin.math.max
 
-/**
- * P10 (D-040): gamepads (and any device with gamepad/joystick buttons) become keyboard keys of player 1 / player 2.
- *
- * Why not the engine's own joystick path: it opens the joysticks once at start (no hot-plug) and its [P1 Joystick] map
- * uses the raw button numbers of each pad. Here [MugenActivity] hands every gamepad event to this object BEFORE SDL sees
- * it (so the engine's joystick code gets nothing and cannot double the input) and the result goes out through
- * [KeyInjector] with the keys of [KeyMap]: whatever the player's [Pn Keys] say. The first gamepad that sends something
- * is player 1, the second player 2; a slot is freed when its device goes away. Keyboards are not touched: their keys
- * reach SDL as they are, and the engine's own key configuration screen applies to them.
- */
+/** Assign gamepads in first-use order. Publish the logical buttons directly to
+ * the engine, so keyboard configuration and SDL key translation cannot
+ * change the selected command or merge players. Android UI thread only. */
 object GamepadInput {
     private const val TAG = "mugen-input"
-    private const val SLOTS = 2
+    private const val SLOTS = PadBindings.PLAYERS
     private const val STICK_ON = 0.55f
     private const val STICK_OFF = 0.35f
 
     private val slotDevice = IntArray(SLOTS) { -1 }
     private val want = Array(SLOTS) { BooleanArray(Act.COUNT) }
-    private val held = Array(SLOTS) { BooleanArray(Act.COUNT) }
-    private val heldCode = Array(SLOTS) { IntArray(Act.COUNT) { -1 } }
     private val digital = Array(SLOTS) { mutableSetOf<Int>() }
     private val axes = Array(SLOTS) { mutableSetOf<Int>() }
     private val active = Array(SLOTS) { mutableMapOf<Int, Int>() }
@@ -58,8 +49,9 @@ object GamepadInput {
         if (s >= 0) return s
         for (i in 0 until SLOTS) {
             if (slotDevice[i] < 0 || InputDevice.getDevice(slotDevice[i]) == null) {
-                clear(i)
+                if (slotDevice[i] >= 0) onDeviceRemoved(slotDevice[i])
                 slotDevice[i] = deviceId
+                Native.padState(i, 0)
                 Log.i(TAG, "gamepad $deviceId is player ${i + 1}")
                 return i
             }
@@ -68,8 +60,8 @@ object GamepadInput {
     }
 
     // Keep menu navigation fixed. Also accept mapped C/Z for character pages.
-    private fun command(code: Int, fight: Boolean): Int {
-        if (fight) return PadBindings.action(code)
+    private fun command(player: Int, code: Int, fight: Boolean): Int {
+        if (fight) return PadBindings.action(player, code)
         return when (code) {
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> Act.A
             KeyEvent.KEYCODE_BUTTON_B -> Act.B
@@ -79,8 +71,16 @@ object GamepadInput {
             else -> {
                 val direction = directions.indexOf(code)
                 if (direction >= 0) return direction
-                val mapped = PadBindings.action(code)
-                if (mapped == Act.C || mapped == Act.Z) mapped else -1
+                val mapped = PadBindings.action(player, code)
+                // Keep both page directions reachable even if a shoulder
+                // was rebound to another command or both share one action.
+                if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
+                    val left = PadBindings.action(player, KeyEvent.KEYCODE_BUTTON_L1)
+                    val right = PadBindings.action(player, KeyEvent.KEYCODE_BUTTON_R1)
+                    val reversed = left == Act.Z || (left != Act.C && right == Act.C)
+                    return if ((code == KeyEvent.KEYCODE_BUTTON_L1) != reversed) Act.C else Act.Z
+                }
+                if (mapped == Act.C || mapped == Act.Z) mapped else Commands.OFF
             }
         }
     }
@@ -89,9 +89,9 @@ object GamepadInput {
     fun onKey(e: KeyEvent): Boolean {
         if (!isPadKey(e.keyCode) || !(isPad(e.source) || isPad(e.device?.sources ?: 0))) return false
         if (e.repeatCount > 0) return true
-        val s = slotFor(e.deviceId)
-        if (s < 0) return true
         val down = e.action == KeyEvent.ACTION_DOWN
+        val s = if (down) slotFor(e.deviceId) else slotDevice.indexOf(e.deviceId)
+        if (s < 0) return true
         if (down) digital[s].add(e.keyCode) else digital[s].remove(e.keyCode)
         apply(s)
         return true
@@ -100,14 +100,19 @@ object GamepadInput {
     /** Left stick and hat of a joystick-class device. True when consumed. */
     fun onMotion(e: MotionEvent): Boolean {
         if ((e.source and InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK || e.action != MotionEvent.ACTION_MOVE) return false
-        val s = slotFor(e.deviceId)
-        if (s < 0) return true
         val x = e.getAxisValue(MotionEvent.AXIS_X)
         val y = e.getAxisValue(MotionEvent.AXIS_Y)
-        axis(stick[s], Act.LEFT, Act.RIGHT, x)
-        axis(stick[s], Act.UP, Act.DOWN, y)
         val hx = e.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        // Drift and neutral reports must not claim a slot ahead of a real press.
+        if (e.deviceId !in slotDevice && kotlin.math.abs(x) <= STICK_ON && kotlin.math.abs(y) <= STICK_ON &&
+            kotlin.math.abs(hx) <= .5f && kotlin.math.abs(hy) <= .5f &&
+            max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)) <= STICK_ON &&
+            max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)) <= STICK_ON) return true
+        val s = slotFor(e.deviceId)
+        if (s < 0) return true
+        axis(stick[s], Act.LEFT, Act.RIGHT, x)
+        axis(stick[s], Act.UP, Act.DOWN, y)
         val a = axes[s]
         fun set(code: Int, pressed: Boolean) {
             if (pressed) a.add(code) else a.remove(code)
@@ -139,7 +144,7 @@ object GamepadInput {
         down.keys.retainAll { it in axes[s] || it in digital[s] }
         fun start(code: Int) {
             if (code in down) return
-            val id = command(code, PauseControl.inFight())
+            val id = command(s, code, PauseControl.inFight())
             down[code] = id
             if (id >= Commands.PAUSE) {
                 if (specials == null) specials = mutableListOf()
@@ -160,20 +165,9 @@ object GamepadInput {
             want[s][Act.UP] = false
             want[s][Act.DOWN] = false
         }
-        val keys = KeyMap.keys[s]
-        for (i in 0 until Act.COUNT) {
-            if (held[s][i] && !want[s][i]) {
-                held[s][i] = false
-                KeyInjector.release(heldCode[s][i])
-            }
-        }
-        for (i in 0 until Act.COUNT) {
-            if (!held[s][i] && want[s][i] && keys[i] >= 0) {
-                held[s][i] = true
-                heldCode[s][i] = keys[i]
-                KeyInjector.press(keys[i])
-            }
-        }
+        var mask = 0
+        for (i in 0 until Act.COUNT) if (want[s][i]) mask = mask or (1 shl i)
+        Native.padState(s, mask)
         specials?.forEach(Commands::trigger)
     }
 
@@ -182,6 +176,7 @@ object GamepadInput {
         val s = slotDevice.indexOf(deviceId)
         if (s < 0) return
         clear(s)
+        Native.padState(s, -1)
         slotDevice[s] = -1
         Log.i(TAG, "gamepad $deviceId (player ${s + 1}) removed")
     }
@@ -191,7 +186,8 @@ object GamepadInput {
         digital[s].clear()
         axes[s].clear()
         java.util.Arrays.fill(stick[s], false)
-        apply(s)
+        active[s].clear()
+        if (slotDevice[s] >= 0) Native.padState(s, 0)
     }
 
     /** Pause, focus loss: nothing stays pressed. */

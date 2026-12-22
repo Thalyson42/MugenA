@@ -52,8 +52,14 @@ async () => {
   save(1,4,900,440,380,280);
   clear();
   header(false);
-  arrow(370,612,-1,gold);arrow(910,612,1,gold);
   save(1,1);
+  // Only the modal stage picker needs the arrows and the dimming layer.
+  clear();
+  arrow(370,360,-1,gold);arrow(910,360,1,gold);
+  save(15,0,340,330,600,60);
+  clear();
+  ctx.fillStyle=ink;ctx.fillRect(0,0,64,64);
+  save(15,1,0,0,64,64);
   // Numeric palette selector. Keep the number live in the motif font.
   for(let t=0;t<2;t++){
     clear();
@@ -82,11 +88,11 @@ async () => {
   const original=glass;
   let polygon;
   glass=points=>{polygon=points;};
-  for(let i=0;i<16;i++){tile(i);pane(20+i,polygon,true);}
+  for(let i=0;i<16;i++){tile(i);pane(20+i,polygon.map(([x,y])=>[x,y+54]),true);}
   stage();
   const stageShape=polygon;
   glass=original;
-  pane(100,stageShape);
+  pane(100,stageShape.map(([x,y])=>[x,y-255]));
   // The horizontal player grids use the same shard size as the solo grid.
   function grid(first,y,rows) {
     const joint=(a,b)=>[424+a*54+(b%2?5:-4),y+b*54+(a%2?5:-4)];
@@ -96,9 +102,9 @@ async () => {
       pane(first+r*8+c,pts.map(([a,b])=>[mx+(a-mx)*.90,my+(b-my)*.90]),true);
     }
   }
-  grid(36,106,8);
-  grid(101,128,3);
-  grid(125,315,3);
+  grid(36,162,8);
+  grid(101,184,3);
+  grid(125,371,3);
 
   function pageButton(x,letter,color) {
     circle(x,27,21,ink,ink,3);

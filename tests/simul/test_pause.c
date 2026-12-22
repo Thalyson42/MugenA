@@ -1,6 +1,7 @@
 /* Exercise the real match input path, without a window or a loaded fight. */
 #include "mugen.h"
 #include "pausemenu.h"
+#include "pad_menu.h"
 #include <stdlib.h>
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
@@ -39,6 +40,41 @@ Uint8 *SDL_GetKeyState(int *count)
     return state;
 }
 
+unsigned char g_inputState[INPUT_CODE_COUNT];
+int g_padsActive, g_keyboardActive, *g_keyMap;
+IntArray g_keyQueue;
+
+static void pad_input(void)
+{
+    static int codes[INPUT_QUEUE_SIZE];
+    g_keyQueue.data = codes;
+    g_keyQueue.capacity = INPUT_QUEUE_SIZE;
+    g_keyboardActive = 1;
+    CHECK(!AndroidPad_ExtraKeys(2));
+    for (int i = 0; i < 8; i++) AndroidPad_Publish(i, 1 << (4 + i % 6));
+    AndroidPad_Poll();
+    CHECK(g_keyQueue.write == 8);
+    for (int i = 0; i < 8; i++) {
+        const int *keys = i < 2 ? game.input_keys[i] : AndroidPad_ExtraKeys(i);
+        CHECK(keys && codes[i] == keys[KEY_A + i % 6]);
+        for (int j = 0; j < i; j++) CHECK(codes[i] != codes[j]);
+    }
+    /* Keyboard and pad share a binding. Removing one must not release both. */
+    Input_OnKey(codes[0], 1);
+    for (int i = 0; i < 8; i++) AndroidPad_Publish(i, -1);
+    AndroidPad_Poll();
+    CHECK(g_keyQueue.write == 15 && !AndroidPad_ExtraKeys(7));
+    Input_OnKey(codes[0], 0);
+    CHECK(codes[15] == (codes[0] | INPUT_RELEASE));
+    /* Tap between frame polls, including the Android-to-engine direction order. */
+    AndroidPad_Publish(0, 2);
+    AndroidPad_Publish(0, 0);
+    AndroidPad_Poll();
+    CHECK(codes[16] == game.input_keys[0][KEY_CROUCH]);
+    AndroidPad_Poll();
+    CHECK(codes[17] == (codes[16] | INPUT_RELEASE));
+}
+
 static int debug_key;
 void Game_DebugCtrl(int key) { debug_key = key; }
 void PlayerInput_Push(InputBuf *in, int code) { abort(); }
@@ -74,6 +110,7 @@ int main(void)
         game.input_keys[0][k] = 40 + k;
         game.input_keys[1][k] = 80 + k;
     }
+    pad_input();
     for (int side = 0; side < 2; side++) {
         start(0);
         screen.key_code = SDLK_ESCAPE;

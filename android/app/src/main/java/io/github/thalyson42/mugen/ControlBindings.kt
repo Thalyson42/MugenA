@@ -36,6 +36,7 @@ object Commands {
 
 /** Physical button -> command. Published as a snapshot since the motif runs on SDL's thread. */
 object PadBindings {
+    const val PLAYERS = 8
     // Two columns, matching the buttons of the screenpack controller.
     val codes = listOf(Key.KEYCODE_BUTTON_L2, Key.KEYCODE_BUTTON_L1, Key.KEYCODE_DPAD_UP,
         Key.KEYCODE_DPAD_LEFT, Key.KEYCODE_DPAD_RIGHT, Key.KEYCODE_DPAD_DOWN,
@@ -49,11 +50,16 @@ object PadBindings {
     private val defaults = listOf(Commands.OFF, Act.Z, Act.UP, Act.LEFT, Act.RIGHT, Act.DOWN,
         Commands.OFF, Commands.OFF, Commands.OFF, Act.C, Act.B, Act.A, Act.Y, Act.X, Act.START, Commands.PAUSE)
     private var prefs: SharedPreferences? = null
-    @Volatile private var bindings = codes.zip(defaults).toMap()
+    private val standard = codes.zip(defaults).toMap()
+    @Volatile private var bindings = List(PLAYERS) { standard }
+
+    // P1 keeps the existing keys so an app update preserves prior edits.
+    private fun key(player: Int, code: Int) =
+        if (player == 0) "binding$code" else "p${player + 1}.binding$code"
 
     @Synchronized fun load(p: SharedPreferences) {
         prefs = p
-        val map = codes.zip(defaults).toMap().toMutableMap()
+        val map = standard.toMutableMap()
         // Import P10/P17, including nonstandard pad buttons, once.
         for (i in Act.A until Act.COUNT) {
             if (p.contains("pad$i")) {
@@ -67,28 +73,32 @@ object PadBindings {
             val key = p.getInt("padpause", 0)
             if (key != 0 && (map[key] ?: Commands.OFF) == Commands.OFF) map[key] = Commands.PAUSE
         }
-        for (code in codes) {
-            val id = p.getInt("binding$code", map[code] ?: Commands.OFF)
-            map[code] = if (id in choices) id else Commands.OFF
+        bindings = List(PLAYERS) { player ->
+            val base = if (player == 0) map else standard
+            base.mapValues { (code, default) ->
+                val id = p.getInt(key(player, code), default)
+                if (id in choices) id else Commands.OFF
+            }
         }
-        bindings = map
     }
 
-    fun action(code: Int) = bindings[code] ?: Commands.OFF
+    fun action(player: Int, code: Int) = bindings[player][code] ?: Commands.OFF
 
-    @Synchronized fun bind(slot: Int, choice: Int) {
+    @Synchronized fun bind(player: Int, slot: Int, choice: Int) {
         val code = codes[slot]
         val id = choices[choice]
-        bindings = bindings + (code to id)
-        prefs?.edit()?.putInt("binding$code", id)?.apply()
+        bindings = bindings.toMutableList().also { it[player] = it[player] + (code to id) }
+        prefs?.edit()?.putInt(key(player, code), id)?.apply()
     }
 
-    @Synchronized fun reset() {
-        bindings = codes.zip(defaults).toMap()
+    @Synchronized fun reset(player: Int) {
+        bindings = bindings.toMutableList().also { it[player] = standard }
         prefs?.edit()?.apply {
-            for (code in codes) remove("binding$code")
-            for (i in Act.A until Act.COUNT) remove("pad$i")
-            remove("padpause")
+            for (code in codes) remove(key(player, code))
+            if (player == 0) {
+                for (i in Act.A until Act.COUNT) remove("pad$i")
+                remove("padpause")
+            }
         }?.apply()
     }
 }

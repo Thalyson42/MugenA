@@ -21,6 +21,7 @@ class ControlsActivity : Activity() {
         const val MODE_PAD = 2
     }
 
+    private var padPlayer = 0
     private lateinit var preview: TouchOverlay
     private lateinit var tools: LinearLayout
     private lateinit var presets: TouchPresets
@@ -49,6 +50,17 @@ class ControlsActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (mode != MODE_TOUCH) {
+            val delta = when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_C, KeyEvent.KEYCODE_BUTTON_L1 -> -1
+                KeyEvent.KEYCODE_BUTTON_Z, KeyEvent.KEYCODE_BUTTON_R1 -> 1
+                else -> 0
+            }
+            if (delta != 0) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) changePlayer(delta)
+                return true
+            }
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) finish()
             return true
@@ -84,6 +96,11 @@ class ControlsActivity : Activity() {
         setOnClickListener { fn() }
     }
 
+    private fun changePlayer(delta: Int) {
+        padPlayer = (padPlayer + delta + PadBindings.PLAYERS) % PadBindings.PLAYERS
+        settings()
+    }
+
     private fun settings() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setContentView(ScrollView(this).apply { addView(col) })
@@ -97,19 +114,24 @@ class ControlsActivity : Activity() {
             })
         }
         col.addView(TextView(this).apply { text = GamepadInput.describe() })
+        col.addView(LinearLayout(this).apply {
+            addView(action("C  ◀") { changePlayer(-1) })
+            addView(TextView(this@ControlsActivity).apply { text = "   PLAYER ${padPlayer + 1}   " })
+            addView(action("▶  Z") { changePlayer(1) })
+        })
         PadBindings.codes.forEachIndexed { i,code ->
             val b = Button(this)
-            fun refresh() { b.text = PadBindings.names[i] + "   /   " + Commands.label(PadBindings.action(code)) }
+            fun refresh() { b.text = PadBindings.names[i] + "   /   " + Commands.label(PadBindings.action(padPlayer, code)) }
             refresh()
             b.setOnClickListener {
-                choose(PadBindings.names[i], PadBindings.choices, PadBindings.action(code)) {
-                    PadBindings.bind(i,PadBindings.choices.indexOf(it))
+                choose(PadBindings.names[i], PadBindings.choices, PadBindings.action(padPlayer, code)) {
+                    PadBindings.bind(padPlayer, i,PadBindings.choices.indexOf(it))
                     refresh()
                 }
             }
             col.addView(b)
         }
-        col.addView(action("Reset joystick") { PadBindings.reset(); recreate() })
+        col.addView(action("Reset joystick") { PadBindings.reset(padPlayer); settings() })
         col.addView(action("Done") { finish() })
     }
 

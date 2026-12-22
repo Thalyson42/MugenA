@@ -81,9 +81,11 @@ function controllerSheet(clear, save) {
     type(x<640?'L3':'R3',x+2,y,20);
   }
   star(ctx,401,276,14);star(ctx,774,412,9);
-  poly([[440,637],[858,637],[829,681],[414,681]],ink,ink,6);
-  type('A',510,657,22,gold);type('ASSIGN',587,657,21);
-  type('B',699,657,22,blue);type('BACK',759,657,21);
+  // The engine fills in the active profile, including during assignment.
+  const profile=[[451,650],[477,628],[829,628],[811,672],[783,686],[428,686]];
+  glass(profile,[428,628,401,58],()=>{}, {depth:4,glint:1});
+  arrow(479,657,-1,gold);arrow(789,657,1,blue);
+  type('C',515,657,25,gold);type('Z',755,657,25,blue);
   save(36,0);
   clear();
   circle(39,39,32,null,ink,9);circle(39,39,32,null,gold,5);

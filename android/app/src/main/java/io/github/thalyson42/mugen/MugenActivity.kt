@@ -86,7 +86,7 @@ class MugenActivity : SDLActivity() {
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
 
-    /** Gamepads are translated here into keyboard keys (D-040) and never reach SDL, whose joystick path has no hot-plug. */
+    /** Handle gamepads before SDL to avoid duplicate physical and mapped button events. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (GamepadInput.onKey(event)) return true
         return super.dispatchKeyEvent(event)

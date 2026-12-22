@@ -10,6 +10,7 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#include "pad_menu.h"
 
 /* 0x0046B210: handles every pending SDL event. */
 void Events_Poll(void)
@@ -71,6 +72,74 @@ static void Input_Changed(int code, int old_state)
         Input_QueueCode(code);
     }
 }
+
+#ifdef MUGEN_PLATFORM_ANDROID
+/* The Android UI thread owns the devices. Keep a tap until the game thread
+ * has sampled it, even if press and release land in the same video frame. */
+enum { PAD_HELD = 0x7ff, PAD_EDGE = 16, PAD_PRESENT = 1 << 12, INPUT_STATE_ANDROID = 4 };
+static unsigned int android_pads[MUGEN_MAIN_PLAYERS];
+
+void AndroidPad_Publish(int player, int mask)
+{
+    if ((unsigned)player >= MUGEN_MAIN_PLAYERS) return;
+    unsigned int *state = &android_pads[player];
+    if (mask < 0) {
+        __atomic_store_n(state, 0, __ATOMIC_RELEASE);
+        return;
+    }
+    unsigned int old = __atomic_load_n(state, __ATOMIC_RELAXED);
+    unsigned int held = mask & PAD_HELD;
+    unsigned int next;
+    do {
+        next = PAD_PRESENT | held | (old & (PAD_HELD << PAD_EDGE)) | ((held & ~old) << PAD_EDGE);
+    } while (!__atomic_compare_exchange_n(state, &old, next, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED));
+}
+
+/* P1/P2 use the built-in rows after keyboard remapping. P3..P8 have
+ * independent rows in the unused gap between SDLK_LAST and INPUT_PAD_BASE.
+ * Keep GameVars and the two keyboard maps compatible with existing configs. */
+static const int *AndroidPad_Keys(int player)
+{
+    static int extra[MUGEN_MAIN_PLAYERS - 2][KEY_COUNT];
+    if (player < 2) return g_game->input_keys[player];
+    int *row = extra[player - 2];
+    if (!row[KEY_JUMP]) {
+        for (int k = KEY_JUMP; k <= KEY_START; ++k)
+            row[k] = 0x180 + (player - 2) * KEY_COUNT + k;
+    }
+    return row;
+}
+
+const int *AndroidPad_ExtraKeys(int player)
+{
+    if (player < 2 || player >= MUGEN_MAIN_PLAYERS ||
+        !(__atomic_load_n(&android_pads[player], __ATOMIC_ACQUIRE) & PAD_PRESENT)) return NULL;
+    return AndroidPad_Keys(player);
+}
+
+void AndroidPad_Poll(void)
+{
+    /* Act order in KeyMap.kt differs from the engine's clockwise D-pad. */
+    static const int actions[] = {KEY_JUMP, KEY_CROUCH, KEY_LEFT, KEY_RIGHT,
+                                  KEY_A, KEY_B, KEY_C, KEY_X, KEY_Y, KEY_Z, KEY_START};
+    for (int player = 0; player < MUGEN_MAIN_PLAYERS; ++player) {
+        unsigned int *state = &android_pads[player];
+        unsigned int bits = __atomic_load_n(state, __ATOMIC_ACQUIRE);
+        if (bits >> PAD_EDGE)
+            bits = __atomic_fetch_and(state, PAD_PRESENT | PAD_HELD, __ATOMIC_ACQ_REL);
+        unsigned int held = (bits | (bits >> PAD_EDGE)) & PAD_HELD;
+        const int *keys = AndroidPad_Keys(player);
+        for (int i = 0; i < (int)(sizeof(actions) / sizeof(actions[0])); ++i) {
+            int code = keys[actions[i]];
+            if (code <= 0 || code >= INPUT_KEY_COUNT) continue;
+            int old = g_inputState[code];
+            if (held & (1u << i)) g_inputState[code] |= INPUT_STATE_ANDROID;
+            else g_inputState[code] &= ~INPUT_STATE_ANDROID;
+            if (old != g_inputState[code]) Input_Changed(code, old);
+        }
+    }
+}
+#endif
 
 /* 0x0046B350: g_keyHandler. Keys remapped to 0 are ignored. */
 void Input_OnKey(int key, int pressed)

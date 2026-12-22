@@ -9,5 +9,8 @@ typedef struct {
     int count;
 } PadMenu;
 
-int Mugen_AndroidPadMenu(PadMenu *menu, int slot, int choice);
+int Mugen_AndroidPadMenu(PadMenu *menu, int player, int slot, int choice);
+void AndroidPad_Publish(int player, int mask);
+void AndroidPad_Poll(void);
+const int *AndroidPad_ExtraKeys(int player);
 #endif

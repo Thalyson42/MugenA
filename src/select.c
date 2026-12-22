@@ -1356,12 +1356,7 @@ static void Charsel_Back(CharselState *st, int player)
             cursor->count = 0;
         }
 
-        st->stage_select_shown = st->stage_done;
-        for (int t = 0; t < 2; t++) {
-            const CharselScript *other = &st->scripts[t];
-            if (other->current < other->count && other->steps[other->current].type == CHARSEL_STEP_STAGE)
-                st->stage_select_shown = 1;
-        }
+        st->stage_select_shown = st->stage_done = st->stage_owner = 0;
         Charsel_RebuildReservations(st);
         return;
     }
@@ -1746,9 +1741,14 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
 
             case CHARSEL_STEP_STAGE: {
                 int was_done, old_stage;
-                if (entered) {
-                    st->stage_select_shown = 1;
+                /* The two VS scripts reach this shared step independently.
+                 * Don't consume input or spend the stage timer while a
+                 * teammate, opponent or palette is still being picked. */
+                if (!st->team_done[0] || !st->team_done[1]) {
+                    sc->ticks = -1; /* stay increments it */
+                    goto stay;
                 }
+                st->stage_select_shown = 1;
                 if (auto_play) {
                     st->stage_done = 1;
                     st->stage = -1;
@@ -1930,7 +1930,7 @@ static void Select_DrawTimer(CharselState *st)
         CharselScript *sc = &st->scripts[side];
         if (sc->current < sc->count) {
             int type = sc->steps[sc->current].type;
-            if (type == CHARSEL_STEP_CHARS || type == CHARSEL_STEP_STAGE || type == CHARSEL_STEP_TEAM_MENU) {
+            if (type == CHARSEL_STEP_CHARS || (type == CHARSEL_STEP_STAGE && st->stage_select_shown) || type == CHARSEL_STEP_TEAM_MENU) {
                 char text[32];
                 int remaining = extras.timer - sc->ticks / 60;
                 sprintf(text, "P%i  %02i", side + 1, remaining > 0 ? remaining : 0);

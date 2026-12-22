@@ -23,7 +23,7 @@ object Act {
 
 /**
  * P10 (D-040): which Android key code each logical input of each player has to send so that the ENGINE sees the key its
- * `data/mugen.cfg` ([P1 Keys] / [P2 Keys], SDL 1.2 key codes) asks for. The overlay and the gamepad inject keys through
+ * `data/mugen.cfg` ([P1 Keys] / [P2 Keys], SDL 1.2 key codes) asks for. The overlay injects keys through
  * `SDLActivity.onNativeKeyDown/Up`, which SDL2 turns back into SDL 1.2 key events; this table is the reverse of that path.
  * The file is read again when it changes (the engine rewrites it after its own key configuration screen).
  * Without a readable [P1 Keys] group the defaults of the original (and of P10-min) apply; a missing [P2 Keys] means

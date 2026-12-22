@@ -1383,13 +1383,12 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
     }
     if (!np->cfg.mode) return 1;
     int vote_stage = Np_VotesForStage(np->cfg.mode);
-    p->view.stage_select_shown = vote_stage;
     if (vote_stage && !screen->done && p->stage < 0 && StepStage(-1, 1) < 0) {
         p->error = 1;
         Np_Close(np);
         return 1;
     }
-    if (vote_stage && me->locked && (np->group.count ? NpGroup_Locked(np) : other->locked) && !me->vote) {
+    if (vote_stage && me->locked && !me->vote) {
         int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
         if (dir) p->stage = StepStage(p->stage, dir);
         if (in & SCREEN_IN_CONFIRM) {
@@ -1477,6 +1476,10 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         LobbyText("B  BACK", 640, 650, 420, 24, 0);
         return 1;
     }
+    /* Only this device needs to be ready to vote. Match assembly
+     * still waits for everyone's confirmed picks and votes. */
+    p->view.stage_select_shown = np->state == NP_SELECT && !p->error &&
+        Np_VotesForStage(np->cfg.mode) && me.locked && !me.vote;
     Charsel_Draw(screen, &p->view);
     char label[96];
     const char *status = p->error ? "CONTENT MISSING - B EXIT" :
@@ -1485,7 +1488,8 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         np->state != NP_SELECT ? "CHECKING MATCH" :
         other.fighter && p->remote < 0 ? "OPPONENT CHARACTER MISSING" :
         me.vote ? "VOTED - WAITING" :
-        me.locked && other.locked ? (Np_VotesForStage(np->cfg.mode) ? "SELECT STAGE" : "PREPARING MATCH") :
+        p->view.stage_select_shown ? "SELECT STAGE" :
+        me.locked && other.locked ? "PREPARING MATCH" :
         me.locked ? "READY - WAITING" : me.palette ? "SELECT COLOR" :
         other.locked ? "OPPONENT READY" : "SELECT FIGHTER";
     int mode = np->cfg.mode;
@@ -1505,10 +1509,10 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         snprintf(label, sizeof(label), "%s  %d OF %d  %s", mode_names[mode], me.selected+1, count, status);
     else snprintf(label, sizeof(label), "P%d  %s", side + 1, status);
     if (MotifUI_SelectionEnabled()) {
-        MotifUI_Row(3, 448, 583, .67f);
-        MotifUI_OnlineText(label, 640, 615, 328, 23, side + 1);
+        MotifUI_Row(3, 448, 624, .67f);
+        MotifUI_OnlineText(label, 640, 656, 328, 23, side + 1);
     } else {
-        if (me.locked && other.locked && p->view.stage_select_shown)
+        if (p->view.stage_select_shown)
             Font_Printf(g_game->font_medium, g_targetWidth/2, g_targetHeight-12,
                         FONT_ALIGN_CENTER, 0, 256, 220, 128, "%s  %s", label,
                         p->stage < 0 ? "RANDOM" : g_game->select_screen[p->stage].name);

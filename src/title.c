@@ -1038,6 +1038,15 @@ static void Options_MovePad(MotifOptions *ui, int input, int back)
     int step = !!(input & SCREEN_IN_DOWN) - !!(input & SCREEN_IN_UP);
     int column = !!(input & SCREEN_IN_RIGHT) - !!(input & SCREEN_IN_LEFT);
     if (ui->pad_choice < 0) {
+        int delta = !!(input & SCREEN_IN_Z) - !!(input & SCREEN_IN_C);
+        if (delta) {
+            int next = (ui->pad_player + delta + MUGEN_MAIN_PLAYERS) % MUGEN_MAIN_PLAYERS;
+            if (Mugen_AndroidPadMenu(&pad_menu, next, -1, -1)) {
+                ui->pad_player = next;
+                Title_PlaySnd(oi->move_snd);
+            }
+            return;
+        }
         int side = column ? column > 0 : ui->pad_slot / 8;
         ui->pad_slot = side * 8 + (ui->pad_slot + step + 8) % 8;
         if (input & SCREEN_IN_CONFIRM) {
@@ -1050,7 +1059,7 @@ static void Options_MovePad(MotifOptions *ui, int input, int back)
         int n = pad_menu.count;
         ui->pad_choice = (ui->pad_choice + step + 7*column + 8*n) % n;
         if (input & SCREEN_IN_CONFIRM) {
-            if (Mugen_AndroidPadMenu(&pad_menu, ui->pad_slot, ui->pad_choice)) {
+            if (Mugen_AndroidPadMenu(&pad_menu, ui->pad_player, ui->pad_slot, ui->pad_choice)) {
                 ui->pad_choice = -1;
                 Title_PlaySnd(oi->done_snd);
             } else Title_PlaySnd(oi->cancel_snd);
@@ -1071,6 +1080,9 @@ static void Options_DrawPad(const MotifOptions *ui)
     };
     int slot = ui->pad_slot;
     MotifUI_Art(36, 0, 0, 0);
+    char player[16];
+    snprintf(player, sizeof player, "P%d", ui->pad_player + 1);
+    MotifUI_OnlineText(player, 636, 656, 136, 35, 0);
     if (ui->pad_choice < 0)
         MotifUI_Art(36, 1, pos[slot][0]-39, pos[slot][1]-39);
     for (int i = 0; i < PAD_MENU_SLOTS; i++) {
@@ -1442,7 +1454,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             break;
         case 2:
 #if defined(MUGEN_PLATFORM_ANDROID)
-            if (g_motifOptions.enabled && g_motifOptions.controller && Mugen_AndroidPadMenu(&pad_menu, -1, -1)) {
+            if (g_motifOptions.enabled && g_motifOptions.controller && Mugen_AndroidPadMenu(&pad_menu, g_motifOptions.pad_player, -1, -1)) {
                 g_motifOptions.pad_open = 1;
                 g_motifOptions.pad_slot = 13; /* A */
                 g_motifOptions.pad_choice = -1;
@@ -1461,7 +1473,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         case 3:
             Title_PlaySnd(oi->done_snd);
 #ifdef MUGEN_PLATFORM_ANDROID
-            Mugen_AndroidPadMenu(&pad_menu, PAD_MENU_SLOTS, -1);
+            Mugen_AndroidPadMenu(&pad_menu, g_motifOptions.pad_player, PAD_MENU_SLOTS, -1);
 #else
             *Options_InputValue(g_game, side, 1) = 0;
 #endif
@@ -1835,7 +1847,13 @@ static void Options_DrawTabs(OptionsState *st)
         int level = Options_TabValue(row, ui->side, value);
         int action = level < 0;
         MotifUI_Row(2 * action + !focused, cx - 286*k, y - 50*k, k);
-        MotifUI_Text(row->label, action ? cx : cx - 120*k, y - 2*k,
+        const char *label = row->label;
+        char reset[32];
+        if (row->menu == OPTIONS_MENU_INPUT && row->item == 3) {
+            snprintf(reset, sizeof reset, "Reset joystick P%d", ui->pad_player + 1);
+            label = reset;
+        }
+        MotifUI_Text(label, action ? cx : cx - 120*k, y - 2*k,
                      (action ? 353 : 209)*k, (focused ? 34 : 31)*k, 0);
         if (!action) {
             MotifUI_Text(value, cx + 110*k, y - k, 144*k, 32*k, focused ? 1 : 2);
