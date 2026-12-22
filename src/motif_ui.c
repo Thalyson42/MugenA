@@ -697,10 +697,13 @@ static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, 
     int start = dual ? DUAL_GRID + view * SELECT_DUAL_SIZE : ui.grid;
     int first = pages->slots ? pages->cursor[view] / size * size : 0;
     int active = -1;
+    /* Keep C/Z attached to each grid as its layout moves. The top
+     * buttons share a centerline at y=110 in the bundled motif. */
+    int top = ui.panes[start].y;
     if (dual)
-        MotifUI_Art(16, view, 420, view ? 543 : 132);
+        MotifUI_Art(16, view, 420, view ? top + 173 : top - 51);
     else if (pages->slots)
-        draw_art(16, 0, 497, 129, .65f, 256);
+        draw_art(16, 0, 497, top - 32, .65f, 256);
     for (int slot = 0; slot < size; slot++) {
         int i = first + slot;
         int id = start + slot;

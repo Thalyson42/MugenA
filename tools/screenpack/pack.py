@@ -166,14 +166,21 @@ def export(browser, url):
     # Expose the local drawing functions only in the export page.
     options = (ART/'options.js').read_text().split('  return {prepare,reveal};')[0]
     page.add_script_tag(content=options.replace('const optionsView', 'window.exportOptions') + """
-      return {section,category,heading,row:settingRow,
+      return {section,category,heading,row:drawSettingRow,
               meter(n){section(2);state.master= Math.round(n*102/20)-1;meter();}};
     })();""")
     page.add_script_tag(path=str(HERE/"controller.js"))
     ui = page.evaluate((HERE/'interface.js').read_text())
     interface = Sprites()
     for group, number, png in ui['images']:
-        interface.add(group, number, Image.open(io.BytesIO(base64.b64decode(png))))
+        img = Image.open(io.BytesIO(base64.b64decode(png)))
+        if group == 33:
+            # Options, Online and the pad picker all anchor at (286, 50).
+            bounds = img.getchannel('A').getbbox()
+            if (img.size != (572, 102) or not bounds or bounds[1] == 0 or
+                    bounds[3] == img.height or abs(bounds[1] + bounds[3] - 100) > 8):
+                raise ValueError(f'Clipped or misaligned menu row {number}: {bounds}')
+        interface.add(group, number, img)
     interface.save('interface.sff')
     (DEST/'panes.def').write_text(ui['config']+'\n', encoding='ascii')
     font.save('glass.sff')

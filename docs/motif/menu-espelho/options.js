@@ -188,8 +188,11 @@ const optionsView = (() => {
   function settingRow(row,i){
     const total=rows().length,shown=Math.min(total,VISIBLE),first=total>shown?windowStart():0;
     if(i<first||i>=first+shown)return;
+    drawSettingRow(row,i,337+(i-first-(shown-1)/2)*87);
+  }
+  // The SFF exporter draws a single row without the preview's scrolling window.
+  function drawSettingRow(row,i,y){
     const selected=i===cursor;
-    const y=337+(i-first-(shown-1)/2)*87;
     const tilt=i%2===0?1:-1;
     const w=selected?516:484,x=640-w/2;
     const pts=[[x,y-6],[x+27,y-32-tilt*2],[x+w-45,y-33+tilt*3],[x+w,y-16],

@@ -1863,7 +1863,7 @@ static void Options_DrawTabs(OptionsState *st)
     if (total > n) {
         char more[24];
         snprintf(more, sizeof more, "%d / %d", ui->row + 1, total);
-        MotifUI_Text(more, 1000, 560, 120, 22, 0);
+        MotifUI_Text(more, cx, 515, 80, 18, 0);
     }
     if (ui->entered && ui->tab == TAB_VIDEO) {
         static const char *const tips[FORMAT_COUNT] = {

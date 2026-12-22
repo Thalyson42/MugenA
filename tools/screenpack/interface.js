@@ -15,13 +15,13 @@ async () => {
     cut.getContext('2d').drawImage(ctx.canvas,-x,-y);
     images.push([group,id,cut.toDataURL().split(',')[1]]);
   }
-  function pane(id, points, grid=false, label=null) {
+  function pane(id, points, grid=false, label=null, offsetY=0) {
     const xx=points.map(p=>p[0]), yy=points.map(p=>p[1]);
     const x=Math.floor(Math.min(...xx)), y=Math.floor(Math.min(...yy));
     const w=Math.ceil(Math.max(...xx))-x, h=Math.ceil(Math.max(...yy))-y;
     const bounds=[x-14,y-14,w+28,h+28];
     const list=points.flatMap(([u,v])=>[Math.round(u-x),Math.round(v-y)]);
-    config.push('', '[Pane '+id+']', 'box = '+[x,y,w,h], 'mask = '+list);
+    config.push('', '[Pane '+id+']', 'box = '+[x,y+offsetY,w,h], 'mask = '+list);
     if(label)config.push('name = '+label.map(Math.round));
     clear();
     drawGlass(points,[x,y,w,h],()=>{},{depth:grid?3:6,grid,glint:1});
@@ -88,23 +88,24 @@ async () => {
   const original=glass;
   let polygon;
   glass=points=>{polygon=points;};
-  for(let i=0;i<16;i++){tile(i);pane(20+i,polygon.map(([x,y])=>[x,y+54]),true);}
+  for(let i=0;i<16;i++){tile(i);pane(20+i,polygon.map(([x,y])=>[x,y+54]),true,null,-35);}
   stage();
   const stageShape=polygon;
   glass=original;
   pane(100,stageShape.map(([x,y])=>[x,y-255]));
   // The horizontal player grids use the same shard size as the solo grid.
-  function grid(first,y,rows) {
+  function grid(first,y,rows,offsetY) {
     const joint=(a,b)=>[424+a*54+(b%2?5:-4),y+b*54+(a%2?5:-4)];
     for(let r=0;r<rows;r++)for(let c=0;c<8;c++){
       const pts=[joint(c,r),joint(c+1,r),joint(c+1,r+1),joint(c,r+1)];
       const mx=424+(c+.5)*54,my=y+(r+.5)*54;
-      pane(first+r*8+c,pts.map(([a,b])=>[mx+(a-mx)*.90,my+(b-my)*.90]),true);
+      pane(first+r*8+c,pts.map(([a,b])=>[mx+(a-mx)*.90,my+(b-my)*.90]),true,null,offsetY);
     }
   }
-  grid(36,162,8);
-  grid(101,184,3);
-  grid(125,371,3);
+  // Shift the layout only, keeping the baked glass and portrait masks intact.
+  grid(36,162,8,-35);
+  grid(101,184,3,-46);
+  grid(125,371,3,-46);
 
   function pageButton(x,letter,color) {
     circle(x,27,21,ink,ink,3);
@@ -136,9 +137,7 @@ async () => {
   ui.section(0);
   for(let i=0;i<4;i++){
     clear();
-    ctx.save();ctx.translate(0,337-(337+(i%2-1.5)*87));
-    ui.row(i<2?{name:'',key:'difficulty',values:[1,4,8],format:()=>''}:{name:''},i%2);
-    ctx.restore();
+    ui.row(i<2?{name:'',key:'difficulty',values:[1,4,8],format:()=>''}:{name:''},i%2,337);
     save(33,i,354,287,572,102);
   }
   for(let n=0;n<=20;n++){
