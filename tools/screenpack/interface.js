@@ -188,6 +188,12 @@ async () => {
     },{color:tone,depth:4,glint:1});
     if(id!==3)poly([[14,66],[w-16,63],[w-20,h-25],[26,h-19],[15,h-33]],'#05132988');
     save(37,id,0,0,w,h);
+    // Separate focus rim keeps the glass translucent on every panel.
+    clear();
+    paint(loop(pts),null,ink,9);
+    paint(loop(pts),null,gold,5);
+    star(ctx,...pts[1],9);
+    save(37,6+id,0,0,w,h);
   }
   for (let active=0;active<2;active++) {
     clear();

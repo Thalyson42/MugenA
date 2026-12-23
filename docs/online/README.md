@@ -4,7 +4,9 @@ Atualize todos os aparelhos para a mesma versão. Em **Host Match**, escolha o m
 
 Em **Online → Player Name**, use o teclado do Android para salvar um nome no aparelho. Use até 16 caracteres, com letras de A a Z, números, espaços, pontos ou hífens.
 
-Todos entram na lista **In Lobby**. Navegue pelo direcional ou por **C/Z**. Use **Join Team** para escolher um lado e **Switch** para trocar quando houver vaga. **B** sai do time e, na lista, abre a confirmação de saída. O host pode selecionar um nome da lista ou uma linha com **X** e confirmar a remoção. **Change Mode** mantém os jogadores conectados e limpa os times. O limite de pessoas respeita a capacidade do modo e o limite inicial da sala.
+Todos entram na lista **In Lobby**. Navegue pelo direcional ou por **C/Z**. Use **Join Team** para escolher um lado e **Switch** para trocar quando houver vaga. Abra **In Lobby** com **A**, percorra os nomes com cima e baixo e escolha **Join Lobby** para sair do time sem desconectar. **B** fecha a lista. Fora dela, **B** sai do time ou pede confirmação para sair da sala se você estiver sem time. Só o host pode selecionar um jogador da lista ou uma linha com **X** no time e confirmar a remoção com **Yes**.
+
+Todos podem navegar pelos blocos da sala. Para editar, o host abre **Mode**, **Screen Format**, **Delay** ou **Players** com **A**, escolhe com esquerda e direita e confirma com **A** ou cancela com **B**. O delay pode ser automático ou fixo de 0 a 8 quadros. Mudar o modo limpa os times e mantém todos conectados. O limite de aparelhos pode variar entre dois e a capacidade do modo, respeitando o número de pessoas já na sala. O código permanece o mesmo.
 
 O host usa **Add Bot** para preencher os espaços de lutadores. Os bots não consomem vagas de conexão. Em Turns, as posições posteriores podem ficar livres. No cooperativo, o segundo time é automático. Quando todos estiverem em times e as posições obrigatórias estiverem preenchidas, o host pode iniciar mesmo que sobrem vagas de conexão.
 

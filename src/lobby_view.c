@@ -6,13 +6,32 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { JOIN_LEFT = 1, JOIN_RIGHT, ADD_LEFT, ADD_RIGHT, SWITCH, MODE, START_MATCH,
-       PLAYER = 10, BOT = 20 };
-enum { ASK_EXIT = 1, ASK_KICK, ASK_MODE, ASK_REMOVE };
+enum { JOIN_LEFT = 1, JOIN_RIGHT, ADD_LEFT, ADD_RIGHT, SWITCH, START_MATCH,
+       HOST_NAME, MODE, FORMAT, DELAY, CODE, PLAYERS, WAITING, TEAM_ONE, TEAM_TWO, SEAT };
+enum { ASK_EXIT = 1, ASK_KICK, ASK_REMOVE, EDIT };
 typedef struct Action {
     int id, x, y;
 } Action;
 
+const LobbyFormat lobby_formats[] = {
+    {NP_VIEW_4_3, "4:3"},
+    {NP_VIEW_16_9, "16:9"},
+    {NP_VIEW_19_5_9, "19.5:9"}
+};
+
+static const struct {
+    const char *title;
+    int x, y;
+} cards[] = {
+    [HOST_NAME] = {"HOST", 640, 64},
+    [MODE] = {"MODE", 165, 154},
+    [FORMAT] = {"SCREEN FORMAT", 480, 154},
+    [DELAY] = {"DELAY", 795, 154},
+    [CODE] = {"LOBBY CODE", 1110, 154},
+    [PLAYERS] = {"PLAYERS", 165, 244}
+};
+
+enum { JOIN_Y = 515, BOT_Y = 562, START_Y = 647, MID = 790, TEAM_Y = 204, LIST_Y = 291 };
 static const int centers[] = {525, 1055};
 static int Slot(int mode, int side, int k)
 {
@@ -21,33 +40,31 @@ static int Slot(int mode, int side, int k)
 
 static int SeatY(int mode, int k)
 {
-    return 278 + (4-Np_TeamSize(mode))*26 + k*52;
+    return TEAM_Y + 103 + (4-Np_TeamSize(mode))*26 + k*52;
 }
 
+/* Everyone can focus the same cards, headers and occupied seats. Authority
+ * is checked on activation and again when committing a change. */
 static int Actions(const NpLobby *l, Action *a)
 {
-    int n = 0, row = 0, mine = Lobby_Team(l, l->me);
-    for (int id = 0; id < 8; ++id) {
-        if (!l->name[id][0] || Lobby_Team(l, id) >= 0) continue;
-        if (l->host && id) a[n++] = (Action){PLAYER+id, 160, 261+row*38};
-        ++row;
-    }
-    for (int side = 0; side < (l->mode >= NP_ARCADE_2 ? 1 : 2); ++side) {
+    int n = 0, mine = Lobby_Team(l, l->me);
+    for (int id = HOST_NAME; id <= PLAYERS; ++id)
+        a[n++] = (Action){id, cards[id].x, cards[id].y};
+    a[n++] = (Action){WAITING, 165, LIST_Y+157};
+    for (int side = 0; side < 2; ++side) {
         int x = centers[side];
+        a[n++] = (Action){TEAM_ONE+side, x, TEAM_Y+35};
+        if (side && l->mode >= NP_ARCADE_2) continue;
         for (int k = 0; k < Np_TeamSize(l->mode); ++k) {
-            int slot = Slot(l->mode, side, k), v = l->slots[slot];
-            if (l->host && v > 1)
-                a[n++] = (Action){v == LOBBY_CPU ? BOT+slot : PLAYER+v-1, x, SeatY(l->mode,k)};
+            int slot = Slot(l->mode, side, k);
+            if (l->slots[slot]) a[n++] = (Action){SEAT+slot, x, SeatY(l->mode,k)};
         }
         if (Lobby_Free(l, side) < 0) continue;
-        if (mine < 0) a[n++] = (Action){JOIN_LEFT+side, x, 485};
-        if (l->host) a[n++] = (Action){ADD_LEFT+side, x, 531};
+        if (mine < 0) a[n++] = (Action){JOIN_LEFT+side, x, JOIN_Y};
+        if (l->host) a[n++] = (Action){ADD_LEFT+side, x, BOT_Y};
     }
-    if (mine >= 0 && Lobby_Free(l, 1-mine) >= 0) a[n++] = (Action){SWITCH, 790, 363};
-    if (l->host) {
-        a[n++] = (Action){MODE, centers[0], 612};
-        a[n++] = (Action){START_MATCH, centers[1], 612};
-    }
+    if (mine >= 0 && Lobby_Free(l, 1-mine) >= 0) a[n++] = (Action){SWITCH, MID, 392};
+    a[n++] = (Action){START_MATCH, MID, START_Y};
     return n;
 }
 
@@ -58,32 +75,94 @@ static int Focus(const Action *a, int n, int id)
     return 0;
 }
 
+static int Navigate(const Action *a, int n, int index, unsigned in)
+{
+    if (in & SCREEN_IN_C) return a[(index+n-1)%n].id;
+    if (in & SCREEN_IN_Z) return a[(index+1)%n].id;
+    int dx = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
+    int dy = !!(in & SCREEN_IN_DOWN) - !!(in & SCREEN_IN_UP);
+    int id = a[index].id;
+    if (id >= MODE && id <= CODE) {
+        if (dx) return id+dx < MODE ? CODE : id+dx > CODE ? MODE : id+dx;
+        if (dy < 0) return HOST_NAME;
+        if (dy > 0) return id == MODE ? PLAYERS : id == CODE ? TEAM_TWO : TEAM_ONE;
+    }
+    if (id == HOST_NAME) return (dy > 0 || dx) ? (dx > 0 ? DELAY : FORMAT) : id;
+    if (id == WAITING && dy > 0) return START_MATCH;
+    if (id == START_MATCH && (dx || dy > 0)) {
+        if (!dx) return id;
+        int side = dx > 0;
+        for (int i = n-1; i >= 0; --i) if (a[i].x == centers[side]) return a[i].id;
+    }
+    int next = id, best = 100000;
+    for (int i = 0; i < n; ++i) {
+        int x = a[i].x - a[index].x, y = a[i].y - a[index].y;
+        if (dx ? x*dx <= 0 : y*dy <= 0) continue;
+        if (dx && a[i].y < TEAM_Y) continue;
+        if (!dx && a[index].x == centers[0] && a[i].x == centers[1]) continue;
+        if (!dx && a[index].x == centers[1] && a[i].x == centers[0]) continue;
+        int score = dx ? abs(x)+2*abs(y) : abs(y)+3*abs(x);
+        if (score < best) { best = score; next = a[i].id; }
+    }
+    return next;
+}
+
 static void Notice(LobbyView *v, const char *message, uint32_t now)
 {
     v->note = message;
     v->note_until = now + 2400;
 }
 
+static int SettingValue(const NpLobby *l, int id)
+{
+    if (id == MODE) return l->mode;
+    if (id == PLAYERS) return l->capacity;
+    if (id == DELAY) return l->delay;
+    for (int i = 0; i < HOST_FORMAT_COUNT; ++i)
+        if (lobby_formats[i].width == l->width) return i;
+    return 0;
+}
+
+static const char *SettingText(int id, int value, char *text, size_t size)
+{
+    if (id == MODE) return Lobby_ModeName(value);
+    if (id == FORMAT) return lobby_formats[value].label;
+    if (id == DELAY && value < 0) return "AUTO";
+    snprintf(text, size, id == DELAY ? "%dF" : "%d", value);
+    return text;
+}
+
+static void Edit(LobbyView *v, NpLobby *l, int delta, unsigned in, uint32_t now)
+{
+    int count = Lobby_Count(l), min = 0, max = HOST_FORMAT_COUNT-1;
+    if (v->focus == MODE) { min = NP_SINGLE; max = NP_LAST_MODE; }
+    if (v->focus == PLAYERS) { min = count < 2 ? 2 : count; max = Np_Seats(l->mode); }
+    if (v->focus == DELAY) { min = -1; max = LOBBY_MAX_DELAY; }
+    if (delta) {
+        do {
+            v->proposed += delta;
+            if (v->proposed < min) v->proposed = max;
+            if (v->proposed > max) v->proposed = min;
+        } while (v->focus == MODE && Np_Seats(v->proposed) < count);
+    }
+    if (!(in & SCREEN_IN_CONFIRM)) return;
+    int value = v->proposed;
+    int ok = v->focus == MODE ? Lobby_Mode(l, value) :
+             v->focus == PLAYERS ? Lobby_SetLimit(l, value) :
+             v->focus == DELAY ? Lobby_SetDelay(l, value) :
+             Lobby_SetFormat(l, lobby_formats[value].width);
+    if (!ok) Notice(v, "NOT ENOUGH SEATS", now);
+    v->prompt = 0;
+}
+
 static void PromptInput(LobbyView *v, NpLobby *l, unsigned in, uint32_t now)
 {
     int delta = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
-    if (v->prompt == ASK_KICK && v->target_nonce != l->nonce[v->target]) {
+    if ((in & SCREEN_IN_BACK) || (v->prompt == ASK_KICK && v->target_nonce != l->nonce[v->target])) {
         v->prompt = 0;
         return;
     }
-    if (in & SCREEN_IN_BACK) { v->prompt = 0; return; }
-    if (v->prompt == ASK_MODE) {
-        if (delta) {
-            do v->proposed = 1 + (v->proposed-1+delta+NP_LAST_MODE)%NP_LAST_MODE;
-            while (Np_Seats(v->proposed) < Lobby_Count(l));
-        }
-        if (in & SCREEN_IN_CONFIRM) {
-            if (Lobby_Mode(l, v->proposed)) v->focus = JOIN_LEFT;
-            else Notice(v, "NOT ENOUGH SEATS", now);
-            v->prompt = 0;
-        }
-        return;
-    }
+    if (v->prompt == EDIT) { Edit(v, l, delta, in, now); return; }
     if (delta) v->yes = delta > 0;
     if (!(in & SCREEN_IN_CONFIRM)) return;
     if (v->yes) {
@@ -94,10 +173,46 @@ static void PromptInput(LobbyView *v, NpLobby *l, unsigned in, uint32_t now)
     v->prompt = 0;
 }
 
+static void AskKick(LobbyView *v, const NpLobby *l, int id)
+{
+    if (!l->host || id == l->me) return;
+    v->target = id;
+    v->target_nonce = l->nonce[id];
+    v->yes = 0;
+    v->prompt = ASK_KICK;
+}
+
+/* -1 is the local action to leave a team. It fits in the last row because
+ * a seated player cannot also appear in the waiting list. */
+static int WaitingRows(const NpLobby *l, int *rows)
+{
+    int n = 0;
+    for (int i = 0; i < RB_MAX_PLAYERS; ++i)
+        if (l->name[i][0] && Lobby_Team(l, i) < 0) rows[n++] = i;
+    if (Lobby_Team(l, l->me) >= 0) rows[n++] = -1;
+    return n;
+}
+
+static void Browse(LobbyView *v, NpLobby *l, unsigned in)
+{
+    int rows[RB_MAX_PLAYERS], n = WaitingRows(l, rows);
+    if (!n || (in & SCREEN_IN_BACK)) { v->browsing = 0; return; }
+    if (v->list_index >= n) v->list_index = n-1;
+    if (in & (SCREEN_IN_UP | SCREEN_IN_C)) v->list_index = (v->list_index+n-1)%n;
+    if (in & (SCREEN_IN_DOWN | SCREEN_IN_Z)) v->list_index = (v->list_index+1)%n;
+    if (!(in & SCREEN_IN_CONFIRM)) return;
+    int id = rows[v->list_index];
+    if (id < 0) {
+        Lobby_Join(l, -1);
+        v->browsing = 0;
+    } else AskKick(v, l, id);
+}
+
 void LobbyView_Input(LobbyView *v, NpLobby *l, unsigned in, uint32_t now)
 {
     if (l->phase != LOBBY_OPEN || l->me < 0) return;
     if (v->prompt) { PromptInput(v, l, in, now); return; }
+    if (v->browsing) { Browse(v, l, in); return; }
     int mine = Lobby_Team(l, l->me);
     if (in & SCREEN_IN_BACK) {
         if (mine >= 0) {
@@ -111,42 +226,33 @@ void LobbyView_Input(LobbyView *v, NpLobby *l, unsigned in, uint32_t now)
     }
     Action a[24];
     int n = Actions(l, a);
-    if (!n) return;
-    int index = Focus(a, n, v->focus);
-    int dx = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
-    int dy = !!(in & SCREEN_IN_DOWN) - !!(in & SCREEN_IN_UP);
-    int next = index, best = 100000;
-    for (int i = 0; i < n; ++i) {
-        int x = a[i].x - a[index].x, y = a[i].y - a[index].y;
-        if (dx ? x*dx <= 0 : y*dy <= 0) continue;
-        int score = dx ? abs(x)+2*abs(y) : abs(y)+3*abs(x);
-        if (score < best) { best = score; next = i; }
-    }
-    if (in & SCREEN_IN_C) next = (index+n-1)%n;
-    if (in & SCREEN_IN_Z) next = (index+1)%n;
-    int id = v->focus = a[next].id;
+    int id = v->focus = Navigate(a, n, Focus(a, n, v->focus), in);
     if (!(in & SCREEN_IN_CONFIRM)) return;
     v->yes = 0;
     v->note = NULL;
-    if (id == MODE) {
-        v->prompt = ASK_MODE;
-        v->proposed = l->mode;
-    } else if (id == START_MATCH) {
-        if (!Lobby_Start(l)) Notice(v, "SEAT ALL PLAYERS AND FILL EMPTY SLOTS", now);
+    if (id == WAITING) {
+        int rows[RB_MAX_PLAYERS];
+        v->browsing = 1;
+        v->list_index = mine < 0 ? 0 : WaitingRows(l, rows)-1;
     } else if (id == SWITCH) Lobby_Join(l, 1-mine);
     else if (id == JOIN_LEFT || id == JOIN_RIGHT) {
         Lobby_Join(l, id-JOIN_LEFT);
-        v->focus = ADD_LEFT+id-JOIN_LEFT;
+        v->focus = TEAM_ONE+id-JOIN_LEFT;
+    } else if (!l->host) return;
+    else if (id == MODE || id == FORMAT || id == DELAY || id == PLAYERS) {
+        v->prompt = EDIT;
+        v->proposed = SettingValue(l, id);
+    } else if (id == START_MATCH) {
+        if (!Lobby_Start(l)) Notice(v, "SEAT ALL PLAYERS AND FILL EMPTY SLOTS", now);
     } else if (id == ADD_LEFT || id == ADD_RIGHT) {
         Lobby_Bot(l, id-ADD_LEFT);
         if (Lobby_Ready(l)) v->focus = START_MATCH;
-    } else if (id >= BOT) {
-        v->target = id-BOT;
-        v->prompt = ASK_REMOVE;
-    } else if (id >= PLAYER) {
-        v->target = id-PLAYER;
-        v->target_nonce = l->nonce[v->target];
-        v->prompt = ASK_KICK;
+    } else if (id >= SEAT) {
+        int slot = id-SEAT;
+        if (l->slots[slot] == LOBBY_CPU) {
+            v->target = slot;
+            v->prompt = ASK_REMOVE;
+        } else AskKick(v, l, l->slots[slot]-1);
     }
 }
 
@@ -161,12 +267,16 @@ static void Prompt(const LobbyView *v, const NpLobby *l)
     if (g_motifOptions.enabled) MotifUI_Art(35, 1, 300, 220);
     else g_gfxFillRect(g_targetWidth/4, g_targetHeight/3, 3*g_targetWidth/4,
                        2*g_targetHeight/3, Video_MapRGB(6,14,36));
-    if (v->prompt == ASK_MODE) {
-        LobbyText("CHANGE MODE", 640, 291, 438, 33, 1);
-        char mode[64];
-        snprintf(mode, sizeof(mode), "<  %s  >", Lobby_ModeName(v->proposed));
-        LobbyText(mode, 640, 351, 463, 36, 0);
-        LobbyText("CHANGING MODE CLEARS TEAMS", 640, 410, 455, 23, 2);
+    if (v->prompt == EDIT) {
+        char value[32], label[64];
+        const char *title = v->focus == PLAYERS ? "PLAYER LIMIT" : cards[v->focus].title;
+        LobbyText(title, 640, 291, 438, 33, 1);
+        snprintf(label, sizeof(label), "<  %s  >", SettingText(v->focus, v->proposed, value, sizeof(value)));
+        LobbyText(label, 640, 351, 463, 36, 0);
+        const char *hint = v->focus == MODE ? "CHANGING MODE CLEARS TEAMS" :
+                           v->focus == PLAYERS ? "CONNECTED PLAYERS KEEP THEIR SLOTS" :
+                           v->focus == DELAY ? "INPUT DELAY IN FRAMES" : "APPLIES TO ALL PLAYERS";
+        LobbyText(hint, 640, 410, 455, 23, 2);
     } else {
         const char *question = v->prompt == ASK_KICK ? "KICK PLAYER?" :
             v->prompt == ASK_REMOVE ? "REMOVE BOT?" : l->host ? "CLOSE LOBBY?" : "LEAVE LOBBY?";
@@ -177,66 +287,89 @@ static void Prompt(const LobbyView *v, const NpLobby *l)
     }
 }
 
+static void Pane(int type, int x, int y, int selected)
+{
+    if (!g_motifOptions.enabled) return;
+    MotifUI_LobbyPane(type, x, y);
+    if (selected) MotifUI_LobbyPane(6+type, x, y);
+}
+
+static void DrawCards(const LobbyView *v, const NpLobby *l, int active)
+{
+    for (int id = HOST_NAME; id <= PLAYERS; ++id) {
+        int x = cards[id].x, y = cards[id].y;
+        char text[32];
+        const char *value;
+        if (id == HOST_NAME) value = l->name[0];
+        else if (id == CODE) value = v->code;
+        else if (id == PLAYERS) {
+            snprintf(text, sizeof(text), "%d / %d", Lobby_Count(l), l->capacity);
+            value = text;
+        } else value = SettingText(id, SettingValue(l, id), text, sizeof(text));
+        Pane(3, x-152, y-43, active == id);
+        LobbyText(cards[id].title, x, y-17, 218, 19, active == id ? 1 : 2);
+        LobbyText(value, x, y+11, 247, 29, active == id || id == CODE ? 1 : 0);
+    }
+}
+
+static void DrawWaiting(const LobbyView *v, const NpLobby *l, int active)
+{
+    int rows[RB_MAX_PLAYERS], n = WaitingRows(l, rows);
+    Pane(0, 20, LIST_Y, active == WAITING);
+    LobbyText("IN LOBBY", 150, LIST_Y+35, 176, 30, active == WAITING ? 1 : 0);
+    for (int i = 0; i < n; ++i) {
+        int id = rows[i], y = LIST_Y+84+i*38;
+        int selected = v->browsing && i == v->list_index;
+        if (id < 0) {
+            Button("JOIN LOBBY", 165, START_Y, selected, .46f);
+            continue;
+        }
+        if (selected && g_motifOptions.enabled) MotifUI_Row(2, 165-286*.45f, y-23, .45f);
+        int removable = v->browsing && l->host && id != l->me;
+        LobbyText(l->name[id], removable ? 177 : 165, y, removable ? 172 : 203, 23,
+                  selected ? 1 : id == l->me ? 2 : 0);
+        if (removable) LobbyText("X", 76, y, 16, 17, 1);
+    }
+    if (!n || rows[0] < 0) LobbyText("EMPTY", 165, LIST_Y+94, 184, 23, 2);
+}
+
 void LobbyView_Draw(const LobbyView *v, const NpLobby *l, uint32_t now)
 {
-    char text[80], players[16];
+    char text[80];
     Action a[24];
-    int n = Actions(l, a), active = n ? a[Focus(a, n, v->focus)].id : 0;
+    int n = Actions(l, a), active = a[Focus(a, n, v->focus)].id;
     int mine = Lobby_Team(l, l->me), coop = l->mode >= NP_ARCADE_2;
-    LobbyText("LOBBY", 640, 44, 440, 60, 1);
-    snprintf(players, sizeof(players), "%d / %d", Lobby_Count(l), l->capacity);
-    const char *titles[] = {"HOST", "MODE", "PLAYERS", "LOBBY CODE"};
-    const char *values[] = {l->name[0], Lobby_ModeName(l->mode), players, v->code};
-    for (int i = 0; i < 4; ++i) {
-        int x = 172+312*i;
-        if (g_motifOptions.enabled) MotifUI_LobbyPane(3, x-152, 82);
-        LobbyText(titles[i], x, 108, 218, 19, 2);
-        LobbyText(values[i], x, 136, 247, 29, i == 3 ? 1 : 0);
-    }
-    if (g_motifOptions.enabled) MotifUI_LobbyPane(0, 15, 175);
-    LobbyText("IN LOBBY", 145, 210, 176, 30, 0);
-    int row = 0;
-    for (int i = 0; i < 8; ++i) {
-        if (!l->name[i][0] || Lobby_Team(l, i) >= 0) continue;
-        int y = 261 + row++*38;
-        if (g_motifOptions.enabled && active == PLAYER+i) MotifUI_Row(2, 160-286*.45f, y-23, .45f);
-        LobbyText(l->name[i], 160, y, 211, 23, active == PLAYER+i ? 1 : i == l->me ? 2 : 0);
-    }
-    if (!row) LobbyText("EMPTY", 160, 271, 184, 23, 2);
+    DrawCards(v, l, active);
+    DrawWaiting(v, l, active);
     for (int side = 0; side < 2; ++side) {
         int x = centers[side], auto_cpu = coop && side;
-        if (g_motifOptions.enabled) MotifUI_LobbyPane(1+side, x-203, 175);
-        LobbyText(side ? "TEAM 2" : "TEAM 1", x, 210, 222, 34, side+1);
+        Pane(1+side, x-203, TEAM_Y, active == TEAM_ONE+side);
+        LobbyText(side ? "TEAM 2" : "TEAM 1", x, TEAM_Y+35, 222, 34, active == TEAM_ONE+side ? 1 : side+1);
         for (int k = 0; k < Np_TeamSize(l->mode); ++k) {
             int slot = Slot(l->mode, side, k);
             int id = auto_cpu ? LOBBY_CPU : l->slots[slot], y = SeatY(l->mode,k);
-            int bot = id == LOBBY_CPU;
-            int selected = !auto_cpu && id && active == (bot ? BOT+slot : PLAYER+id-1);
+            int selected = !auto_cpu && active == SEAT+slot;
             if (id && g_motifOptions.enabled) MotifUI_Row(selected ? 2 : 3, x-286*.66f, y-33, .66f);
-            if (bot) snprintf(text, sizeof(text), "CPU  %d", k+1);
+            if (id == LOBBY_CPU) snprintf(text, sizeof(text), "CPU  %d", k+1);
             else if (id) snprintf(text, sizeof(text), "%s", l->name[id-1]);
             else snprintf(text, sizeof(text), "%s", Np_Turns(l->mode) && k ? "NEXT FIGHTER" : "OPEN");
             LobbyText(text, x, y, 231, id ? 25 : 21, selected ? 1 : id && id != l->me+1 ? 0 : 2);
             if (l->host && id > 1 && !auto_cpu) LobbyText("X", x-138, y, 24, 24, 1);
         }
-        if (auto_cpu) LobbyText("CAMPAIGN CPU", x, 510, 266, 24, 2);
+        if (auto_cpu) LobbyText("CAMPAIGN CPU", x, 540, 266, 24, 2);
         if (Lobby_Free(l, side) < 0) continue;
-        if (mine < 0) Button("JOIN TEAM", x, 485, active == JOIN_LEFT+side, .58f);
-        if (l->host) Button("ADD BOT", x, 531, active == ADD_LEFT+side, .58f);
+        if (mine < 0) Button("JOIN TEAM", x, JOIN_Y, active == JOIN_LEFT+side, .58f);
+        if (l->host) Button("ADD BOT", x, BOT_Y, active == ADD_LEFT+side, .58f);
     }
     if (mine >= 0 && Lobby_Free(l,1-mine) >= 0) {
-        if (g_motifOptions.enabled) MotifUI_LobbyPane(4+(active == SWITCH), 732, 317);
-        LobbyText("SWITCH", 790, 426, 109, 22, active == SWITCH ? 1 : 0);
+        if (g_motifOptions.enabled) MotifUI_LobbyPane(4+(active == SWITCH), MID-58, 346);
+        LobbyText("SWITCH", MID, 455, 109, 22, active == SWITCH ? 1 : 0);
     }
-    LobbyText(v->address, 160, 606, 285, 23, 2);
-    if (l->host) {
-        Button("CHANGE MODE", centers[0], 612, active == MODE, .76f);
-        Button("START MATCH", centers[1], 612, active == START_MATCH, .76f);
-    } else LobbyText("WAITING FOR HOST", 790, 608, 476, 29, 2);
+    if (l->host) Button("START MATCH", MID, START_Y, active == START_MATCH, .76f);
+    else LobbyText("WAITING FOR HOST", MID, START_Y, 388, 29, active == START_MATCH ? 1 : 2);
     const char *note = l->phase == LOBBY_STARTING ? "SYNCING TEAMS" :
-        v->note && (int32_t)(v->note_until-now) > 0 ? v->note :
-        mine < 0 ? "C / Z  NAVIGATE     B  LEAVE LOBBY" : "C / Z  NAVIGATE     B  LEAVE TEAM";
-    LobbyText(note, 640, 680, 716, 26, 0);
+        v->note && (int32_t)(v->note_until-now) > 0 ? v->note : v->address;
+    if (*note) LobbyText(note, 640, 699, 695, 22, 2);
     if (g_motifOptions.enabled) MotifUI_MenuHints();
     if (v->prompt) {
         g_gfxBlendRect(0, 0, g_targetWidth-1, g_targetHeight-1, Video_MapRGB(4, 12, 30), 144, 112);

@@ -40,9 +40,10 @@ In **Host Match**, choose the mode, team size, **Player Limit** and screen forma
 ### Inside the lobby
 
 - Everyone starts in **In Lobby**, including the host. Navigate with the D-pad or **C/Z**, then press **A** on **Join Team**. Use the arrows between teams to switch when space is available.
-- Press **B** to return to the waiting list. Press **B** there to confirm leaving. Closing the lobby as host disconnects everyone.
-- The host can select a waiting player or a team row marked **X** to confirm removal. **Add Bot** fills a fighter slot without using a device connection. Players can reclaim open places after someone leaves.
-- **Change Mode** keeps everyone connected and clears the teams. Only modes that fit everyone are available. The player limit is capped by the current mode.
+- Open **In Lobby** with **A**. Browse names with up and down. Choose **Join Lobby** to leave your team and stay in the room. **B** closes the list. Outside the list, **B** leaves your team or asks whether to leave the room if you have no team.
+- Only the host can remove someone. Select a waiting player or a team row marked **X** and confirm **Yes**. **Add Bot** fills a fighter slot without using a device connection.
+- Everyone can navigate the cards. The host can press **A** on **Mode**, **Screen Format**, **Delay** or **Players**, use left and right to choose a value, then **A** to apply or **B** to cancel. The delay can be automatic or fixed at 0–8 frames. The room code stays the same.
+- Changing **Mode** clears teams and keeps everyone connected. **Players** sets the device limit from two up to the mode's capacity. Neither setting can exclude a connected player.
 - The host chooses **Start Match** after everyone has joined a team. Fill remaining fighter slots with bots, except optional later Turns slots. In Co-op the game builds the opposing team automatically. The lobby locks when the match starts.
 
 Press **A** to choose a fighter and confirm a color. **B** undoes a pick before voting for a stage. In VS, the stage picker opens over the grid as soon as your own picks are complete. Online Co-op chooses the stage automatically.

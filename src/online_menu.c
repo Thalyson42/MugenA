@@ -25,7 +25,6 @@ static uint32_t match_stage_hash;
 
 #define ONLINE_PORT_DEFAULT 7777
 #define ONLINE_DELAY 2
-#define ONLINE_MAX_PRED 8
 
 typedef struct OnlineSetup {
     char ip[48];
@@ -392,7 +391,7 @@ static void FillCommon(NpMatchConfig *c, int rounds, int logical_width)
     c->hash_shared = SharedHash();
     c->logical_width = logical_width;
     c->delay = ONLINE_DELAY;
-    c->max_prediction = ONLINE_MAX_PRED;
+    c->max_prediction = LOBBY_MAX_DELAY;
     c->rounds = (uint8_t)rounds;
     c->pal[0] = 1; c->pal[1] = 2;
 }
@@ -714,17 +713,6 @@ static void EditAddress(OnlineMenuState *st)
     st->status = NP_IDLE;
 }
 
-static const struct {
-    int width;
-    const char *label;
-} host_formats[] = {
-    {NP_VIEW_4_3, "4:3"},
-    {NP_VIEW_16_9, "16:9"},
-    {NP_VIEW_19_5_9, "19.5:9"}
-};
-
-enum { HOST_FORMAT_COUNT = sizeof(host_formats) / sizeof(host_formats[0]) };
-
 static void ChangeHostFormat(OnlineMenuState *st, int direction)
 {
     st->host_format = (st->host_format + direction + HOST_FORMAT_COUNT) % HOST_FORMAT_COUNT;
@@ -793,8 +781,8 @@ static void HostSettings(OnlineMenuState *st, unsigned in)
 #ifdef MUGEN_EOS
     else if (st->field == 4 && st->internet) {
         st->host_delay += delta;
-        if (st->host_delay > ONLINE_MAX_PRED) st->host_delay = -1;
-        if (st->host_delay < -1) st->host_delay = ONLINE_MAX_PRED;
+        if (st->host_delay > LOBBY_MAX_DELAY) st->host_delay = -1;
+        if (st->host_delay < -1) st->host_delay = LOBBY_MAX_DELAY;
     }
 #endif
 }
@@ -817,7 +805,6 @@ static void OpenLobby(OnlineMenuState *st)
             np->cfg.delay = st->host_delay;
         }
         strcpy(st->view.code, st->code);
-        strcpy(st->view.address, "INTERNET");
     } else
 #endif
     {
@@ -902,7 +889,7 @@ static void ConnectLobby(OnlineMenuState *st)
 {
     int r;
     if (st->sel == 0) {
-        r = StartHost(&st->setup, host_formats[st->host_format].width, NULL);
+        r = StartHost(&st->setup, lobby_formats[st->host_format].width, NULL);
     } else {
         uint8_t *ip = st->octets;
         if (!ip[0] || ip[0] >= 224) { st->status = -2; return; }
@@ -982,7 +969,7 @@ static void InternetUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
         NpTransport tr;
         if (!EosRoom_Transport(&tr)) return;
         st->connecting = 0;
-        st->status = st->sel ? StartJoin(&st->setup, &tr) : StartHost(&st->setup, host_formats[st->host_format].width, &tr);
+        st->status = st->sel ? StartJoin(&st->setup, &tr) : StartHost(&st->setup, lobby_formats[st->host_format].width, &tr);
         if (st->status < 0) { Online_Cancel(); return; }
         OpenLobby(st);
         return;
@@ -1192,7 +1179,7 @@ static void DrawHostSettings(const OnlineMenuState *st, int internet)
     snprintf(rows[0], 48, "%s", families[Family(st->mode)]);
     snprintf(rows[1], 48, "%s", mode_names[st->mode]);
     snprintf(rows[2], 48, "PLAYER LIMIT  %d / %d", st->seats, Np_Seats(st->mode));
-    snprintf(rows[3], 48, "SCREEN FORMAT   %s", host_formats[st->host_format].label);
+    snprintf(rows[3], 48, "SCREEN FORMAT   %s", lobby_formats[st->host_format].label);
     snprintf(rows[4], 48, "UDP PORT   %d", st->setup.port);
 #ifdef MUGEN_EOS
     if (internet) {
@@ -1214,8 +1201,9 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
     (void)screen;
     if (g_game->skip_draw) return 1;
     if (st->rematch) { DrawRematch(st); return 1; }
-    if (g_motifOptions.enabled) MotifUI_Art(1, 0, 0, 0);
-    else g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
+    if (g_motifOptions.enabled) {
+        if (!st->in_session) MotifUI_Art(1, 0, 0, 0);
+    } else g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
 
     if (st->in_session) {
         if (lobby.me >= 0) LobbyView_Draw(&st->view, &lobby, timeGetTime());
@@ -1546,9 +1534,9 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         LobbyText("MATCH MODE", 640, 150, 432, 54, 1);
         LobbyRow(mode_names[NP_PENDING], 360, 1);
         for (int i = 0; i < HOST_FORMAT_COUNT; ++i) {
-            if (host_formats[i].width != np->cfg.logical_width) continue;
+            if (lobby_formats[i].width != np->cfg.logical_width) continue;
             char label[48];
-            snprintf(label, sizeof(label), "SCREEN FORMAT   %s", host_formats[i].label);
+            snprintf(label, sizeof(label), "SCREEN FORMAT   %s", lobby_formats[i].label);
             LobbyText(label, 640, 582, 400, 25, 2);
             break;
         }

@@ -121,6 +121,8 @@ static void Inputs(int humans)
 static void Play(void)
 {
     CHECK(Lobby_Start(room));
+    CHECK(!Lobby_SetFormat(room, NP_VIEW_4_3) && !Lobby_SetDelay(room, 0) &&
+          !Lobby_SetLimit(room, room->capacity));
     Pump(60);
     int humans = Lobby_Count(room);
     for (int i = 0; i < 9; ++i) {
@@ -128,7 +130,9 @@ static void Play(void)
         NpSession *s = &np[i];
         CHECK(room[i].phase == LOBBY_PLAY && s->state == NP_SELECT);
         CHECK(!memcmp(&s->lineup, &np[0].lineup, sizeof(s->lineup)));
-        CHECK(s->cfg.mode == room->mode && s->cfg.logical_width == NP_VIEW_16_9);
+        CHECK(s->cfg.mode == room->mode && s->cfg.logical_width == room->width);
+        CHECK(s->auto_delay == (!i && room->delay < 0));
+        if (room->delay >= 0) CHECK(s->cfg.delay == room->delay);
         int seat = s->group.count ? s->group.seat : !!i;
         for (int j = seat; j <= (humans == 1 ? 1 : seat); ++j) {
             NpPick *p = s->group.count ? &s->group.picks[j] : &s->picks[j];
@@ -152,6 +156,50 @@ static void Play(void)
     for (int i = 0; i < 9; ++i)
         if (sock[i] && room[i].phase == LOBBY_PLAY) CHECK(np[i].state == NP_PLAYING);
     Inputs(humans);
+}
+
+static void Settings(void)
+{
+    Open(0, NP_SINGLE, 2);
+    Open(1, NP_SINGLE, 2);
+    Pump(25);
+    CHECK(!Lobby_SetFormat(room+1, NP_VIEW_4_3) && !Lobby_SetLimit(room+1, 2));
+    CHECK(!Lobby_SetDelay(room+1, 0) && !Lobby_SetDelay(room, -2) && !Lobby_SetDelay(room, 9));
+    CHECK(!Lobby_SetFormat(room, 123) && !Lobby_SetLimit(room, 1) && !Lobby_SetLimit(room, 3));
+    CHECK(Lobby_Mode(room, NP_SIMUL_2) && Lobby_SetLimit(room, 4));
+    CHECK(Lobby_SetFormat(room, NP_VIEW_4_3) && Lobby_SetDelay(room, -1));
+    Pump(25);
+    CHECK(room[1].capacity == 4 && room[1].width == NP_VIEW_4_3 && room[1].delay == -1);
+    Open(2, NP_SINGLE, 2);
+    Pump(25);
+    CHECK(room[2].capacity == 4 && room[2].delay == -1 && room[2].mode == NP_SIMUL_2);
+    CHECK(!Lobby_SetLimit(room, 2) && Lobby_SetLimit(room, 3));
+    CHECK(Lobby_SetDelay(room, 8));
+    Pump(25);
+    CHECK(room[2].capacity == 3 && room[1].delay == 8);
+    Open(3, NP_SINGLE, 2);
+    Pump(25);
+    CHECK(room[3].phase == LOBBY_FULL);
+    CHECK(Lobby_Join(room, 0) && Lobby_Join(room+1, 1) && Lobby_Join(room+2, 0));
+    Pump(25);
+    CHECK(Lobby_Join(room+2, -1));
+    Pump(25);
+    CHECK(Lobby_Team(room, 2) == -1 && Lobby_Count(room) == 3);
+    CHECK(Lobby_Join(room+2, 0) && Lobby_Bot(room, 1));
+    CHECK(Lobby_SetFormat(room, NP_VIEW_19_5_9) && Lobby_SetDelay(room, 0));
+    Pump(25);
+    CHECK(room[1].width == NP_VIEW_19_5_9 && room[2].delay == 0);
+    Play();
+    Close();
+
+    Open(0, NP_SINGLE, 2);
+    Open(1, NP_SINGLE, 2);
+    Pump(25);
+    CHECK(Lobby_Join(room, 1) && Lobby_Join(room+1, 0));
+    Pump(25);
+    CHECK(Lobby_SetFormat(room, NP_VIEW_4_3) && Lobby_SetDelay(room, -1));
+    Play();
+    Close();
 }
 
 static void Membership(void)
@@ -211,6 +259,7 @@ int main(void)
     Pump(70);
     CHECK(Lobby_Count(room) == 8 && room[8].phase == LOBBY_FULL);
     Close();
+    Settings();
     Membership();
     for (int mode = 1; mode <= NP_LAST_MODE; ++mode)
         for (int i = 1; i <= Np_Seats(mode); ++i) Match(mode, i);

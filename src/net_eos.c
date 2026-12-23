@@ -22,7 +22,7 @@ static struct {
     EosListing results[RESULTS];
     uint32_t joined_at[8], published_at;
     unsigned departed;
-    int desired, advertised, publishing, frozen, kicked;
+    int desired, advertised, advertised_capacity, publishing, frozen, kicked;
     const char *status;
     char id[48];
     EOS_HPlatform platform;
@@ -60,8 +60,8 @@ static void EOS_CALL Joined(const EOS_Lobby_JoinLobbyCallbackInfo *info)
     room.status = "CONNECTING";
 }
 
-/* The eight-digit code carries the mode and seat limit. Validate both
- * against the SDK listing before indexing any local UI or route array. */
+/* The eight-digit code carries the original mode and seat limit.
+ * Live settings come from the EOS listing, even for a join by code. */
 static int ParseCode(const char *code, EosListing *result)
 {
     if (!code || strlen(code) != ROOM_DIGITS || strspn(code, "0123456789") != ROOM_DIGITS) return 0;
@@ -79,8 +79,8 @@ static int Listing(EOS_HLobbyDetails details, EosListing *entry)
     if (EOS_LobbyDetails_CopyInfo(details, &copy, &info) != EOS_Success) return 0;
     int ok = info->LobbyId && info->BucketId && !strcmp(info->BucketId, BUCKET) &&
         !strncmp(info->LobbyId, PREFIX, strlen(PREFIX)) && info->AvailableSlots &&
-        ParseCode(info->LobbyId+strlen(PREFIX), entry) && info->MaxMembers <= (unsigned)entry->capacity &&
-        info->AvailableSlots < info->MaxMembers;
+        ParseCode(info->LobbyId+strlen(PREFIX), entry) && info->MaxMembers <= RB_MAX_PLAYERS &&
+        info->MaxMembers >= 2 && info->AvailableSlots < info->MaxMembers;
     if (ok) {
         entry->capacity = info->MaxMembers;
         entry->members = info->MaxMembers - info->AvailableSlots;
@@ -95,6 +95,8 @@ static int Listing(EOS_HLobbyDetails details, EosListing *entry)
             }
             EOS_Lobby_Attribute_Release(attr);
         }
+        /* The code stays fixed when the host edits the live room. */
+        if (entry->capacity > Np_Seats(entry->mode)) ok = 0;
     }
     EOS_LobbyDetails_Info_Release(info);
     return ok;
@@ -375,6 +377,7 @@ static void Publish(int mode)
         EOS_Lobby_UpdateLobbyOptions update = { .ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST,
             .LobbyModificationHandle = mod };
         room.advertised = mode;
+        room.advertised_capacity = room.capacity;
         room.publishing = 1;
         EOS_Lobby_UpdateLobby(room.lobby, &update, NULL, Published);
     }
@@ -456,7 +459,8 @@ void EosRoom_Tick(uint32_t now)
 {
     if (!room.platform) return;
     EOS_Platform_Tick(room.platform);
-    if (room.phase == LINKED && room.host && room.desired && room.desired != room.advertised &&
+    if (room.phase == LINKED && room.host && room.desired &&
+        (room.desired != room.advertised || room.capacity != room.advertised_capacity) &&
         !room.publishing && now - room.published_at >= 500) {
         room.published_at = now;
         Publish(room.desired);

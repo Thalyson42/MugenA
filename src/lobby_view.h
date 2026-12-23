@@ -2,7 +2,15 @@
 #define MUGEN_LOBBY_VIEW_H
 #include "net_lobby.h"
 
+typedef struct LobbyFormat {
+    int width;
+    const char *label;
+} LobbyFormat;
+enum { HOST_FORMAT_COUNT = 3 };
+extern const LobbyFormat lobby_formats[HOST_FORMAT_COUNT];
+
 typedef struct LobbyView {
+    int browsing, list_index;
     int focus, prompt, yes, target, proposed;
     uint32_t target_nonce, note_until;
     const char *note;

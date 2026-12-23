@@ -41,6 +41,11 @@ target_compile_options(screen_format_tests PRIVATE -ffunction-sections -fdata-se
 target_link_options(screen_format_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME screen_format_tests COMMAND screen_format_tests)
 
+add_executable(lobby_view_tests test_lobby_view.c "${ROOT}/src/lobby_view.c" "${ROOT}/src/net_lobby.c")
+target_compile_options(lobby_view_tests PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(lobby_view_tests PRIVATE -Wl,--gc-sections)
+add_test(NAME lobby_view_tests COMMAND lobby_view_tests)
+
 add_executable(online_state_tests test_online_state.c
     "${ROOT}/src/bg.c" "${ROOT}/src/keyedarray.c" "${ROOT}/src/model.c"
     "${ROOT}/src/explod.c" "${ROOT}/src/console.c" "${ROOT}/src/playerinput.c" "${ROOT}/src/online_state.c" "${ROOT}/src/rollback.c" "${ROOT}/src/render/render_scale.c")
@@ -65,7 +70,7 @@ add_test(NAME online_state_tests COMMAND online_state_tests)
 target_sources(motif_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(pause_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(screen_format_tests PRIVATE ${OPTIONS_GLUE})
-foreach(test engine_tests motif_tests pause_tests screen_format_tests online_state_tests)
+foreach(test engine_tests motif_tests pause_tests screen_format_tests online_state_tests lobby_view_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"
         "${ROOT}/third_party/glew-1.5.4/include" "${ROOT}/third_party/sdl12-compat/include/SDL" "${ROOT}/third_party/lua-5.1.4/src"
         "${ROOT}/third_party/libpng-1.2.38" "${ROOT}/third_party/minizip-0.15" "${ROOT}/third_party/cgltf-1.14" "${ROOT}/third_party/stb")

@@ -35,6 +35,7 @@ void Lobby_Init(NpLobby *l, NpSession *s, NpRoutes routes, const char *name,
 {
     *l = (NpLobby){ .host = s->is_host, .me = s->is_host ? 0 : -1, .routes = routes,
         .tr = s->tr, .capacity = capacity, .limit = capacity, .mode = s->cfg.mode, .width = s->cfg.logical_width,
+        .delay = s->auto_delay ? -1 : s->cfg.delay,
         .session = s->session_id, .engine = s->is_host ? s->cfg.engine_version : s->local.engine_version,
         .sent = now - 100, .target = -1 };
     l->last[0] = now;
@@ -118,6 +119,28 @@ int Lobby_Mode(NpLobby *l, int mode)
     return 1;
 }
 
+int Lobby_SetLimit(NpLobby *l, int capacity)
+{
+    if (!l->host || l->phase || capacity < 2 || capacity < Lobby_Count(l) ||
+        capacity > Np_Seats(l->mode)) return 0;
+    l->limit = l->capacity = capacity;
+    return 1;
+}
+
+int Lobby_SetDelay(NpLobby *l, int frames)
+{
+    if (!l->host || l->phase || frames < -1 || frames > LOBBY_MAX_DELAY) return 0;
+    l->delay = frames;
+    return 1;
+}
+
+int Lobby_SetFormat(NpLobby *l, int width)
+{
+    if (!l->host || l->phase || !Np_RenderWidth(width)) return 0;
+    l->width = width;
+    return 1;
+}
+
 int Lobby_Ready(const NpLobby *l)
 {
     if (!l->name[0][0]) return 0;
@@ -192,6 +215,7 @@ static void Snapshot(NpLobby *l, int id)
     Put(b+4, l->nonce[id]); Put(b+8, l->session); Put(b+12, ++l->sequence);
     Put(b+16, l->launch); Put(b+20, l->width);
     b[24] = id; b[25] = l->capacity; b[26] = l->mode;
+    b[27] = l->delay + 1; /* formerly reserved, zero means auto */
     memcpy(b+28, l->slots, 8);
     memcpy(b+36, l->name, sizeof(l->name));
     l->routes.send(l->tr.user, id, b, sizeof(b));
@@ -238,11 +262,12 @@ static void ReceiveSnapshot(NpLobby *l, const uint8_t *b, int n, uint32_t now)
     }
     if (n != SNAP_BYTES || b[3] != SNAPSHOT || Get(b+12) <= l->seen[0] ||
         !Np_RenderWidth(Get(b+20)) || !b[24] || b[24] >= 8 || b[25] < 2 ||
-        b[25] > 8 || !b[26] || b[26] > NP_LAST_MODE) return;
+        !b[26] || b[26] > NP_LAST_MODE || b[25] > Np_Seats(b[26]) ||
+        b[27] > LOBBY_MAX_DELAY + 1) return;
     NpLobby next = *l;
     next.session = Get(b+8); next.seen[0] = Get(b+12);
     next.launch = Get(b+16); next.width = Get(b+20);
-    next.me = b[24]; next.capacity = b[25]; next.mode = b[26];
+    next.me = b[24]; next.capacity = b[25]; next.mode = b[26]; next.delay = b[27]-1;
     memcpy(next.slots, b+28, 8);
     memcpy(next.name, b+36, sizeof(next.name));
     unsigned used = 0;
@@ -334,6 +359,8 @@ static void Begin(NpLobby *l, NpSession *s, uint32_t now)
     s->session_id = l->session;
     s->cfg.mode = l->mode;
     s->cfg.logical_width = l->width;
+    s->auto_delay = l->host && l->delay < 0;
+    if (l->delay >= 0) s->cfg.delay = l->delay;
     s->state = NP_SELECT;
     s->peer_rematch_delay = s->clock_init = 1;
     s->last_recv_ms = s->start_ms = now;
