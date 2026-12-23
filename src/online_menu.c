@@ -38,7 +38,7 @@ typedef struct OnlineMenuState {
     int in_session;     /* 0: list, 1: waiting / connecting / result */
     int ready;          /* both sides agreed: start the match */
     int status;         /* last NpState */
-    int rematch, accepted, peer, seconds, winner;
+    int rematch, accepted, peer, seconds, winner, advance_campaign;
     int finished, total, cleared, campaign_error, reselect;
     int editing, field;
     int host_format, mode, seats;
@@ -545,6 +545,7 @@ static void CampaignResult(OnlineMenuState *st)
         memset(campaign.life, 0, sizeof(campaign.life));
     } else {
         ++campaign.wave;
+        st->advance_campaign = st->accepted = 1;
     }
     np->next_match_hash = CampaignPrepare(np->cfg.mode);
     if (!np->next_match_hash) st->campaign_error = 1;
@@ -1023,7 +1024,7 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
             return 1;
         }
         /* Ignore the tail of attack button presses at the KO. */
-        if (screen->ticks >= 15) {
+        if (!st->advance_campaign && screen->ticks >= 15) {
             if (in & SCREEN_IN_BACK) { screen->done = 1; return 1; }
             if (st->reselect && !st->accepted &&
                 (in & (SCREEN_IN_UP | SCREEN_IN_DOWN))) st->sel = !st->sel;
@@ -1200,7 +1201,13 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
 {
     (void)screen;
     if (g_game->skip_draw) return 1;
-    if (st->rematch) { DrawRematch(st); return 1; }
+    if (st->rematch) {
+        if (st->advance_campaign && !st->campaign_error) {
+            g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
+            LobbyText("LOADING NEXT MATCH", 640, 360, 460, 38, 0);
+        } else DrawRematch(st);
+        return 1;
+    }
     if (g_motifOptions.enabled) {
         if (!st->in_session) MotifUI_Art(1, 0, 0, 0);
     } else g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));

@@ -11,6 +11,7 @@
 #include "mugen.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
+#include "pad_menu.h"
 #endif
 
 #define INPUT_CODE_RELEASE  0x10
@@ -28,6 +29,18 @@ static unsigned int Input_KeyCode(unsigned int key)
         return code | 0x1000;
     }
     return code;
+}
+
+static int Input_CommandHeld(const int *keys, unsigned int key)
+{
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (keys == g_game->input_keys[0] || keys == g_game->input_keys[1]) {
+        const int *pad = AndroidPad_Keys(keys == g_game->input_keys[1]);
+        if (pad[key] && g_inputState[pad[key]]) return 1;
+    }
+#endif
+    unsigned int code = Input_KeyCode((unsigned int)keys[key]);
+    return code != INPUT_NONE && g_inputState[code] != 0;
 }
 
 /* Left and right swapped in the KEY_* bits of a code, as when facing left. */
@@ -93,9 +106,8 @@ void Input_Resync(InputBuf *buf, const int *keys)
 
     for (i = 1; i < KEY_COUNT; i++) {
         unsigned int k = buf->flipped ? Input_FlipCode(i) : i;
-        unsigned int code = Input_KeyCode((unsigned int)keys[i]);
         int held = buf->keys[k] != 0;
-        if (held != (g_inputState[code] != 0)) {
+        if (held != Input_CommandHeld(keys, i)) {
             unsigned int c = (held ? INPUT_CODE_RELEASE : 0) | i | INPUT_CODE_AUTO;
             if (buf->flipped) {
                 c = Input_FlipCode(c);
@@ -181,10 +193,21 @@ unsigned int Keys_FindCode(unsigned int code, const int *keys)
     unsigned int release = (code & 0x1000) ? INPUT_CODE_RELEASE : 0;
     unsigned int i;
 
+#ifdef MUGEN_PLATFORM_ANDROID
+    unsigned int pad_command = AndroidPad_Command(keys, code);
+    if (pad_command) {
+        /* Releasing one device must not release a command held on the other. */
+        if (release && Input_CommandHeld(keys, pad_command)) return 0;
+        return pad_command | release;
+    }
+#endif
     code &= ~0x1000u;
     for (i = 1; i < KEY_COUNT; i++) {
         if (code == Input_KeyCode((unsigned int)keys[i])) {
-            return i == 0 ? 0 : (i | release);
+#ifdef MUGEN_PLATFORM_ANDROID
+            if (release && Input_CommandHeld(keys, i)) return 0;
+#endif
+            return i | release;
         }
     }
     return 0;
@@ -196,8 +219,7 @@ unsigned int Input_HeldMask(const int *keys)
     unsigned int i, mask = 0;
 
     for (i = 1; i < KEY_COUNT; i++) {
-        unsigned int code = Input_KeyCode((unsigned int)keys[i]);
-        if (code != INPUT_NONE && g_inputState[code] != 0) {
+        if (Input_CommandHeld(keys, i)) {
             mask |= 1u << i;
         }
     }

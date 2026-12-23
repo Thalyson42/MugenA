@@ -47,8 +47,8 @@ object PadBindings {
     val names = listOf("L2","L1","Up","Left","Right","Down","Select","L3",
         "R2","R1","Y","X","B","A","Start","R3")
     val choices = Commands.ids + Commands.OFF
-    private val defaults = listOf(Commands.OFF, Act.Z, Act.UP, Act.LEFT, Act.RIGHT, Act.DOWN,
-        Commands.OFF, Commands.OFF, Commands.OFF, Act.C, Act.B, Act.A, Act.Y, Act.X, Act.START, Commands.PAUSE)
+    private val defaults = listOf(Commands.OFF, Act.C, Act.UP, Act.LEFT, Act.RIGHT, Act.DOWN,
+        Act.START, Commands.OFF, Commands.OFF, Act.Z, Act.Y, Act.X, Act.B, Act.A, Commands.PAUSE, Commands.OFF)
     private var prefs: SharedPreferences? = null
     private val standard = codes.zip(defaults).toMap()
     @Volatile private var bindings = List(PLAYERS) { standard }

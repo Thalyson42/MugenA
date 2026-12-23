@@ -3,6 +3,9 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "pad_menu.h"
+#endif
 #include "pausemenu.h"
 #ifdef MUGEN_GLASS_HUD
 #include "glass_hud.h"
@@ -151,27 +154,19 @@ int PauseMenu_Action(int code)
     if (code == 0 || code == SDLK_ESCAPE) {
         return PMA_NONE;
     }
+    static const int actions[KEY_COUNT] = {
+        [KEY_JUMP] = PMA_UP, [KEY_CROUCH] = PMA_DOWN, [KEY_LEFT] = PMA_LEFT,
+        [KEY_RIGHT] = PMA_RIGHT, [KEY_A] = PMA_OK, [KEY_B] = PMA_BACK
+    };
     for (p = 0; p < 2; p++) {
         const int *keys = g->input_keys[p];
-
-        if (keys[KEY_JUMP] != KEY_NONE && code == Input_TranslateKey(keys[KEY_JUMP])) {
-            return PMA_UP;
-        }
-        if (keys[KEY_CROUCH] != KEY_NONE && code == Input_TranslateKey(keys[KEY_CROUCH])) {
-            return PMA_DOWN;
-        }
-        if (keys[KEY_LEFT] != KEY_NONE && code == Input_TranslateKey(keys[KEY_LEFT])) {
-            return PMA_LEFT;
-        }
-        if (keys[KEY_RIGHT] != KEY_NONE && code == Input_TranslateKey(keys[KEY_RIGHT])) {
-            return PMA_RIGHT;
-        }
-        if (keys[KEY_A] != KEY_NONE && code == Input_TranslateKey(keys[KEY_A])) {
-            return PMA_OK;
-        }
-        if (keys[KEY_B] != KEY_NONE && code == Input_TranslateKey(keys[KEY_B])) {
-            return PMA_BACK;
-        }
+#ifdef MUGEN_PLATFORM_ANDROID
+        int cmd = AndroidPad_Command(keys, code);
+        if (cmd && !(code & INPUT_RELEASE)) return actions[cmd];
+#endif
+        for (int key = KEY_JUMP; key <= KEY_B; ++key)
+            if (actions[key] && keys[key] != KEY_NONE && code == Input_TranslateKey(keys[key]))
+                return actions[key];
     }
     return PMA_NONE;
 }

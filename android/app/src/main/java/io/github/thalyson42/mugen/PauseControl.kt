@@ -14,15 +14,16 @@ object PauseControl {
     const val F_PAUSED = 2
     const val F_DEBUG = 4
     const val F_CONSOLE = 8
-    private const val F_TRAINING_MENU = 16
+    private const val F_FIGHT_MENU = 16
 
     fun flags(): Int = try { Native.fightFlags() } catch (t: Throwable) { 0 }
-    fun inFight(): Boolean = (flags() and (F_FIGHT or F_TRAINING_MENU)) == F_FIGHT
+    fun fightScreen(): Boolean = (flags() and F_FIGHT) != 0
+    fun inFight(): Boolean = (flags() and (F_FIGHT or F_FIGHT_MENU)) == F_FIGHT
     fun paused(): Boolean = (flags() and F_PAUSED) != 0
 
-    /** The pause button (touch or gamepad): the engine pauses a fight with the Pause key and shows its own menu. */
+    /** The engine handles the menu and decides whether the fight clock keeps running. */
     fun toggle() {
-        if ((flags() and F_FIGHT) == 0) {
+        if (!fightScreen()) {
             Log.i(TAG, "pause: no fight running")
             return
         }

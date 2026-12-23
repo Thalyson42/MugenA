@@ -2685,11 +2685,19 @@ int Training_HandleKey(int code)
         dummy = g->players[2];
         keys = g->input_keys[0];
     }
-    if (code && code == Input_TranslateKey(keys[KEY_Z])) {
+    int action = 0;
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (!(code & INPUT_RELEASE)) action = AndroidPad_Command(keys, code);
+#endif
+    if (code && !action) {
+        for (int key = KEY_JUMP; key <= KEY_Z; ++key)
+            if (code == Input_TranslateKey(keys[key])) { action = key; break; }
+    }
+    if (action == KEY_Z) {
         g->training_menu = g->training_menu == 0;
         return 0;
     }
-    if (code && code == Input_TranslateKey(keys[KEY_B])) {
+    if (action == KEY_B) {
         g->training_menu = 1;
         return 1;
     }
@@ -2718,17 +2726,16 @@ int Training_HandleKey(int code)
     int n = training_item_count[page];
     int rows = n + 3;  /* Debug, Character Select, Main Menu */
     int cursor = g->training_cursor;
-    if (code && cursor < n && (code == Input_TranslateKey(keys[KEY_LEFT]) ||
-                               code == Input_TranslateKey(keys[KEY_RIGHT]))) {
-        int delta = code == Input_TranslateKey(keys[KEY_LEFT]) ? -1 : 1;
+    if (cursor < n && (action == KEY_LEFT || action == KEY_RIGHT)) {
+        int delta = action == KEY_LEFT ? -1 : 1;
         int count = training_value_count[page][cursor];
         values[cursor] = (values[cursor] + delta + count) % count;
         changed = 1;
-    } else if (code && code == Input_TranslateKey(keys[KEY_JUMP])) {
+    } else if (action == KEY_JUMP) {
         cursor = (cursor + rows - 1) % rows;
-    } else if (code && code == Input_TranslateKey(keys[KEY_CROUCH])) {
+    } else if (action == KEY_CROUCH) {
         cursor = (cursor + 1) % rows;
-    } else if (code && code == Input_TranslateKey(keys[KEY_A])) {
+    } else if (action == KEY_A) {
         if (cursor == n) {
             PauseMenu_OpenDebug();
         } else if (cursor > n) {

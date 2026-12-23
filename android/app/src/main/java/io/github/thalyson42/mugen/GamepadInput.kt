@@ -61,7 +61,8 @@ object GamepadInput {
 
     // Keep menu navigation fixed. Also accept mapped C/Z for character pages.
     private fun command(player: Int, code: Int, fight: Boolean): Int {
-        if (fight) return PadBindings.action(player, code)
+        val mapped = PadBindings.action(player, code)
+        if (fight || (mapped == Commands.PAUSE && PauseControl.fightScreen())) return mapped
         return when (code) {
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> Act.A
             KeyEvent.KEYCODE_BUTTON_B -> Act.B
@@ -71,7 +72,6 @@ object GamepadInput {
             else -> {
                 val direction = directions.indexOf(code)
                 if (direction >= 0) return direction
-                val mapped = PadBindings.action(player, code)
                 // Keep both page directions reachable even if a shoulder
                 // was rebound to another command or both share one action.
                 if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {

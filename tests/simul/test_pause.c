@@ -51,33 +51,64 @@ static void pad_input(void)
     g_keyQueue.capacity = INPUT_QUEUE_SIZE;
     g_keyboardActive = 1;
     CHECK(!AndroidPad_ExtraKeys(2));
+    for (int action = 0; action < KEY_START; ++action) {
+        static const int commands[] = {KEY_JUMP, KEY_CROUCH, KEY_LEFT, KEY_RIGHT,
+            KEY_A, KEY_B, KEY_C, KEY_X, KEY_Y, KEY_Z, KEY_START};
+        int cmd = commands[action];
+        /* P1 has no configured keyboard key, and P2 does not press the pad. */
+        int keyboard = game.input_keys[0][cmd];
+        game.input_keys[0][cmd] = KEY_NONE;
+        AndroidPad_Publish(0, 1 << action);
+        AndroidPad_Poll();
+        int code = AndroidPad_Keys(0)[cmd];
+        CHECK(g_keyQueue.write == 1 && codes[0] == code);
+        CHECK(Input_HeldMask(game.input_keys[0]) == (1u << cmd));
+        CHECK(!Input_HeldMask(game.input_keys[1]));
+        CHECK(Keys_FindCode(code, game.input_keys[0]) == (unsigned)cmd);
+        CHECK(!Keys_FindCode(code, game.input_keys[1]));
+        AndroidPad_Publish(0, 0);
+        AndroidPad_Poll();
+        CHECK(g_keyQueue.write == 2 && codes[1] == (code | INPUT_RELEASE));
+        CHECK(Keys_FindCode(codes[1], game.input_keys[0]) == (unsigned)(cmd | 0x10));
+        game.input_keys[0][cmd] = keyboard;
+        g_keyQueue.write = 0;
+    }
+
     for (int i = 0; i < 8; i++) AndroidPad_Publish(i, 1 << (4 + i % 6));
     AndroidPad_Poll();
     CHECK(g_keyQueue.write == 8);
     for (int i = 0; i < 8; i++) {
-        const int *keys = i < 2 ? game.input_keys[i] : AndroidPad_ExtraKeys(i);
+        const int *keys = i < 2 ? AndroidPad_Keys(i) : AndroidPad_ExtraKeys(i);
         CHECK(keys && codes[i] == keys[KEY_A + i % 6]);
         for (int j = 0; j < i; j++) CHECK(codes[i] != codes[j]);
     }
-    /* Keyboard and pad share a binding. Removing one must not release both. */
-    Input_OnKey(codes[0], 1);
     for (int i = 0; i < 8; i++) AndroidPad_Publish(i, -1);
     AndroidPad_Poll();
-    CHECK(g_keyQueue.write == 15 && !AndroidPad_ExtraKeys(7));
-    Input_OnKey(codes[0], 0);
-    CHECK(codes[15] == (codes[0] | INPUT_RELEASE));
+    CHECK(g_keyQueue.write == 16 && !AndroidPad_ExtraKeys(7));
+
+    /* Keyboard and pad can both hold the same command. */
+    Input_OnKey(game.input_keys[0][KEY_A], 1);
+    AndroidPad_Publish(0, 1 << 4);
+    AndroidPad_Poll();
+    AndroidPad_Publish(0, 0);
+    AndroidPad_Poll();
+    CHECK(Input_HeldMask(game.input_keys[0]) & (1u << KEY_A));
+    CHECK(!Keys_FindCode(codes[18], game.input_keys[0]));
+    Input_OnKey(game.input_keys[0][KEY_A], 0);
+
     /* Tap between frame polls, including the Android-to-engine direction order. */
     AndroidPad_Publish(0, 2);
     AndroidPad_Publish(0, 0);
     AndroidPad_Poll();
-    CHECK(codes[16] == game.input_keys[0][KEY_CROUCH]);
+    CHECK(codes[20] == AndroidPad_Keys(0)[KEY_CROUCH]);
+    CHECK(PauseMenu_Action(codes[20]) == PMA_DOWN);
     AndroidPad_Poll();
-    CHECK(codes[17] == (codes[16] | INPUT_RELEASE));
+    CHECK(codes[21] == (codes[20] | INPUT_RELEASE));
 }
 
 static int debug_key;
 void Game_DebugCtrl(int key) { debug_key = key; }
-void PlayerInput_Push(InputBuf *in, int code) { abort(); }
+int Online_Active(void) { return 0; }
 int CmdTable_Exec(const char *cmd, CmdTable *table) { abort(); }
 
 static void press(int side, int key)

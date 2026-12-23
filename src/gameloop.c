@@ -1171,8 +1171,8 @@ void Game_PrePresent(SpriteSet *set, int sprite)
     Gfx_SetRenderTarget(set, sprite);
     Gl_ResetPalFx();
     g = g_game;
-#if defined(MUGEN_PLATFORM_ANDROID) && defined(MUGEN_ANDROID_DIAG)
-    if (Online_Active() && !g->screenshot_requested) Online_DrawDebugMenu();
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (Online_Active() && !g->screenshot_requested) Online_DrawPauseMenu();
 #endif
     if (g->defocus_paused != 0 && g->screenshot_requested == 0) {
         if (g->training_menu == 0 && PauseMenu_Eligible()) {

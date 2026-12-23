@@ -12,6 +12,9 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "pad_menu.h"
+#endif
 
 /* Axis values beyond this press the axis' button. */
 #define PAD_AXIS_THRESHOLD 16000
@@ -239,6 +242,10 @@ long long Input_FindKey(int *const *maps, int count, int code)
         int keys[KEY_COUNT];
         int i;
 
+#ifdef MUGEN_PLATFORM_ANDROID
+        int cmd = AndroidPad_Command(maps[m], code);
+        if (cmd && !(code & INPUT_RELEASE)) return ((long long)m << 32) | (1u << (cmd - 1));
+#endif
         memcpy(keys, maps[m], sizeof(keys));
         for (i = 0; i < KEY_COUNT; i++) {
             /* Input_TranslateKey, inlined. */

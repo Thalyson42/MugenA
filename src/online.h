@@ -57,9 +57,8 @@ extern int g_onlineQuickVs;                 /* quick VS uses the two local roste
 void Online_PrepareMatch(void);             /* shared frame and RNG state before loading assets */
 int Online_WaitingForPeer(void);
 void Online_DrawDiagnostics(void);
-#ifdef MUGEN_ANDROID_DIAG
-void Online_DrawDebugMenu(void);
-#endif
+void Online_DrawPauseMenu(void);
+int Online_QuitRequested(void);
 void Online_DrawLastError(void);
 int Online_MatchLoaded(struct ScreenLoop *screen);   /* 0: could not start, leave the match */
 void Online_Frame(struct ScreenLoop *screen);        /* one real frame: input, network, simulation (with rollback) */

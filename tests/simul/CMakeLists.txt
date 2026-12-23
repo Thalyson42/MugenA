@@ -30,7 +30,7 @@ add_test(NAME motif_tests COMMAND motif_tests)
 set_tests_properties(motif_tests PROPERTIES WORKING_DIRECTORY "${ROOT}/data/MugenA")
 
 add_executable(pause_tests test_pause.c "${ROOT}/src/pausemenu.c" "${ROOT}/src/title.c"
-    "${ROOT}/src/gameflow.c" "${ROOT}/src/events.c" "${ROOT}/src/keyboard.c")
+    "${ROOT}/src/gameflow.c" "${ROOT}/src/events.c" "${ROOT}/src/keyboard.c" "${ROOT}/src/playerinput.c")
 target_compile_options(pause_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(pause_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME pause_tests COMMAND pause_tests)
@@ -48,7 +48,7 @@ add_test(NAME lobby_view_tests COMMAND lobby_view_tests)
 
 add_executable(online_state_tests test_online_state.c
     "${ROOT}/src/bg.c" "${ROOT}/src/keyedarray.c" "${ROOT}/src/model.c"
-    "${ROOT}/src/explod.c" "${ROOT}/src/console.c" "${ROOT}/src/playerinput.c" "${ROOT}/src/online_state.c" "${ROOT}/src/rollback.c" "${ROOT}/src/render/render_scale.c")
+    "${ROOT}/src/explod.c" "${ROOT}/src/console.c" "${ROOT}/src/events.c" "${ROOT}/src/playerinput.c" "${ROOT}/src/online_state.c" "${ROOT}/src/rollback.c" "${ROOT}/src/render/render_scale.c")
 # model.c includes embedded shaders even when this test only calls CPU playback.
 set(state_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/state-shaders")
 file(MAKE_DIRECTORY "${state_shader_dir}")

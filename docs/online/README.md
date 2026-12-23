@@ -17,7 +17,7 @@ O host usa **Add Bot** para preencher os espaços de lutadores. Os bots não con
 
 Nas campanhas, conecte de dois a quatro aparelhos, até o tamanho da equipe aliada. Usem o mesmo elenco e os mesmos cenários em todos os celulares. A ordem da grade pode variar. Escolham seus personagens e os aliados da CPU. O motor sorteia os adversários. No Team Co-op e no Survival Co-op, a luta começa após todos confirmarem seus personagens e cores. A cada luta, o jogo dá prioridade ao cenário cadastrado para o último adversário da equipe e consulta os anteriores se precisar. Se nenhum tiver cenário válido, todos os aparelhos fazem o mesmo sorteio a partir da lista de cenários. Cada lutador tem sua própria barra de energia em Simul.
 
-Após cada vitória, todos confirmam **Next Match** com **A** em até 30 segundos para seguir com a mesma equipe. **New Run** reinicia com os mesmos aliados após concluir o Arcade. Após derrota no Team Co-op, todos podem aceitar **Continue** para selecionar outros personagens e tentar o mesmo adversário. Após derrota no Survival Co-op, **Select Character** abre a seleção na mesma sala e reinicia a campanha. **Main Menu** ou **B** encerra a sessão. Os aparelhos conferem a equipe adversária, o cenário, o progresso e a vida antes de avançar.
+Após uma vitória no Team Co-op ou Survival Co-op, a equipe segue automaticamente para o próximo adversário. **New Run** reinicia com os mesmos aliados após concluir o Arcade. Após derrota no Team Co-op, todos podem aceitar **Continue** para selecionar outros personagens e tentar o mesmo adversário. Após derrota no Survival Co-op, **Select Character** abre a seleção na mesma sala e reinicia a campanha. **Main Menu** ou **B** encerra a sessão. Os aparelhos conferem a equipe adversária, o cenário, o progresso e a vida antes de avançar.
 
 ## Estado desta etapa
 
@@ -62,7 +62,7 @@ Esse caminho exige IPv4 público acessível e pode falhar com CGNAT. O UDP diret
 
 ### Salas com três a oito aparelhos
 
-O host recebe os comandos de cada aparelho e repassa os quadros completos aos convidados. Cada participante mantém previsões, histórico e confirmações por jogador. O host repete até 24 quadros por pacote a partir da confirmação de cada convidado. A saída voluntária de um jogador durante a luta encerra a sala. Em caso de interrupção temporária, aguarde a retomada ou segure START por dois segundos durante WAITING.
+O host recebe os comandos de cada aparelho e repassa os quadros completos aos convidados. Cada participante mantém previsões, histórico e confirmações por jogador. O host repete até 24 quadros por pacote a partir da confirmação de cada convidado. Durante a luta, **Pause** abre **Resume** e **Quit** enquanto a simulação continua. **Quit** encerra a sessão e volta ao menu Online no aparelho que escolheu sair. Em caso de interrupção temporária, aguarde a retomada ou use **Pause → Quit** durante **WAITING**.
 
 O grupo compara checkpoints e encerra a partida se detectar divergência. A recuperação automática de estado e os testes de falhas pelo painel de diagnóstico continuam específicos das salas de dois aparelhos. A rota pelo host pode aumentar a latência entre convidados.
 
@@ -87,7 +87,7 @@ Os testes de `tests/rollback` usam uma luta de brinquedo deterministica (`tests/
 - Comandos por quadro vao em datagramas nao confiaveis; cada pacote repete todos os comandos que o outro lado ainda nao confirmou (ate 32) e traz o numero do quadro. Nunca se espera a retransmissao de um pacote antigo.
 - Mensagens de configuracao (HELLO, CONFIG, READY, REJECT, START) sao confiaveis (para-e-espera, reenvio a cada 100 ms).
 - A simulacao nunca passa de `max_prediction` quadros a frente do ultimo comando remoto confirmado: se o atraso excede o historico, ela **espera** sem limite de tempo (mostra WAITING após 500 ms). Assim o historico sempre consegue corrigir uma previsao errada.
-- Após o primeiro comando remoto, a luta retoma automaticamente quando os pacotes voltam, se a sessão continuar ativa. Durante a espera, segure START por 2 segundos para sair. Se a rede estiver indisponível, o outro jogador pode precisar sair manualmente também. Os limites de carregamento, recuperação de desync e revanche continuam em vigor.
+- Após o primeiro comando remoto, a luta retoma automaticamente quando os pacotes voltam, se a sessão continuar ativa. Durante a espera, use **Pause → Quit**. Também é possível segurar o comando **Start** por dois segundos. No joystick padrão, esse comando fica em **Select**. Se a rede estiver indisponível, o outro jogador pode precisar sair manualmente também. Os limites de carregamento, recuperação de desync e revanche continuam em vigor.
 - A cada 16 quadros confirmados os dois lados trocam o hash do estado. Se diferirem, os dois entram em "dessincronizado" e o log informa `(ultimo checkpoint igual, primeiro diferente]`.
 - No inicio: protocolo, motor, regras, hashes de arquivos compartilhados, cenario e de cada personagem, largura logica; semente inicial escolhida pelo host. Qualquer diferenca gera uma mensagem especifica (`Np_ReasonText`).
 - A verificação inclui o DEF e o SFF do cenário, o modelo 3D com buffers e texturas externas e o ambiente declarado. Dos personagens, inclui DEF, CMD, CNS, AIR, estados, SFF, SND e paletas ACT encontradas. Personagens em ZIP são comparados pelo arquivo inteiro e pelo `stcommon` externo quando usado. A música do cenário e a arte do screenpack ficam locais.
@@ -310,7 +310,7 @@ testar entre Wi-Fi e 4G com os mesmos secrets do workflow Android. Se for
 usar uma tag, use uma nova tag `diag-*-eos` para EOS ou `diag-*` para LAN.
 Instale o APK de diagnóstico nos dois aparelhos e entre na mesma luta.
 
-1. Quando aparecer **SYNC OK**, abra **Online Debug** com **Pause**.
+1. Quando aparecer **SYNC OK**, abra **Pause** e pressione **Z** ou **F7** no menu para abrir o **Online Debug**.
    Use cima/baixo e **A** para escolher, ou **B** para fechar. A luta continua
    enquanto o painel estiver aberto.
 2. Em só um aparelho, selecione **Force Desync**. A build altera o estado
@@ -329,7 +329,7 @@ Instale o APK de diagnóstico nos dois aparelhos e entre na mesma luta.
 
 ### Diagnóstico bidirecional
 
-Em **Pause → Online Debug**, as três linhas finais mostram medições ao vivo.
+No **Online Debug**, as três linhas finais mostram medições ao vivo.
 **Ping Local - Peer MS** compara os tempos de ida e volta medidos pelos dois
 aparelhos. **Jitter In - Out MS** mostra a variação suavizada dos intervalos
 de entrega dos comandos, descontando o intervalo de envio. **Loss In - Out PCT**

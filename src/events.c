@@ -95,19 +95,29 @@ void AndroidPad_Publish(int player, int mask)
     } while (!__atomic_compare_exchange_n(state, &old, next, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED));
 }
 
-/* P1/P2 use the built-in rows after keyboard remapping. P3..P8 have
- * independent rows in the unused gap between SDLK_LAST and INPUT_PAD_BASE.
- * Keep GameVars and the two keyboard maps compatible with existing configs. */
-static const int *AndroidPad_Keys(int player)
+/* Virtual SDL codes reserved for logical pad inputs, independent of the
+ * keyboard bindings. Each player has a separate row in the unused range. */
+enum { ANDROID_PAD_BASE = 0x180 };
+_Static_assert(ANDROID_PAD_BASE + MUGEN_MAIN_PLAYERS * KEY_COUNT <= INPUT_KEY_COUNT,
+               "Android pad codes must fit in the input state");
+
+const int *AndroidPad_Keys(int player)
 {
-    static int extra[MUGEN_MAIN_PLAYERS - 2][KEY_COUNT];
-    if (player < 2) return g_game->input_keys[player];
-    int *row = extra[player - 2];
+    static int rows[MUGEN_MAIN_PLAYERS][KEY_COUNT];
+    int *row = rows[player];
     if (!row[KEY_JUMP]) {
-        for (int k = KEY_JUMP; k <= KEY_START; ++k)
-            row[k] = 0x180 + (player - 2) * KEY_COUNT + k;
+        for (int key = KEY_JUMP; key <= KEY_START; ++key)
+            row[key] = ANDROID_PAD_BASE + player * KEY_COUNT + key;
     }
     return row;
+}
+
+int AndroidPad_Command(const int *keys, unsigned int code)
+{
+    int player = keys == g_game->input_keys[0] ? 0 : keys == g_game->input_keys[1] ? 1 : -1;
+    if (player < 0) return 0;
+    unsigned int key = (code & ~INPUT_RELEASE) - (ANDROID_PAD_BASE + player * KEY_COUNT);
+    return key >= KEY_JUMP && key <= KEY_START ? (int)key : 0;
 }
 
 const int *AndroidPad_ExtraKeys(int player)

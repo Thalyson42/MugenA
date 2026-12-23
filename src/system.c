@@ -19,6 +19,9 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 #ifdef MUGEN_GLASS_HUD
 #include "glass_hud.h"
 #endif
@@ -1839,7 +1842,11 @@ void System_OnFocusLost(int gained)
         pthread_mutex_unlock((pthread_mutex_t *)&g_bgmMutex);
         g = g_game;
     }
-    if (g->pause_on_defocus) {
+    if (g->pause_on_defocus
+#ifdef MUGEN_PLATFORM_ANDROID
+        && !Online_Active()
+#endif
+    ) {
         g->defocus_paused = 1;
     }
 }

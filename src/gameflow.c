@@ -599,8 +599,8 @@ int Match_Run(void)
             g_onlineQuickVs = 0;
             g->quick_vs = 0;
             if (!done && g->match_has_result && Online_BeginRematch()) return OnlineRematch_Run();
+            next = Online_QuitRequested() ? GAMEFLOW_ONLINE : 3;
             Online_Cancel();
-            next = 3;
         }
 #endif
     }

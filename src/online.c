@@ -9,10 +9,8 @@
 #include "online_state.h"
 #include "rollback.h"
 #include "rollback_audio.h"
-#ifdef MUGEN_ANDROID_DIAG
 #include <SDL.h>
 #include "pausemenu.h"
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,11 +48,12 @@ static struct {
     int snapshot_error;
     unsigned recent_depth;
     uint32_t depth_since, exit_hold_since;
+    int pause_open, pause_cursor, quit_requested;
+    RbInput menu_blocked;
     char status[96];
 #ifdef MUGEN_ANDROID_DIAG
     int diag_open, diag_cursor;
     int diag_fault_frame, diag_persistent, diag_advancing;
-    RbInput diag_blocked;
     uint32_t diag_recovered_at;
 #endif
 } s_on;
@@ -69,12 +68,11 @@ static uint32_t Now(void) { return (uint32_t)timeGetTime(); }
 #ifdef MUGEN_ANDROID_DIAG
 enum { DIAG_DESYNC, DIAG_PERSISTENT, DIAG_LOSS, DIAG_LATENCY, DIAG_JITTER, DIAG_ROWS };
 
-static RbInput DebugMenu_Input(const ScreenLoop *screen, RbInput held)
+static void DebugMenu_Input(const ScreenLoop *screen)
 {
-    int was_open = s_on.diag_open;
     if (screen->key == SDLK_PAUSE) {
         s_on.diag_open = !s_on.diag_open;
-    } else if (was_open) {
+    } else {
         switch (PauseMenu_Action(screen->key_code)) {
         case PMA_UP:
             s_on.diag_cursor = (s_on.diag_cursor + DIAG_ROWS - 1) % DIAG_ROWS;
@@ -108,15 +106,6 @@ static RbInput DebugMenu_Input(const ScreenLoop *screen, RbInput held)
             break;
         }
     }
-    /* Consume menu actions until released. The fight keeps running and
-     * sending neutral inputs while the local player uses this panel. */
-    g_androidFightFlags = 1;
-    s_on.diag_blocked &= held;
-    if (was_open || s_on.diag_open) {
-        s_on.diag_blocked |= held;
-        s_on.pending_buttons = 0;
-    }
-    return held & ~s_on.diag_blocked;
 }
 
 static void MetricPair(char out[32], int first, int second)
@@ -127,7 +116,7 @@ static void MetricPair(char out[32], int first, int second)
     snprintf(out, 32, "%s - %s", left, right);
 }
 
-void Online_DrawDebugMenu(void)
+static void Online_DrawDebugMenu(void)
 {
     if (!s_on.diag_open || s_on.np.state != NP_PLAYING) return;
     PausePanel panel = {
@@ -350,12 +339,20 @@ void Online_PrepareMatch(void)
     s_on.recent_depth = 0;
     s_on.pending_buttons = 0;
     s_on.depth_since = Now();
+    s_on.pause_open = s_on.pause_cursor = s_on.quit_requested = 0;
+    s_on.menu_blocked = 0;
     s_on.exit_hold_since = 0;
+    /* Pause/SuperPause includes background flags as well as the timer.
+     * Round_Reset clears the timer but the flags affect the checkpoint. */
+    memset(g->pauses, 0, sizeof(g->pauses));
+    g->pause_kind = -1;
+    g->defocus_paused = 0;
+    g->round_reset_pending = 0;
+    g_pauseToggled = 0;
 #ifdef MUGEN_ANDROID_DIAG
     s_on.diag_open = s_on.diag_cursor = 0;
     s_on.diag_fault_frame = -1;
     s_on.diag_persistent = s_on.diag_advancing = 0;
-    s_on.diag_blocked = 0;
     s_on.diag_recovered_at = 0;
 #endif
     memset(s_on.cur, 0, sizeof(s_on.cur));
@@ -402,7 +399,67 @@ int Online_MatchLoaded(ScreenLoop *screen)
     else s_on.rb.import_state = OnlineState_Import;
     Np_Attach(&s_on.np, &s_on.rb, Now());
     s_on.rb_ready = 1;
+    g_androidFightFlags = 1;
     return 1;
+}
+
+static int OnlineMenuInput(ScreenLoop *screen, RbInput *held)
+{
+    int was_open = s_on.pause_open;
+#ifdef MUGEN_ANDROID_DIAG
+    was_open |= s_on.diag_open;
+    if (s_on.diag_open) DebugMenu_Input(screen);
+    else
+#endif
+    if (screen->key == SDLK_PAUSE) {
+        s_on.pause_open = !s_on.pause_open;
+        s_on.pause_cursor = 0;
+        g_pauseToggled = 0;
+    } else if (s_on.pause_open) {
+        int action = PauseMenu_Action(screen->key_code);
+        if (action == PMA_UP || action == PMA_DOWN) s_on.pause_cursor ^= 1;
+        else if (action == PMA_BACK || screen->key == SDLK_ESCAPE) s_on.pause_open = 0;
+        else if (action == PMA_OK) {
+            s_on.pause_open = 0;
+            if (s_on.pause_cursor) {
+                s_on.quit_requested = 1;
+                Np_Close(&s_on.np);
+                screen->done = 1;
+                return 0;
+            }
+        }
+#ifdef MUGEN_ANDROID_DIAG
+        else if ((screen->input & SCREEN_IN_Z) || screen->key == SDLK_F7) {
+            s_on.pause_open = 0;
+            s_on.diag_open = 1;
+        }
+#endif
+    }
+    int open = s_on.pause_open;
+#ifdef MUGEN_ANDROID_DIAG
+    open |= s_on.diag_open;
+#endif
+    g_androidFightFlags = 1 | (open ? 16 : 0);
+    s_on.menu_blocked &= *held;
+    if (was_open || open) {
+        s_on.menu_blocked |= *held;
+        s_on.pending_buttons = 0;
+    }
+    *held &= ~s_on.menu_blocked;
+    return 1;
+}
+
+int Online_QuitRequested(void) { return s_on.quit_requested; }
+
+void Online_DrawPauseMenu(void)
+{
+    if (s_on.np.state != NP_PLAYING) return;
+#ifdef MUGEN_ANDROID_DIAG
+    if (s_on.diag_open) { Online_DrawDebugMenu(); return; }
+#endif
+    if (!s_on.pause_open) return;
+    PausePanel panel = { PANEL_PAUSE, 2, s_on.pause_cursor, NULL, { "Resume", "Quit" } };
+    PauseMenu_DrawPanel(&panel);
 }
 
 void Online_Frame(ScreenLoop *screen)
@@ -411,9 +468,7 @@ void Online_Frame(ScreenLoop *screen)
     s_on.screen = screen;
     RbInput held = (RbInput)Input_HeldMask(g_game->input_keys[0]);
     if (s_on.np.state == NP_PLAYING) {
-#ifdef MUGEN_ANDROID_DIAG
-        held = DebugMenu_Input(screen, held);
-#endif
+        if (!OnlineMenuInput(screen, &held)) return;
         if (Rb_NeedsLocal(&s_on.rb)) {
             Rb_AddLocal(&s_on.rb, held | s_on.pending_buttons);
             s_on.pending_buttons = 0;
@@ -541,6 +596,7 @@ int Online_Active(void) { return s_on.active; }
 
 void Online_MatchEnded(void)
 {
+    if (s_on.active) g_pauseToggled = 0;
     s_on.active = 0;
     if (s_on.rb_ready) {
         Online_CampaignLife(1);
@@ -623,7 +679,7 @@ void Online_DrawDiagnostics(void)
     }
 #endif
     if (np->stalled && np->state == NP_PLAYING && !np->resyncing)
-        Font_DrawText("HOLD START TO LEAVE", g_game->font_medium, g_targetWidth / 2,
+        Font_DrawText("OPEN PAUSE MENU TO QUIT", g_game->font_medium, g_targetWidth / 2,
                       g_targetHeight / 3, FONT_ALIGN_CENTER, 0, 256, 256, 256);
     if (GlassHud_DrawNetwork(ping, loss, rollback, sync, warning)) return;
     int y = g_targetHeight / 5;
