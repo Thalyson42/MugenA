@@ -30,7 +30,7 @@ class TouchOverlay(context: Context, private val editor: Boolean = false) : View
     }
     private val arrow = Path()
     private val owner = IntArray(32) { NONE }
-    private val held = IntArray(Act.COUNT) { -1 }
+    private var heldMask = 0
     private val want = BooleanArray(Act.COUNT)
     private val pressed = BooleanArray(TouchLayout.LIMIT + 2)
     private val next = BooleanArray(TouchLayout.LIMIT + 2)
@@ -128,7 +128,7 @@ class TouchOverlay(context: Context, private val editor: Boolean = false) : View
         arrow.lineTo(.17f*padR,-.34f*padR)
         arrow.close()
         for (d in intArrayOf(Act.UP,Act.RIGHT,Act.DOWN,Act.LEFT)) {
-            style(if (held[d]>=0) 190 else 78)
+            style(if ((heldMask and (1 shl d)) != 0) 190 else 78)
             canvas.drawPath(arrow,paint)
             canvas.rotate(90f)
         }
@@ -209,10 +209,7 @@ class TouchOverlay(context: Context, private val editor: Boolean = false) : View
         val id = e.getPointerId(index)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-                    requestUnbufferedDispatch(e)
-                    KeyMap.refresh(null)
-                }
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) requestUnbufferedDispatch(e)
                 owner[id] = claim(e.getX(index),e.getY(index))
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -259,14 +256,11 @@ class TouchOverlay(context: Context, private val editor: Boolean = false) : View
                 }
             }
         }
-        val keys = KeyMap.keys[InputPrefs.overlayPlayer]
-        for (i in held.indices) if (!want[i] && held[i] >= 0) {
-            KeyInjector.release(held[i])
-            held[i] = -1
-        }
-        for (i in held.indices) if (want[i] && held[i] < 0) {
-            held[i] = keys[i]
-            KeyInjector.press(keys[i])
+        var mask = 0
+        for (i in want.indices) if (want[i]) mask = mask or (1 shl i)
+        if (mask != heldMask) {
+            heldMask = mask
+            Native.touchState(InputPrefs.overlayPlayer, mask)
         }
         for (i in list.indices) {
             val fire = next[i] && !pressed[i]
@@ -284,8 +278,11 @@ class TouchOverlay(context: Context, private val editor: Boolean = false) : View
         removeCallbacks(openEditor)
         owner.fill(NONE)
         pressed.fill(false)
-        for (code in held) if (code >= 0) KeyInjector.release(code)
-        held.fill(-1)
+        if (!editor) {
+            Native.touchState(0, -1)
+            Native.touchState(1, -1)
+        }
+        heldMask = 0
         invalidate()
     }
 

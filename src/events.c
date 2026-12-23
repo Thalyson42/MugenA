@@ -11,6 +11,9 @@
 
 #include "mugen.h"
 #include "pad_menu.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 /* 0x0046B210: handles every pending SDL event. */
 void Events_Poll(void)
@@ -78,11 +81,10 @@ static void Input_Changed(int code, int old_state)
  * has sampled it, even if press and release land in the same video frame. */
 enum { PAD_HELD = 0x7ff, PAD_EDGE = 16, PAD_PRESENT = 1 << 12, INPUT_STATE_ANDROID = 4 };
 static unsigned int android_pads[MUGEN_MAIN_PLAYERS];
+static unsigned int android_touch[2];
 
-void AndroidPad_Publish(int player, int mask)
+static void AndroidInput_Publish(unsigned int *state, int mask)
 {
-    if ((unsigned)player >= MUGEN_MAIN_PLAYERS) return;
-    unsigned int *state = &android_pads[player];
     if (mask < 0) {
         __atomic_store_n(state, 0, __ATOMIC_RELEASE);
         return;
@@ -93,6 +95,24 @@ void AndroidPad_Publish(int player, int mask)
     do {
         next = PAD_PRESENT | held | (old & (PAD_HELD << PAD_EDGE)) | ((held & ~old) << PAD_EDGE);
     } while (!__atomic_compare_exchange_n(state, &old, next, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED));
+}
+
+void AndroidPad_Publish(int player, int mask)
+{
+    if ((unsigned)player < MUGEN_MAIN_PLAYERS) AndroidInput_Publish(&android_pads[player], mask);
+}
+
+void AndroidTouch_Publish(int player, int mask)
+{
+    if ((unsigned)player < 2) AndroidInput_Publish(&android_touch[player], mask);
+}
+
+static unsigned int AndroidInput_Sample(unsigned int *state)
+{
+    unsigned int bits = __atomic_load_n(state, __ATOMIC_ACQUIRE);
+    if (bits >> PAD_EDGE)
+        bits = __atomic_fetch_and(state, PAD_PRESENT | PAD_HELD, __ATOMIC_ACQ_REL);
+    return (bits | (bits >> PAD_EDGE)) & PAD_HELD;
 }
 
 /* Virtual SDL codes reserved for logical pad inputs, independent of the
@@ -132,12 +152,16 @@ void AndroidPad_Poll(void)
     /* Act order in KeyMap.kt differs from the engine's clockwise D-pad. */
     static const int actions[] = {KEY_JUMP, KEY_CROUCH, KEY_LEFT, KEY_RIGHT,
                                   KEY_A, KEY_B, KEY_C, KEY_X, KEY_Y, KEY_Z, KEY_START};
+    unsigned int touch[] = {AndroidInput_Sample(&android_touch[0]),
+                            AndroidInput_Sample(&android_touch[1])};
+    /* Online has one local input stream per device, even for the guest. */
+    if (Online_Active()) {
+        touch[0] |= touch[1];
+        touch[1] = 0;
+    }
     for (int player = 0; player < MUGEN_MAIN_PLAYERS; ++player) {
-        unsigned int *state = &android_pads[player];
-        unsigned int bits = __atomic_load_n(state, __ATOMIC_ACQUIRE);
-        if (bits >> PAD_EDGE)
-            bits = __atomic_fetch_and(state, PAD_PRESENT | PAD_HELD, __ATOMIC_ACQ_REL);
-        unsigned int held = (bits | (bits >> PAD_EDGE)) & PAD_HELD;
+        unsigned int held = AndroidInput_Sample(&android_pads[player]);
+        if (player < 2) held |= touch[player];
         const int *keys = AndroidPad_Keys(player);
         for (int i = 0; i < (int)(sizeof(actions) / sizeof(actions[0])); ++i) {
             int code = keys[actions[i]];

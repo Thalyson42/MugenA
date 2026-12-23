@@ -11,6 +11,7 @@ typedef struct {
 
 int Mugen_AndroidPadMenu(PadMenu *menu, int player, int slot, int choice);
 void AndroidPad_Publish(int player, int mask);
+void AndroidTouch_Publish(int player, int mask);
 void AndroidPad_Poll(void);
 const int *AndroidPad_Keys(int player);
 int AndroidPad_Command(const int *keys, unsigned int code);

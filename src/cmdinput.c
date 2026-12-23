@@ -151,6 +151,45 @@ int CmdState_AddInput(unsigned int key, CmdState *st, InputBuf *buf, unsigned in
     return added;
 }
 
+/* Rollback supplies one final input mask per simulation tick. Record the
+ * combined direction once, then the attack buttons in that same tick. */
+void CmdState_AddFrame(unsigned int first, CmdState *st, InputBuf *buf, unsigned int frame)
+{
+    unsigned int previous = st->dirs;
+    unsigned int dirs = st->held & CMD_KEY_DIRS;
+    unsigned int buttons[PLAYER_INPUT_RING_SIZE];
+    unsigned int count = 0;
+    int release_charge = 0, physical_direction = 0;
+
+    for (unsigned int key = first; key; key = Input_Pop(buf)) {
+        unsigned int entry = Cmd_KeyFromInput(key);
+        if (!(entry & CMD_KEY_DIRS)) {
+            buttons[count++] = key;
+            continue;
+        }
+        unsigned int direction = (key & 0xF) - KEY_JUMP;
+        unsigned int bit = 12 + direction;
+        if (entry & CMD_RELEASE) {
+            int charge = (int)(frame - st->press_frame[bit]);
+            if (charge > release_charge) release_charge = charge;
+        } else {
+            st->press_frame[bit] = frame;
+        }
+        if (!(entry & CMD_SYNTHETIC)) physical_direction = 1;
+    }
+    if (previous != dirs) {
+        if (previous) {
+            CmdState_Push(st, previous | CMD_RELEASE, frame, release_charge);
+        }
+        if (dirs) {
+            CmdState_Push(st, dirs | (physical_direction ? 0 : CMD_SYNTHETIC), frame, 0);
+        }
+        st->dirs = dirs;
+    }
+    for (unsigned int i = 0; i < count; ++i) CmdState_AddInput(buttons[i], st, buf, frame);
+    CmdState_AddInput(0, st, buf, frame);
+}
+
 /*
  * 0x00478A50: history entry i matches one step's keys: held keys ("/")
  * against CmdState.held, else the entry itself, with the charge time

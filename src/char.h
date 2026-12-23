@@ -217,6 +217,8 @@ MUGEN_ASSERT_OFFSET(CmdState, pos, 0x608);
 MUGEN_ASSERT_OFFSET(CmdState, frozen, 0x64C);
 MUGEN_ASSERT_SIZE(CmdState, 0x65C);
 
+void CmdState_AddFrame(unsigned int first, CmdState *st, InputBuf *buf, unsigned int frame);
+
 /* Reference to a player by id (PlayerRef_Set, explods/helpers "bind" targets). */
 typedef struct PlayerRef {
     int valid;                  /* 0x00 */

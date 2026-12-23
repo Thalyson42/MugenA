@@ -225,6 +225,14 @@ Java_io_github_thalyson42_mugen_Native_padState(JNIEnv *env, jclass cls, jint pl
     AndroidPad_Publish(player, mask);
 }
 
+JNIEXPORT void JNICALL
+Java_io_github_thalyson42_mugen_Native_touchState(JNIEnv *env, jclass cls, jint player, jint mask)
+{
+    (void)env;
+    (void)cls;
+    AndroidTouch_Publish(player, mask);
+}
+
 int Mugen_OnlineEntry(int kind, const char *initial, char *out, int capacity)
 {
     JNIEnv *env = CurrentEnv();

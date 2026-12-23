@@ -6,6 +6,9 @@
  */
 #include <float.h>
 #include "mugen.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 /* PlayerInput_Push codes: a key number, plus this for its release. */
 #define INPUT_CODE_RELEASE 0x10
@@ -950,6 +953,17 @@ int Ai_Decide(Player *p, int level)
         return 0;
     }
     mode = ai->mode;
+#ifdef MUGEN_PLATFORM_ANDROID
+    /* A root that fights through helpers can assert NoWalk indefinitely.
+     * In online fights it must not get stuck following an unreachable
+     * walk path and stop issuing the attacks that summon its helpers. */
+    if (Online_Active() && p->nowalk &&
+        (mode == AI_MODE_MOVE || (mode == AI_MODE_IDLE && enemy->input.keys[KEY_START]))) {
+        Ai_ReleaseDirs(p);
+        Ai_SetMode(ai, AI_MODE_FIGHT);
+        return 1;
+    }
+#endif
     if (mode == AI_MODE_IDLE && enemy->input.keys[KEY_START]) {
         int y = Ftol(enemy->pos.y);
         int x = Ftol(enemy->pos.x - (double)(p->facing * 40));

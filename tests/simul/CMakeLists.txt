@@ -30,7 +30,7 @@ add_test(NAME motif_tests COMMAND motif_tests)
 set_tests_properties(motif_tests PROPERTIES WORKING_DIRECTORY "${ROOT}/data/MugenA")
 
 add_executable(pause_tests test_pause.c "${ROOT}/src/pausemenu.c" "${ROOT}/src/title.c"
-    "${ROOT}/src/gameflow.c" "${ROOT}/src/events.c" "${ROOT}/src/keyboard.c" "${ROOT}/src/playerinput.c")
+    "${ROOT}/src/gameflow.c" "${ROOT}/src/events.c" "${ROOT}/src/keyboard.c" "${ROOT}/src/playerinput.c" "${ROOT}/src/cmdinput.c")
 target_compile_options(pause_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(pause_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME pause_tests COMMAND pause_tests)

@@ -84,6 +84,7 @@ object Native {
     /** Logical Act bits, independent of the SDL keyboard layout. -1 releases the device slot. */
     @JvmStatic
     external fun padState(player: Int, mask: Int)
+    @JvmStatic external fun touchState(player: Int, mask: Int)
 
     /** Called on the SDL thread. A negative slot reads, the slot after R3 resets the map. */
     @JvmStatic

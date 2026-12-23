@@ -10,8 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BUCKET "MugenA18Rooms"
-#define PREFIX "mga18"
+#define STRINGIFY_RAW(value) #value
+#define STRINGIFY(value) STRINGIFY_RAW(value)
+#define BUCKET "MugenA" STRINGIFY(NP_PROTO_VERSION) "Rooms"
+#define PREFIX "mga" STRINGIFY(NP_PROTO_VERSION)
 #define RESULTS 50
 enum Phase { OFF, LOGIN, OPENING, LISTING, WAITING, DIALING, LINKED, FAILED, CLOSING, DONE };
 static struct {

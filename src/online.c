@@ -7,6 +7,7 @@
 #endif
 #include "glass_hud.h"
 #include "online_state.h"
+#include "online_input.h"
 #include "rollback.h"
 #include "rollback_audio.h"
 #include <SDL.h>
@@ -36,7 +37,7 @@ static struct {
     RbSession rb;
     int rb_ready;
     ScreenLoop *screen;
-    RbInput pending_buttons;
+    OnlineInputQueue input_queue;
     RbInput cur[RB_MAX_PLAYERS];    /* commands of the frame being simulated */
     size_t state_cap;
     int local_side;             /* 0 host = P1, 1 guest = P2 */
@@ -337,7 +338,7 @@ void Online_PrepareMatch(void)
     unsigned int seed = s_on.np.cfg.seed % 0x7ffffffeu + 1u;
     last_error[0] = 0;
     s_on.recent_depth = 0;
-    s_on.pending_buttons = 0;
+    s_on.input_queue = (OnlineInputQueue){0};
     s_on.depth_since = Now();
     s_on.pause_open = s_on.pause_cursor = s_on.quit_requested = 0;
     s_on.menu_blocked = 0;
@@ -443,7 +444,7 @@ static int OnlineMenuInput(ScreenLoop *screen, RbInput *held)
     s_on.menu_blocked &= *held;
     if (was_open || open) {
         s_on.menu_blocked |= *held;
-        s_on.pending_buttons = 0;
+        s_on.input_queue = (OnlineInputQueue){0};
     }
     *held &= ~s_on.menu_blocked;
     return 1;
@@ -469,13 +470,13 @@ void Online_Frame(ScreenLoop *screen)
     RbInput held = (RbInput)Input_HeldMask(g_game->input_keys[0]);
     if (s_on.np.state == NP_PLAYING) {
         if (!OnlineMenuInput(screen, &held)) return;
-        if (Rb_NeedsLocal(&s_on.rb)) {
-            Rb_AddLocal(&s_on.rb, held | s_on.pending_buttons);
-            s_on.pending_buttons = 0;
-        } else if (s_on.np.peer_ts_valid && !s_on.np.stalled) {
-            /* Preserve short attacks while the previous input is already on the wire.
-             * Directions come from the next sample to avoid contradictory pairs. */
-            s_on.pending_buttons |= held & ((1u << KEY_START) - (1u << KEY_A));
+        int ready = Rb_NeedsLocal(&s_on.rb);
+        if (!s_on.np.peer_ts_valid || s_on.np.stalled || s_on.np.resyncing) {
+            s_on.input_queue = (OnlineInputQueue){.last = held};
+            if (ready) Rb_AddLocal(&s_on.rb, held);
+        } else {
+            RbInput sampled = OnlineInput_Sample(&s_on.input_queue, held, ready);
+            if (ready) Rb_AddLocal(&s_on.rb, sampled);
         }
     }
     uint32_t now = Now();
@@ -557,27 +558,34 @@ void Online_FeedPlayers(void)
     GameVars *g = g_game;
     int mode = s_on.np.cfg.mode;
     int turns = Np_Turns(mode);
-    NpLineup *layout = &s_on.np.lineup;
+    int coop = mode >= NP_ARCADE_2;
+    const NpLineup *layout = &s_on.np.lineup;
     int count = layout->active ? Np_Seats(mode) : s_on.rb.players;
+    int controller[MUGEN_MAIN_PLAYERS + 1];
+    for (int i = 0; i <= MUGEN_MAIN_PLAYERS; ++i) controller[i] = -1;
     for (int side = 0; side < (turns ? 2 : count); ++side) {
-        int player = mode >= NP_ARCADE_2 ? 1 + 2*side : 1 + side;
-        int seat = Online_CommandSeat(mode, s_on.rb.players, side, turns ? g->teams[side].cur_member : 0);
+        int player = coop ? 1 + 2*side : 1 + side;
+        int member = turns ? g->teams[side].cur_member : 0;
+        int seat = Online_CommandSeat(mode, s_on.rb.players, side, member);
         if (layout->active) {
-            int slot = turns ? 2*g->teams[side].cur_member + side : side;
+            int slot = turns ? 2*member + side : side;
             if (slot < 0 || slot >= count) continue;
             seat = layout->control[slot];
-            if (seat < 0 || seat >= s_on.rb.players) continue;
         }
-        Player *p = g->players[player];
-        unsigned int want, held, diff, i;
-        if (p == NULL || !p->active) continue;
-        want = s_on.cur[seat];
-        held = Input_BufHeldMask(&p->input);
-        diff = want ^ held;
-        for (i = 1; i < KEY_COUNT; i++) {
-            if (diff & (1u << i)) {
-                Round_FeedKey(p, i | ((want & (1u << i)) ? 0u : 0x10u));
-            }
+        if (player <= MUGEN_MAIN_PLAYERS && seat >= 0 && seat < s_on.rb.players)
+            controller[player] = seat;
+    }
+    for (int i = g->players_first; i <= g->players_last; ++i) {
+        Player *p = g->players[i];
+        if (!p || !p->active || p->ai || p->no_keyctrl) continue;
+        /* KeyCtrl helpers share the controller of their own root, just as
+         * they share its keyboard bindings in a local fight. */
+        int root = p->helper ? (p->root ? p->root->index : -1) : i;
+        if (root < 1 || root > MUGEN_MAIN_PLAYERS || controller[root] < 0) continue;
+        unsigned int want = s_on.cur[controller[root]];
+        unsigned int diff = want ^ Input_BufHeldMask(&p->input);
+        for (unsigned int key = KEY_JUMP; key <= KEY_START; ++key) {
+            if (diff & (1u << key)) Round_FeedKey(p, key | ((want & (1u << key)) ? 0u : 0x10u));
         }
     }
 }

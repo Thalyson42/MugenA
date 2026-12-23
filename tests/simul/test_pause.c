@@ -2,6 +2,7 @@
 #include "mugen.h"
 #include "pausemenu.h"
 #include "pad_menu.h"
+#include "online_input.h"
 #include <stdlib.h>
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
@@ -9,6 +10,7 @@
 static GameVars game;
 static Player players[2];
 static ScreenLoop screen;
+static int online_active;
 GameVars *g_game = &game;
 Console *g_console;
 char g_pauseToggled;
@@ -106,9 +108,66 @@ static void pad_input(void)
     CHECK(codes[21] == (codes[20] | INPUT_RELEASE));
 }
 
+/* Replay the same samples through the Android bridge and the command
+ * parser. The last direction and B arrive together after a pacing hold. */
+static void online_combinations(void)
+{
+    enum { B = 1 << 5, DOWN = 1 << 1, RIGHT = 1 << 3 };
+    CmdStep low[] = {{CMD_KEY_D | CMD_ANY_DIR, 0}, {CMD_KEY_B, 0}};
+    CmdStep motion[] = {{CMD_KEY_D, 0}, {CMD_KEY_DF, 0}, {CMD_KEY_F, 0}, {CMD_KEY_B, 0}};
+    CmdEntry low_cmd = {.steps = low, .step_count = 2, .time = 15};
+    CmdEntry motion_cmd = {.steps = motion, .step_count = 4, .time = 15};
+
+    online_active = 1;
+    for (int touch = 0; touch < 2; ++touch) {
+        void (*publish)(int, int) = touch ? AndroidTouch_Publish : AndroidPad_Publish;
+        unsigned int samples[] = {DOWN | B, 0, DOWN, DOWN | RIGHT, RIGHT | B, 0};
+        OnlineInputQueue queue = {0};
+        InputBuf buffer = {0};
+        CmdState commands = {0};
+        int saw_special = 0;
+        for (unsigned int frame = 0; frame < 10; ++frame) {
+            if (frame < sizeof(samples) / sizeof(samples[0])) publish(touch, samples[frame]);
+            AndroidPad_Poll();
+            unsigned int held = Input_HeldMask(game.input_keys[0]);
+            CHECK(!Input_HeldMask(game.input_keys[1]));
+            int wait = frame == 0 || frame == 3 || frame == 4;
+            unsigned int sampled = OnlineInput_Sample(&queue, held, !wait);
+            if (wait) continue;
+            unsigned int changed = sampled ^ Input_BufHeldMask(&buffer);
+            for (int key = KEY_JUMP; key <= KEY_START; ++key) {
+                if (changed & (1u << key))
+                    PlayerInput_Push(&buffer, key | (sampled & (1u << key) ? 0 : 0x10));
+            }
+            commands.held = Input_GetHeld(&buffer);
+            CmdState_AddFrame(Input_Pop(&buffer), &commands, &buffer, frame+1);
+            commands.pos = commands.write;
+            if (frame == 1) CHECK(Cmd_Match(&low_cmd, &commands, NULL));
+            if (sampled == ((1u << KEY_RIGHT) | (1u << KEY_B))) {
+                CHECK(Cmd_Match(&motion_cmd, &commands, NULL));
+                saw_special = 1;
+            }
+        }
+        CHECK(saw_special);
+        publish(touch, -1);
+        AndroidPad_Poll();
+    }
+    online_active = 0;
+
+    AndroidTouch_Publish(0, DOWN);
+    AndroidPad_Publish(0, B);
+    AndroidPad_Poll();
+    CHECK(Input_HeldMask(game.input_keys[0]) == ((1u << KEY_CROUCH) | (1u << KEY_B)));
+    AndroidTouch_Publish(0, 0);
+    AndroidPad_Poll();
+    CHECK(Input_HeldMask(game.input_keys[0]) == (1u << KEY_B));
+    AndroidPad_Publish(0, -1);
+    AndroidPad_Poll();
+}
+
 static int debug_key;
 void Game_DebugCtrl(int key) { debug_key = key; }
-int Online_Active(void) { return 0; }
+int Online_Active(void) { return online_active; }
 int CmdTable_Exec(const char *cmd, CmdTable *table) { abort(); }
 
 static void press(int side, int key)
@@ -142,6 +201,7 @@ int main(void)
         game.input_keys[1][k] = 80 + k;
     }
     pad_input();
+    online_combinations();
     for (int side = 0; side < 2; side++) {
         start(0);
         screen.key_code = SDLK_ESCAPE;

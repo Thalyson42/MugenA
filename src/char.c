@@ -148,19 +148,24 @@ void Player_UpdateInput(Player *p)
     int change;
     int floor, i;
 
-    if (in->read == in->write) {
-        key = 0;
-    } else {
-        key = in->ring[in->read];
-        in->read++;
-        if (in->read >= PLAYER_INPUT_RING_SIZE) {
-            in->read = 0;
+    key = Input_Pop(in);
+    int online_input = 0;
+#ifdef MUGEN_PLATFORM_ANDROID
+    online_input = Online_Active() && !p->ai && (!p->root || !p->root->ai) && !p->no_keyctrl;
+#endif
+    int attack = key >= KEY_A && key <= KEY_Z;
+    int jump = key == KEY_JUMP;
+    if (online_input) {
+        for (int at = in->read; at != in->write; at = (at + 1) % PLAYER_INPUT_RING_SIZE) {
+            unsigned int queued = in->ring[at];
+            attack |= queued >= KEY_A && queued <= KEY_Z;
+            jump |= queued == KEY_JUMP;
         }
     }
     g = g_game;
     if (!p->ai) {
         if (g->screen_kind != 6 && g->screen_kind != 7 && g->screen_kind != 8 &&
-            (g->round_state == 1 || (g->round_state == 0 && g->round_state_time > 2)) && key - 5 <= 5 &&
+            (g->round_state == 1 || (g->round_state == 0 && g->round_state_time > 2)) && attack &&
             g->intro_time <= g->fight.round.round_time + 2 && g->intro_skipped == 0) {
             g->intro_skipped = 1;
             g->fade.out = 1;
@@ -169,14 +174,14 @@ void Player_UpdateInput(Player *p)
             g->fade.time = g->round_no <= 1 ? 12 : 6;
             g->fade.bar_size = g_targetHeight / 8;
         }
-        if ((g->screen_kind == 6 || g->screen_kind == 7) && g->skip_pressed == 1 && key - 5 <= 5) {
+        if ((g->screen_kind == 6 || g->screen_kind == 7) && g->skip_pressed == 1 && attack) {
             g->skip_pressed = 2;
             g->unused_1281C = 0;
         }
         if (g->screen_kind != 6 && g->screen_kind != 7 && g->screen_kind != 8 && g->round_state == 4 &&
             g->round_state_time > g->fight.round.over_wintime) {
             int skip_to = g->over_end_time - 17;
-            if (g->round_state_time < skip_to && key - 5 <= 5) {
+            if (g->round_state_time < skip_to && attack) {
                 g->round_state = 4;
                 g->round_state_time = skip_to;
                 g->over_skipped = 1;
@@ -200,6 +205,7 @@ void Player_UpdateInput(Player *p)
         p->input_cleared = 1;
     }
     if (g->input_enabled == 0) {
+        if (online_input) in->read = in->write;
         return;
     }
 
@@ -234,7 +240,12 @@ void Player_UpdateInput(Player *p)
         p->cmd_state = p->root->cmd_state;
         p->cmd_state.frozen = frozen;
     } else {
-        CmdState_AddInput(key, &p->cmd_state, &p->input, g_game->frames);
+        if (online_input) {
+            if (g->input_blocked) in->read = in->write;
+            CmdState_AddFrame(key, &p->cmd_state, in, g->frames);
+        } else {
+            CmdState_AddInput(key, &p->cmd_state, in, g->frames);
+        }
         g = g_game;
     }
     {
@@ -268,7 +279,7 @@ void Player_UpdateInput(Player *p)
     if (p->statetype == STATETYPE_CROUCH && p->input.keys[KEY_CROUCH] != 0) {
         keep_crouch = 1;
     }
-    if (p->statetype == STATETYPE_AIR && key == 1) {
+    if (p->statetype == STATETYPE_AIR && jump) {
         change = 10;
     }
     p->in_guard_dist = 0;
