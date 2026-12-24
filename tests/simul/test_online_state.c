@@ -517,6 +517,7 @@ static void test_rollback_over_real_structs(void)
         g_cap = OnlineState_Reserve();
         cb.user = NULL; cb.state_size = SzCb; cb.save = SaveCb; cb.load = LoadCb; cb.step = Step; cb.hash = HashCb;
         if (Rb_Init(&s[0], &cb, 0, 8, 0) != RB_OK) { CHECK(0); return; }
+        s[0].delta_snapshots = 1;
         nq = 0;
         for (tick = 0; tick < FRAMES + 40; tick++) {
             if (Rb_NeedsLocal(&s[0])) Rb_AddLocal(&s[0], Script(0, s[0].next_local));
@@ -583,6 +584,7 @@ static void test_simul_4_history(void)
     RbCallbacks cb = {.state_size=SzCb,.save=SaveCb,.load=LoadCb,.step=Step,.hash=HashCb};
     RbSession rb;
     CHECK(Rb_Init(&rb, &cb, 0, 8, 0) == RB_OK);
+    rb.delta_snapshots = 1;
     for (int f = 0; f < 64; ++f) {
         Rb_AddLocal(&rb, Script(0, f));
         Rb_AddRemote(&rb, f, Script(1, f));
@@ -867,6 +869,111 @@ static void test_helper_structure(void)
     CHECK(g_helper_made == 0 && !g_game->players[9]->active);
 }
 
+/* ---- 4v4 cost benchmark (ONLINE_STATE_BENCH=1): eight fighters, many helpers, projectiles and explods ---- */
+#include <time.h>
+static double NowUs(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e6 + t.tv_nsec / 1e3; }
+
+static void HeavyStep(void *u, const RbInput in[2], int replay)
+{
+    GameVars *g = g_game;
+    (void)u; (void)replay;
+    g->frames++; g->round_time--;
+    g->match_rng = g->match_rng * g->match_rng_mul % g->match_rng_mod;
+    for (int i = 1; i <= g->player_slots; ++i) {
+        Player *p = g->players[i];
+        if (!p || !p->active) continue;
+        p->pos.x += (in[i & 1] & IN_L) ? -1.5 : 1.5;
+        p->state_time++; p->anim->ticks++;
+        p->var[g->frames % PLAYER_VAR_COUNT] += (int)(g->match_rng & 3);
+        KeyedArray *pl = ((ProjectileList *)p->projectiles)->list;
+        for (int k = 0; k < pl->capacity; ++k)
+            if (pl->slots[k].used) ((Projectile *)(pl->data + (size_t)k * pl->elem_size))->pos.x += 3;
+    }
+}
+
+static size_t CbSaveOnly(void *u, void *b, size_t capacity)
+{
+    size_t size;
+    (void)u;
+    return OnlineState_SaveSized(b, capacity, &size) == ONLINE_STATE_OK ? size : 0;
+}
+static int LoadCbBench(void *u, const void *b, size_t size) { (void)u; return OnlineState_Load(b, size) == ONLINE_STATE_OK; }
+
+static void test_bench_4v4(void)
+{
+    enum { HELPERS = 40, PROJ = 6, FIRST = MUGEN_FIRST_HELPER };
+    int last = FIRST + HELPERS - 1;
+    Setup();
+    g_game->player_slots = last;
+    g_game->players_last = last;
+    g_game->explods = MkExplods(40);
+    for (int k = 0; k < 30; ++k) { SysDrawItem *e = &g_game->explods->items[k]; e->used = 1; e->time = 1000; e->id = k; e->owner_id = 1 + k % 8; }
+    g_game->explods->count = 30;
+    for (int i = 1; i <= last; ++i) {
+        if (i > 8 && i < FIRST) continue;
+        Player *p = (i <= 3) ? g_game->players[i] : mk(i, i % 2 ? 1 : 2);
+        p->active = 1; p->id = i;
+        free(p->hit_ids); free(p->hit_pending);
+        p->hit_ids = calloc((size_t)last + 1, sizeof(int)); p->hit_pending = calloc((size_t)last + 1, sizeof(int));
+        for (int j = 0; j < 2; ++j) { p->ai_data.tables[j] = KaNew(sizeof(AiMove)); KaGrow(p->ai_data.tables[j], j ? 40 : 80); }
+        KeyedArray *pl = ((ProjectileList *)p->projectiles)->list;
+        for (int k = 0; k < PROJ; ++k) {
+            Projectile *pr = (Projectile *)KaAdd(pl);
+            if (!pr) break;
+            memset(pr, 0, sizeof(*pr)); Fix(pr);
+            pr->id = k + 1; pr->state = PROJ_STATE_LIVE; pr->pos.x = i * 5 + k; pr->removetime = 1000;
+        }
+    }
+    g_cap = OnlineState_Reserve();
+    static uint8_t buf[16 << 20];
+    size_t size = 0;
+    const int N = 300;
+    double t0 = NowUs();
+    for (int n = 0; n < N; ++n) OnlineState_SaveSized(buf, sizeof(buf), &size);
+    double save = (NowUs() - t0) / N;
+    t0 = NowUs();
+    for (int n = 0; n < N; ++n) OnlineState_Load(buf, size);
+    double load = (NowUs() - t0) / N;
+    volatile uint32_t sink = 0;
+    t0 = NowUs();
+    for (int n = 0; n < N; ++n) sink ^= OnlineState_Hash();
+    double hash = (NowUs() - t0) / N;
+    static uint32_t words[RB_RECOVERY_WORDS];
+    t0 = NowUs();
+    int wc = 0;
+    for (int n = 0; n < N; ++n) wc = OnlineState_Export(NULL, words, RB_RECOVERY_WORDS);
+    double exp = (NowUs() - t0) / N;
+    RbCallbacks cb = {.state_size=SzCb,.save=CbSaveOnly,.load=LoadCbBench,.step=HeavyStep,.hash=HashCb};
+    double frame_us[3] = {0, 0, 0};
+    size_t memory[3] = {0, 0, 0};
+    for (int mode = 0; mode < 3; ++mode) {
+        int sparse = mode >= 1;
+        RbSession *rb = (RbSession *)calloc(1, sizeof(*rb));
+        Rb_Init(rb, &cb, 0, 8, 0);
+        rb->hash_sparse = sparse;
+        rb->delta_snapshots = mode == 2;
+        t0 = NowUs();
+        int frames = 0;
+        for (int f = 0; f < 600; ++f) {
+            Rb_AddLocal(rb, Script(0, f));
+            Rb_AddRemote(rb, f, Script(1, f));
+            if (Rb_Advance(rb) == RB_OK) ++frames;
+        }
+        frame_us[mode] = (NowUs() - t0) / frames;
+        memory[mode] = Rb_MemoryBytes(rb);
+        Rb_Free(rb); free(rb);
+    }
+    printf("bench 4v4 (%d players+helpers, snapshot %zu bytes, %d export words):\n"
+           "  save %.1f us  load %.1f us  hash %.1f us  export %.1f us\n"
+           "  netcode per frame, no engine step (budget 16667 us) and snapshot memory:\n"
+           "    hash every frame:        %7.1f us  %6zu KB\n"
+           "    sparse hash:             %7.1f us  %6zu KB\n"
+           "    sparse hash + deltas:    %7.1f us  %6zu KB\n",
+           last, size, wc, save, load, hash, exp, frame_us[0], memory[0] / 1024, frame_us[1], memory[1] / 1024,
+           frame_us[2], memory[2] / 1024);
+    (void)sink;
+}
+
 int main(void)
 {
     g_game = (GameVars *)calloc(1, sizeof(GameVars));
@@ -888,6 +995,7 @@ int main(void)
     test_simul_4_history();
     test_render_resolution_isolation();
     test_helper_structure();
+    if (getenv("ONLINE_STATE_BENCH")) test_bench_4v4();
     printf("online_state_tests: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail != 0;
 }

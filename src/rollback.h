@@ -25,8 +25,12 @@
 #define RB_MAX_PLAYERS 8
 #define RB_INPUT_CAP 256        /* input history per player (frames) */
 #define RB_RECOVERY_WORDS 8192
-#define RB_MAX_SNAPSHOTS 32     /* snapshot ring size (frames) */
+#define RB_MAX_SNAPSHOTS 32     /* snapshots that can be reached (frames of history) */
+#define RB_DELTA_KEY 8          /* delta snapshots: a full snapshot every 8 frames, the others store only the changes */
+#define RB_SNAP_RING (RB_MAX_SNAPSHOTS + RB_DELTA_KEY) /* ring size with deltas: keeps the full snapshot of the oldest frame */
 #define RB_HASH_CAP 256         /* per-frame hash history */
+#define RB_HASH_PERIOD 16       /* sparse hashing: checkpoints are frames f with f % 16 == 0 or == 15 */
+#define RB_IS_CHECKPOINT_FRAME(f) (((f) & (RB_HASH_PERIOD - 1)) == 0 || ((f) & (RB_HASH_PERIOD - 1)) == RB_HASH_PERIOD - 1)
 
 typedef uint16_t RbInput;       /* bit mask, meaning is up to the adapter */
 
@@ -64,6 +68,15 @@ typedef struct RbStats {
     int32_t last_to;
 } RbStats;
 
+/* Optional timing of the phases of a frame (set RbSession.clock_us), for measuring on real devices. */
+enum { RB_PERF_SAVE, RB_PERF_LOAD, RB_PERF_STEP, RB_PERF_HASH, RB_PERF_ADVANCE, RB_PERF_COUNT };
+typedef struct RbPerf {
+    uint32_t count[RB_PERF_COUNT];
+    uint64_t total_us[RB_PERF_COUNT];
+    uint32_t max_us[RB_PERF_COUNT];
+    uint32_t over_budget;       /* Rb_Advance calls (including their rollback) that took more than 16.6 ms */
+} RbPerf;
+
 typedef struct RbSession {
     RbCallbacks cb;
     /* Optional predicate on snapshot state. A late correction can undo
@@ -73,6 +86,11 @@ typedef struct RbSession {
      * boundaries and reject snapshots from the previous allocation. */
     int (*needs_confirmed)(void *user);
     int32_t history_start;
+    /* Nonzero: hash only RB_IS_CHECKPOINT_FRAME frames (the only ones the protocols compare), which is 1/8 of the
+     * hashing work, and replays hash the same frames. Rb_FrameHash then fails for the other frames. */
+    int hash_sparse;
+    uint32_t (*clock_us)(void);     /* monotonic microseconds; NULL disables timing */
+    RbPerf perf;
     /* Optional portable values at a replayed checkpoint. Native snapshots
      * never leave the process. Only the host installs the export hook. */
     int (*export_state)(void *user, uint32_t *words, int capacity);
@@ -90,7 +108,17 @@ typedef struct RbSession {
         uint8_t *data;
         size_t size, capacity;
         int32_t frame;
-    } snap[RB_MAX_SNAPSHOTS];
+        size_t raw_size;        /* bytes of the state once decoded */
+        int delta;              /* 1: only the changes since frame - 1 are stored */
+    } snap[RB_SNAP_RING];
+    /* Delta snapshots (set right after init, before the first frame). A frame is stored as the byte differences
+     * from the previous frame, with a full copy every RB_DELTA_KEY frames. Memory drops by an order of magnitude
+     * for fights with many fighters and helpers, where almost every byte is unchanged between frames. */
+    int delta_snapshots;
+    uint8_t *prev, *work;
+    size_t prev_size;
+    int32_t prev_frame;
+    size_t peak_used;           /* largest state saved so far (the working buffers are only touched up to this size) */
     int snapshot_failed;
     int32_t frame;              /* next frame to simulate */
     int32_t first_bad;          /* earliest simulated frame with a wrong prediction, -1 none */
@@ -137,6 +165,10 @@ static inline int32_t Rb_NextRemote(const RbSession *s) { return s->next_remote;
 
 /* Hash of the state after `frame` finished, valid only if it is still in the hash history. */
 int Rb_FrameHash(const RbSession *s, int32_t frame, uint32_t *hash);
+/* Bytes held by the snapshot ring and its scratch buffer. */
+size_t Rb_MemoryBytes(const RbSession *s);
+/* Copies the timing counters and clears them. */
+void Rb_PerfTake(RbSession *s, RbPerf *out);
 /* Newest frame whose hash can be compared with the remote peer's (all inputs confirmed). */
 static inline int32_t Rb_ConfirmedFrame(const RbSession *s) { return s->confirmed; }
 

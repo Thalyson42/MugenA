@@ -1,5 +1,6 @@
 /* Online 1v1 glue, see online.h. */
 #include "mugen.h"
+#include <time.h>
 #include "online.h"
 #include "online_teams.h"
 #ifdef MUGEN_EOS
@@ -29,6 +30,7 @@ typedef struct {
 
 static struct {
     FightTrace trace[RB_HASH_CAP];
+    uint32_t perf_log_at;
     int active;                 /* fight phase running with rollback */
     NpUdp *udp;
     NpTransport tr;
@@ -65,6 +67,12 @@ static uint32_t error_time;
 
 /* Netplay deadlines and ping are in milliseconds. */
 static uint32_t Now(void) { return (uint32_t)timeGetTime(); }
+static uint32_t NowUs(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)(ts.tv_sec * 1000000u + (uint32_t)(ts.tv_nsec / 1000));
+}
 
 #ifdef MUGEN_ANDROID_DIAG
 enum { DIAG_DESYNC, DIAG_PERSISTENT, DIAG_LOSS, DIAG_LATENCY, DIAG_JITTER, DIAG_ROWS };
@@ -230,13 +238,13 @@ static int CbLoad(void *u, const void *b, size_t size)
     if (!s_on.snapshot_error) s_on.snapshot_error = OnlineState_Load(b, size);
     return s_on.snapshot_error == ONLINE_STATE_OK;
 }
-static uint32_t CbHash(void *u)
+/* Per-frame record for the desync log. The hash is filled only on the frames that are hashed. */
+static FightTrace *TraceFrame(void)
 {
-    (void)u;
     GameVars *g = g_game;
     unsigned frame = g->frames - 1; /* CbStep has already advanced the counter */
     FightTrace *t = &s_on.trace[frame % RB_HASH_CAP];
-    *t = (FightTrace){.frame = frame, .hash = OnlineState_Hash(), .rng = (unsigned)g->match_rng,
+    *t = (FightTrace){.frame = frame, .rng = (unsigned)g->match_rng,
                       .round = g->round_no, .phase = g->round_state, .clock = g->round_state_time,
                       .fade = g->fade.ticks};
     for (int i = 0; i < 2; i++) {
@@ -249,7 +257,36 @@ static uint32_t CbHash(void *u)
         t->side[i].power = p->power;
         t->side[i].last_hit = p->hit_ids ? p->hit_ids[2 - i] : -1;
     }
+    return t;
+}
+
+static uint32_t CbHash(void *u)
+{
+    (void)u;
+    FightTrace *t = TraceFrame();
+    t->hash = OnlineState_Hash();
     return t->hash;
+}
+
+/* Every five seconds of a fight: how long the netcode phases take on this device. Look for "Online perf" in the log.
+ * step includes replays; advance is one whole tick (save + step + hash, plus the rollback when there is one). */
+static void LogPerf(uint32_t now)
+{
+    RbPerf p;
+    static const char *names[RB_PERF_COUNT] = {"save", "load", "step", "hash", "advance"};
+    char line[320];
+    int n = 0;
+    s_on.perf_log_at = now;
+    Rb_PerfTake(&s_on.rb, &p);
+    if (!p.count[RB_PERF_ADVANCE]) return;
+    for (int i = 0; i < RB_PERF_COUNT && n < (int)sizeof(line); ++i) {
+        if (!p.count[i]) continue;
+        n += snprintf(line + n, sizeof(line) - (size_t)n, " %s=%u/%u/%ux", names[i],
+                      (unsigned)(p.total_us[i] / p.count[i]), p.max_us[i], p.count[i]);
+    }
+    Log_Printf("Online perf (avg/max us, calls):%s over16ms=%u snapshots=%zuKB players=%d rollbacks=%u replayed=%u\n",
+               line, p.over_budget, Rb_MemoryBytes(&s_on.rb) / 1024, g_game->player_slots,
+               s_on.rb.stats.rollbacks, s_on.rb.stats.frames_replayed);
 }
 
 static void LogDesync(void)
@@ -327,6 +364,7 @@ static void CbStep(void *u, const RbInput in[RB_PLAYERS], int replay)
     sc->idle_ticks++;
     g_onlineAudio.current = NULL;
     g->no_sounds = 0;
+    if (s_on.rb.hash_sparse && !RB_IS_CHECKPOINT_FRAME((int32_t)(g->frames - 1))) TraceFrame();
 }
 
 /* Run before Match_LoadAssets. Round_Reset enters the characters' state
@@ -396,6 +434,10 @@ int Online_MatchLoaded(ScreenLoop *screen)
     memset(&g_onlineAudio, 0, sizeof(g_onlineAudio));
     s_on.rb.finished = FightFinished;
     if (Np_Turns(s_on.np.cfg.mode)) s_on.rb.needs_confirmed = TurnsChangingRound;
+    s_on.rb.hash_sparse = 1;
+    s_on.rb.delta_snapshots = 1;
+    s_on.rb.clock_us = NowUs;
+    s_on.perf_log_at = Now();
     if (s_on.np.is_host) s_on.rb.export_state = OnlineState_Export;
     else s_on.rb.import_state = OnlineState_Import;
     Np_Attach(&s_on.np, &s_on.rb, Now());
@@ -518,6 +560,7 @@ void Online_Frame(ScreenLoop *screen)
             s_on.diag_advancing = 0;
 #endif
         }
+        if (now - s_on.perf_log_at >= 5000u) LogPerf(now);
         unsigned depth = s_on.rb.stats.frames_replayed - before;
         if (now - s_on.depth_since >= 1000) {
             s_on.depth_since = now;
@@ -620,12 +663,12 @@ void Online_MatchEnded(void)
                    s_on.rb.stats.max_depth, s_on.rb.stats.stalls, s_on.rb.delay, s_on.np.stats.jitter_ms,
                    g_onlineAudio.recovered, s_on.np.pace_holds);
         size_t history = 0, payload = 0;
-        for (int i = 0; i < RB_MAX_SNAPSHOTS; ++i) {
+        for (int i = 0; i < RB_SNAP_RING; ++i) {
             history += s_on.rb.snap[i].capacity;
             payload += s_on.rb.snap[i].size;
         }
-        Log_Printf("Online: rollback history=%zu bytes, saved=%zu bytes, scratch=%zu bytes.\n",
-                   history, payload, s_on.rb.state_size);
+        Log_Printf("Online: rollback history=%zu bytes, saved=%zu bytes, scratch=%zu bytes, total=%zu bytes, delta=%d.\n",
+                   history, payload, s_on.rb.state_size, Rb_MemoryBytes(&s_on.rb), s_on.rb.delta_snapshots);
         s_on.np.rb = NULL;
         Rb_Free(&s_on.rb);
         s_on.rb_ready = 0;

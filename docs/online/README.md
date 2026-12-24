@@ -76,9 +76,11 @@ ctest --test-dir build/rollback-tests --output-on-failure
 
 `ctest` em `tests/simul` tambem roda `online_state_tests`: um mini-combate sobre `GameVars`/`Player`/`KeyedArray`/`Projectile` reais passando pelo rollback (atraso de 1 a 5 ticks) sem divergir e com restauracao exata (inclusive array que cresceu e ponteiros internos de projeteis). Também cobre o resync estrutural: um helper que só o host tem é criado, um que só o aparelho local tem é removido, e um manifesto inválido é recusado antes de qualquer mudança (com `Helper_Create`/`Helper_Materialize` substituídos por stubs no teste).
 
+Desempenho no 4v4: o hash passou a ler quatro bytes por passo e só roda nos quadros de checkpoint, e o histórico guarda só as diferenças entre quadros (um quadro completo a cada 8). No benchmark de PC (`ONLINE_STATE_BENCH=1`, oito lutadores, 40 helpers) o histórico caiu de 43 MB para 9 MB e o custo do netcode por quadro de 310 us para 215 us, sem contar o passo do motor. Nos celulares nada foi medido ainda: durante a luta o log traz linhas `Online perf` a cada 5 s com tempos de salvar, carregar, passo, hash e quadro inteiro, quadros acima de 16,6 ms e memória do histórico. O protocolo foi para 22 porque a função de hash mudou. Detalhes em `STATE_AUDIT.md`.
+
 Os testes de `tests/rollback` usam uma luta de brinquedo deterministica (`tests/rollback/toysim.c`) com dois lutadores, projeteis, helpers, transicao de round, relogio, camera e gerador aleatorio. **Eles validam o algoritmo, nao a luta real do MugenA.**
 
-- `rollback_tests`: mesma luta de 900 quadros com comandos na hora e com atraso/jitter de 1 a 6 ticks, com delay de entrada, e com atraso maior que o historico (a sessao espera, nao diverge). Compara o hash do estado por quadro com a execucao de referencia e informa o primeiro quadro divergente. Rollbacks cobrem quadros com projeteis/helpers e a transicao de round. Controle negativo: um snapshot sem os projeteis e detectado (primeiro quadro divergente: 3). Verifica que `replay=1` e passado exatamente nos quadros reexecutados.
+- `rollback_tests`: mesma luta de 900 quadros com comandos na hora e com atraso/jitter de 1 a 6 ticks, com delay de entrada, e com atraso maior que o historico (a sessao espera, nao diverge). Compara o hash do estado por quadro com a execucao de referencia e informa o primeiro quadro divergente. Rollbacks cobrem quadros com projeteis/helpers e a transicao de round. Também cobre hash esparso, contadores de tempo e snapshots por diferença (estado grande de tamanho variável, rollbacks de todas as profundidades, bytes restaurados idênticos). Controle negativo: um snapshot sem os projeteis e detectado (primeiro quadro divergente: 3). Verifica que `replay=1` e passado exatamente nos quadros reexecutados.
 - `group_tests` usa sockets UDP locais com três a oito participantes. Verifica a liberação de vaga, escolha de personagens, incompatibilidade de arquivos, recuperação de pacotes perdidos, pausa de rede, hashes após 320 quadros, revanche e nova seleção. Também cobre o resync em grupo: uma corrupção pontual reparada pelo replay, uma divergência que se repete no replay e exige o estado do host em vários pacotes, e um estado instalado errado, que encerra a partida, e a perda do histórico comum, que força a transferência direta.
 - `netplay_tests`: handshake; perda de ate 30%, duplicacao de ate 30%, reordenacao e latencia de ate 80 ms; mensagens de incompatibilidade (motor, regras, arquivos compartilhados, cenario, personagem, largura logica, conteudo ausente); retomada após 72 s de suspensão simulada, interrupção de rede nos dois lados e saída voluntária; atraso de 700 ms (mostra "aguardando"); desync forcado (informa o intervalo de checkpoints onde divergiu); partida completa por sockets UDP reais em 127.0.0.1.
 
@@ -160,7 +162,7 @@ Testes automatizados cobrem mosaicos RGB, lacunas reais em RGBA, animações com
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 21 recupera divergências transitórias em LAN e EOS, inclusive em salas com três ou mais aparelhos.
+O host via EOS escolhe o atraso durante a seleção. O protocolo 22 recupera divergências transitórias em LAN e EOS, inclusive em salas com três ou mais aparelhos.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -292,7 +294,7 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize todos os aparelhos para o protocolo 21. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize todos os aparelhos para o protocolo 22. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
 O histórico cobre 32 quadros. Os buffers são dimensionados conforme o estado salvo e reutilizados durante a luta. As tabelas de projéteis, efeitos e IA gravam apenas os itens ocupados. O `mugen.log` registra o total alocado em `rollback history`, os bytes de snapshots salvos e o espaço temporário (`scratch`).
 

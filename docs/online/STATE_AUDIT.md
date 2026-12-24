@@ -53,6 +53,35 @@ controller waits, announcements, hit animations, projectile ownership and 3D
 morph/material restoration. Render-only cache changes leave the shared hash
 unchanged. These tests do not launch a complete match with third-party assets.
 
+Performance (4v4, measured on a PC; see "4v4 cost" below): the state hash reads
+four bytes per step and is computed only on checkpoint frames (`f % 16` is 0 or
+15, the only frames the protocols compare; `RbSession.hash_sparse`). The history
+stores each frame as the byte differences from the previous one, with a full copy
+every 8 frames (`RbSession.delta_snapshots`), so memory no longer grows with
+helper slots and fighters that did not change. Replays hash the same frames.
+The per-frame desync trace still records state, life, power and input on every
+frame, but its hash only on checkpoint frames.
+
+### 4v4 cost
+
+`ONLINE_STATE_BENCH=1 data/MugenA/online_state_tests` (build `tests/simul` in
+Release) runs eight fighters plus 40 active helpers, six projectiles each, 30
+Explods and AI tables. On the development PC (-O3, one core) a snapshot is 1.04 MB
+and: save 70 us, load 80 us, hash 135 us, export 30 us. Netcode cost per frame
+without the engine step: 310 us and 43 MB of history with the old byte-wise hash
+and full snapshots; 110 us with the faster hash and sparse hashing; 215 us and 9 MB
+with deltas. The delta encode costs about 100 us per frame to save 34 MB. A phone
+is several times slower than this PC: the engine step and its replays, not these
+numbers, are expected to dominate, and this still has to be measured on devices.
+In a fight, `Online perf` lines in the log (every 5 s) give the average, maximum
+and call count in microseconds of save, load, step, hash and the whole tick, the
+number of ticks over 16.6 ms, the memory held by the history, rollbacks and
+replayed frames. Send those lines from the weakest phone with eight fighters.
+
+Considered and not done: skipping the copy of inactive helper slots. It would save
+about 10 KB per idle slot per frame, but it relies on `Helper_Create` resetting
+every field, which cannot be verified here.
+
 The 32-frame history reuses buffers sized to the bytes saved. It retains
 the slot metadata and copies occupied entries in projectile, AI and effect
 tables. A single scratch buffer handles growth. No textures, geometry or

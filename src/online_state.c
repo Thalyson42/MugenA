@@ -533,10 +533,19 @@ int OnlineState_Load(const void *buf, size_t len)
 /* ---------------------------------------------------------------- hash */
 
 typedef struct { uint32_t h; } Hs;
-static void H(Hs *s, const void *d, size_t n)
+/* Four bytes per multiply (the byte-wise FNV it replaces spent most of a 4v4 frame's hashing time on the
+ * multiplier's latency). Words are read little-endian so every supported device agrees. */
+static inline void H(Hs *s, const void *d, size_t n)
 {
     const uint8_t *b = (const uint8_t *)d;
-    while (n--) { s->h ^= *b++; s->h *= 16777619u; }
+    uint32_t h = s->h;
+    for (; n >= 4; n -= 4, b += 4) {
+        uint32_t w = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+        h = (h ^ w) * 0x9E3779B1u;
+        h ^= h >> 15;
+    }
+    for (; n; --n, ++b) { h ^= *b; h *= 16777619u; }
+    s->h = h;
 }
 #ifdef ONLINE_STATE_DEBUG
 #include <stdio.h>

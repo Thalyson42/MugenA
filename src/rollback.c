@@ -5,6 +5,29 @@
 
 #define SLOT(f) ((f) % RB_INPUT_CAP)
 
+static uint32_t PerfBegin(const RbSession *s) { return s->clock_us ? s->clock_us() : 0; }
+static void PerfEnd(RbSession *s, int what, uint32_t begin)
+{
+    if (!s->clock_us) return;
+    uint32_t us = s->clock_us() - begin;
+    s->perf.count[what]++;
+    s->perf.total_us[what] += us;
+    if (us > s->perf.max_us[what]) s->perf.max_us[what] = us;
+}
+
+size_t Rb_MemoryBytes(const RbSession *s)
+{
+    size_t n = s->peak_used * (1 + (s->prev != NULL) + (s->work != NULL));  /* scratch, prev, work */
+    for (int i = 0; i < RB_SNAP_RING; ++i) n += s->snap[i].capacity;
+    return n;
+}
+
+void Rb_PerfTake(RbSession *s, RbPerf *out)
+{
+    *out = s->perf;
+    memset(&s->perf, 0, sizeof(s->perf));
+}
+
 int Rb_Init(RbSession *s, const RbCallbacks *cb, int local, int max_prediction, int delay)
 {
     return Rb_InitGroup(s, cb, local, RB_PLAYERS, max_prediction, delay);
@@ -59,10 +82,13 @@ void Rb_Free(RbSession *s)
     if (s != NULL) {
         free(s->scratch);
         s->scratch = NULL;
-        for (int i = 0; i < RB_MAX_SNAPSHOTS; ++i) {
+        for (int i = 0; i < RB_SNAP_RING; ++i) {
             free(s->snap[i].data);
             s->snap[i].data = NULL;
         }
+        free(s->prev);
+        free(s->work);
+        s->prev = s->work = NULL;
     }
 }
 
@@ -149,13 +175,177 @@ static void Rb_Collect(RbSession *s, int32_t f, RbInput out[RB_MAX_PLAYERS])
     }
 }
 
+
+/* ---- delta snapshots ----------------------------------------------------------------------------------
+ * Stream: u32 new size, then repeated (varint skip, varint literal length, literal bytes). "skip" bytes equal the
+ * previous state at the same offset; the stream ends after the last literal. Bytes past the previous state's end
+ * are always literals. A delta is applied in place over the previous state. */
+static size_t PutVar(uint8_t *out, size_t pos, size_t cap, size_t v)
+{
+    do {
+        if (pos >= cap) return (size_t)-1;
+        out[pos++] = (uint8_t)((v & 0x7f) | (v > 0x7f ? 0x80 : 0));
+        v >>= 7;
+    } while (v);
+    return pos;
+}
+
+static int GetVar(const uint8_t *in, size_t *pos, size_t end, size_t *v)
+{
+    size_t r = 0;
+    int shift = 0;
+    for (;;) {
+        if (*pos >= end || shift > 28) return 0;
+        uint8_t b = in[(*pos)++];
+        r |= (size_t)(b & 0x7f) << shift;
+        if (!(b & 0x80)) break;
+        shift += 7;
+    }
+    *v = r;
+    return 1;
+}
+
+/* Returns the stream size, or 0 when it would not fit in `cap` (the caller then stores a full copy). */
+static size_t DeltaEncode(const uint8_t *prev, size_t pn, const uint8_t *cur, size_t cn, uint8_t *out, size_t cap)
+{
+    size_t pos = 4, i = 0;
+    if (cap < 4) return 0;
+    out[0] = (uint8_t)cn; out[1] = (uint8_t)(cn >> 8); out[2] = (uint8_t)(cn >> 16); out[3] = (uint8_t)(cn >> 24);
+    while (i < cn) {
+        size_t start = i;
+        while (i + 8 <= cn && i + 8 <= pn) {          /* equal run, eight bytes at a time */
+            uint64_t a, b;
+            memcpy(&a, prev + i, 8); memcpy(&b, cur + i, 8);
+            if (a != b) break;
+            i += 8;
+        }
+        while (i < cn && i < pn && prev[i] == cur[i]) ++i;
+        if (i >= cn) break;                           /* the rest equals the previous state */
+        size_t skip = i - start, lit = i, run = 0;
+        while (i < cn) {                              /* literal run: ends at 16 equal bytes in a row */
+            if (i < pn && prev[i] == cur[i]) {
+                if (++run >= 16) break;
+            } else {
+                run = 0;
+            }
+            ++i;
+        }
+        size_t end = i < cn ? i + 1 - run : cn - run;  /* the equal bytes at the end are not literals */
+        size_t len = end - lit;
+        i = end;
+        pos = PutVar(out, pos, cap, skip);
+        if (pos == (size_t)-1) return 0;
+        pos = PutVar(out, pos, cap, len);
+        if (pos == (size_t)-1 || len > cap - pos) return 0;
+        memcpy(out + pos, cur + lit, len);
+        pos += len;
+    }
+    return pos;
+}
+
+/* Applies a delta over `buf` (holding the previous state, capacity `cap`). */
+static int DeltaApply(uint8_t *buf, size_t cap, const uint8_t *d, size_t dn, size_t *size)
+{
+    size_t pos = 4, at = 0, cn;
+    if (dn < 4) return 0;
+    cn = (size_t)d[0] | (size_t)d[1] << 8 | (size_t)d[2] << 16 | (size_t)d[3] << 24;
+    if (cn > cap) return 0;
+    while (pos < dn) {
+        size_t skip, len;
+        if (!GetVar(d, &pos, dn, &skip) || !GetVar(d, &pos, dn, &len)) return 0;
+        if (skip > cn - at || len > cn - at - skip || len > dn - pos) return 0;
+        at += skip;
+        memcpy(buf + at, d + pos, len);
+        at += len; pos += len;
+    }
+    *size = cn;
+    return 1;
+}
+
+#define RING(s) ((s)->delta_snapshots ? RB_SNAP_RING : RB_MAX_SNAPSHOTS)
+
+static int SaveDelta(RbSession *s, int32_t frame)
+{
+    size_t used, need;
+    int slot = frame % RING(s);
+    int full;
+    if (!s->prev) {
+        s->prev = malloc(s->state_size);
+        s->work = malloc(s->state_size);
+        s->prev_frame = -1;
+        if (!s->prev || !s->work) return 0;
+    }
+    used = s->cb.save(s->cb.user, s->scratch, s->state_size);
+    if (!used || used > s->state_size) return 0;
+    if (used > s->peak_used) s->peak_used = used;
+    full = frame % RB_DELTA_KEY == 0 || s->prev_frame != frame - 1;
+    need = used;
+    if (!full) {
+        need = DeltaEncode(s->prev, s->prev_size, s->scratch, used, s->work, used - used / 4);
+        if (!need) { full = 1; need = used; }
+    }
+    if (s->snap[slot].capacity < need || s->snap[slot].capacity > need * 2 + 4096) {
+        size_t capacity = full ? need + need / 16 : need + need / 4 + 256;
+        uint8_t *data = realloc(s->snap[slot].data, capacity);
+        if (!data) return 0;
+        s->snap[slot].data = data;
+        s->snap[slot].capacity = capacity;
+    }
+    memcpy(s->snap[slot].data, full ? s->scratch : s->work, need);
+    s->snap[slot].size = need;
+    s->snap[slot].raw_size = used;
+    s->snap[slot].delta = !full;
+    s->snap[slot].frame = frame;
+    uint8_t *t = s->prev; s->prev = s->scratch; s->scratch = t;   /* the state just saved is the next delta's base */
+    s->prev_size = used;
+    s->prev_frame = frame;
+    return 1;
+}
+
+/* Decodes frame `frame` into s->work. */
+static int DecodeSnapshot(RbSession *s, int32_t frame, size_t *size)
+{
+    int32_t base = frame;
+    if (s->prev && s->prev_frame == frame) {
+        memcpy(s->work, s->prev, s->prev_size);
+        *size = s->prev_size;
+        return 1;
+    }
+    while (base >= 0 && frame - base <= RB_DELTA_KEY) {
+        int slot = base % RB_SNAP_RING;
+        if (s->snap[slot].frame != base || !s->snap[slot].size) return 0;
+        if (!s->snap[slot].delta) break;
+        --base;
+    }
+    if (base < 0 || frame - base > RB_DELTA_KEY || s->snap[base % RB_SNAP_RING].delta) return 0;
+    int slot = base % RB_SNAP_RING;
+    if (!s->work || s->snap[slot].size > s->state_size) return 0;
+    memcpy(s->work, s->snap[slot].data, s->snap[slot].size);
+    *size = s->snap[slot].raw_size;
+    for (int32_t f = base + 1; f <= frame; ++f) {
+        slot = f % RB_SNAP_RING;
+        if (!DeltaApply(s->work, s->state_size, s->snap[slot].data, s->snap[slot].size, size)) return 0;
+    }
+    return *size == s->snap[frame % RB_SNAP_RING].raw_size;
+}
+
+static int Rb_SaveFrameTimed(RbSession *s, int32_t frame);
 static int Rb_SaveFrame(RbSession *s, int32_t frame)
 {
+    uint32_t t = PerfBegin(s);
+    int ok = Rb_SaveFrameTimed(s, frame);
+    PerfEnd(s, RB_PERF_SAVE, t);
+    return ok;
+}
+static int Rb_SaveFrameTimed(RbSession *s, int32_t frame)
+{
+    if (s->delta_snapshots) return SaveDelta(s, frame);
     int slot = frame % RB_MAX_SNAPSHOTS;
     size_t used = 0;
     if (s->snap[slot].capacity) {
         used = s->cb.save(s->cb.user, s->snap[slot].data, s->snap[slot].capacity);
         if (used && used <= s->snap[slot].capacity) {
+            if (used > s->peak_used) s->peak_used = used;
             s->snap[slot].size = used;
             s->snap[slot].frame = frame;
             return 1;
@@ -164,6 +354,7 @@ static int Rb_SaveFrame(RbSession *s, int32_t frame)
     }
     used = s->cb.save(s->cb.user, s->scratch, s->state_size);
     if (!used || used > s->state_size) return 0;
+    if (used > s->peak_used) s->peak_used = used;
     if (used > s->snap[slot].capacity) {
         size_t headroom = used / 4;
         size_t capacity = headroom < s->state_size - used ? used + headroom : s->state_size;
@@ -180,9 +371,18 @@ static int Rb_SaveFrame(RbSession *s, int32_t frame)
 
 static int Rb_LoadFrame(RbSession *s, int32_t frame)
 {
-    int slot = frame % RB_MAX_SNAPSHOTS;
-    if (s->snap[slot].frame == frame && s->snap[slot].size &&
-        s->cb.load(s->cb.user, s->snap[slot].data, s->snap[slot].size)) return 1;
+    int slot = frame % RING(s);
+    uint32_t t = PerfBegin(s);
+    size_t raw = 0;
+    int ok;
+    if (s->delta_snapshots)
+        ok = s->snap[slot].frame == frame && s->snap[slot].size && DecodeSnapshot(s, frame, &raw) &&
+             s->cb.load(s->cb.user, s->work, raw);
+    else
+        ok = s->snap[slot].frame == frame && s->snap[slot].size &&
+             s->cb.load(s->cb.user, s->snap[slot].data, s->snap[slot].size);
+    PerfEnd(s, RB_PERF_LOAD, t);
+    if (ok) return 1;
     s->snapshot_failed = 1;
     return 0;
 }
@@ -197,11 +397,19 @@ static int Rb_RunFrame(RbSession *s, int32_t f, int replay)
         return 0;
     }
     Rb_Collect(s, f, in);
+    uint32_t t = PerfBegin(s);
     s->cb.step(s->cb.user, in, replay);
+    PerfEnd(s, RB_PERF_STEP, t);
     if (s->export_state && replay && f == s->export_frame)
         s->exported_count = s->export_state(s->cb.user, s->exported, sizeof(s->exported) / sizeof(s->exported[0]));
+    if (s->hash_sparse && !RB_IS_CHECKPOINT_FRAME(f)) {
+        s->hash_tag[h] = -1;
+        return 1;
+    }
+    t = PerfBegin(s);
     s->hash_tag[h] = f;
     s->hash_val[h] = s->cb.hash(s->cb.user);
+    PerfEnd(s, RB_PERF_HASH, t);
     return 1;
 }
 
@@ -305,7 +513,19 @@ int Rb_ApplyHostState(RbSession *s, int32_t frame, uint32_t expected, const uint
     return 1;
 }
 
+static int Rb_AdvanceTimed(RbSession *s);
 int Rb_Advance(RbSession *s)
+{
+    uint32_t t = PerfBegin(s);
+    int result = Rb_AdvanceTimed(s);
+    if (s->clock_us && result != RB_STALL) {
+        PerfEnd(s, RB_PERF_ADVANCE, t);
+        if (s->clock_us() - t > 16667u) s->perf.over_budget++;
+    }
+    return result;
+}
+
+static int Rb_AdvanceTimed(RbSession *s)
 {
     if (s->snapshot_failed) return RB_ERR_SNAPSHOT;
     if (s->first_bad >= 0 &&

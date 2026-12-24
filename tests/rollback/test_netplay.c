@@ -14,6 +14,7 @@ static uint32_t ref_hash[FRAMES + 8];
 static int failures;
 #define CHECK(c, ...) do { if (!(c)) { failures++; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+static int hash_sparse_mode = 1;
 static uint32_t now_ms;
 static uint32_t rnd_state = 99;
 static uint32_t Rnd(void) { rnd_state = rnd_state * 1664525u + 1013904223u; return rnd_state >> 8; }
@@ -112,6 +113,8 @@ static void PeerTick(Peer *p)
         p->toy.st.rng_lo = p->np.cfg.seed;
         p->cb = Toy_Callbacks(&p->toy);
         if (Rb_Init(&p->rb, &p->cb, p->player, p->np.cfg.max_prediction, p->np.cfg.delay) != RB_OK) exit(2);
+        p->rb.hash_sparse = hash_sparse_mode;
+        p->rb.delta_snapshots = 1;
         Np_Attach(&p->np, &p->rb, now_ms);
         p->rb_ready = 1;
     }
@@ -380,6 +383,7 @@ static void TestDesync(void)
             CHECK(h.np.last_cp_checked >= 320 && g.np.last_cp_checked >= 320, "checkpoints stopped at %d/%d", h.np.last_cp_checked, g.np.last_cp_checked);
             for (int f = 100; f <= 320; ++f) {
                 uint32_t hh, gh;
+                if (!RB_IS_CHECKPOINT_FRAME(f)) continue;
                 CHECK(Rb_FrameHash(&h.rb, f, &hh) && Rb_FrameHash(&g.rb, f, &gh) &&
                       hh == ref_hash[f] && gh == hh, "recovered state differs at %d", f);
             }
@@ -442,7 +446,7 @@ static void TestHostState(void)
         CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING &&
               h.np.last_cp_checked >= 300 && g.np.last_cp_checked >= 300, "no progress after transfer");
         uint32_t a, b;
-        CHECK(Rb_FrameHash(&h.rb, 300, &a) && Rb_FrameHash(&g.rb, 300, &b) && a == b, "state diverged");
+        CHECK(Rb_FrameHash(&h.rb, 304, &a) && Rb_FrameHash(&g.rb, 304, &b) && a == b, "state diverged");
         Release(&h); Release(&g);
     }
 }
@@ -473,7 +477,7 @@ static void TestHostStateWithoutHistory(void)
     CHECK(h.np.host_recoveries == 1 && g.np.host_recoveries == 1, "host recovery count");
     CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING && h.np.last_cp_checked >= 300, "no progress");
     uint32_t a, b;
-    CHECK(Rb_FrameHash(&h.rb, 300, &a) && Rb_FrameHash(&g.rb, 300, &b) && a == b, "state diverged");
+    CHECK(Rb_FrameHash(&h.rb, 304, &a) && Rb_FrameHash(&g.rb, 304, &b) && a == b, "state diverged");
     Release(&h); Release(&g);
 }
 

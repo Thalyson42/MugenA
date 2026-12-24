@@ -94,6 +94,7 @@ static void Inputs(int humans)
         RbCallbacks cb = {&sim[i],Size,Save,Load,Step,Hash};
         int seat = np[i].group.count ? np[i].group.seat : !!i;
         CHECK(!Rb_InitGroup(&rb[i],&cb,seat,humans,8,np[i].cfg.delay));
+        rb[i].delta_snapshots = 1; rb[i].hash_sparse = 1;
         Np_Attach(&np[i], &rb[i], now);
     }
     for (int t = 0; t < 165; ++t) {
@@ -109,11 +110,11 @@ static void Inputs(int humans)
         }
     }
     uint32_t reference;
-    CHECK(Rb_FrameHash(&rb[0],99,&reference));
+    CHECK(Rb_FrameHash(&rb[0],95,&reference));
     for (int i = 0; i < 9; ++i) {
         if (!sock[i] || room[i].phase != LOBBY_PLAY) continue;
         uint32_t hash;
-        CHECK(rb[i].confirmed >= 99 && Rb_FrameHash(&rb[i],99,&hash) && hash == reference);
+        CHECK(rb[i].confirmed >= 95 && Rb_FrameHash(&rb[i],95,&hash) && hash == reference);
         Rb_Free(&rb[i]);
     }
 }

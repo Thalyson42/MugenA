@@ -149,6 +149,8 @@ static void Run(int mode, int players, int mismatch)
                 if (s->state == NP_PLAYING && !s->rb) {
                     RbCallbacks cb = { &sim[i], Size, Save, Load, Step, Hash };
                     CHECK(!Rb_InitGroup(&rb[i], &cb, i, players, 8, cfg.delay));
+                    rb[i].hash_sparse = 1;
+                    rb[i].delta_snapshots = 1;
                     rb[i].finished = Finished;
                     if (fault) {
                         if (!i) rb[i].export_state = Export;
