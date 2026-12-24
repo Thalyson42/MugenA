@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 19
+#define NP_PROTO_VERSION 20
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
@@ -73,7 +73,9 @@ static inline int Np_RosterIndex(int mode, int team, int slot)
 #define NP_NAME_LEN 32
 #define NP_MAX_PACKET 512
 #define NP_STATE_CHUNK_WORDS ((NP_MAX_PACKET - 28) / 4)
-#define NP_STATE_CHUNKS ((RB_RECOVERY_WORDS + NP_STATE_CHUNK_WORDS - 1) / NP_STATE_CHUNK_WORDS)
+/* Group packets carry a 24-byte header and 20 bytes of recovery fields, so their chunks are slightly smaller. */
+#define NP_GROUP_CHUNK_WORDS ((NP_MAX_PACKET - 44) / 4)
+#define NP_STATE_CHUNKS ((RB_RECOVERY_WORDS + NP_GROUP_CHUNK_WORDS - 1) / NP_GROUP_CHUNK_WORDS)
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
 #define NP_REMATCH_MS 30000u
 #define NP_RESEND_MS 100
@@ -186,6 +188,11 @@ typedef struct NpGroup {
     uint32_t hash[8];
     int ping[8];
     NpPick picks[8];
+    /* Host: the hash of a guest that differs from the host's own starts one recovery at a time for that seat
+     * (rec_seat, 0 = none). good[] is the last checkpoint frame verified equal for each guest (0 = none yet). */
+    int32_t good[8];
+    int rec_seat;
+    uint32_t rec_sent;
 } NpGroup;
 
 static inline int Np_Seats(int mode)

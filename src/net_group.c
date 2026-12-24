@@ -5,8 +5,9 @@
 #include "netplay.h"
 #include <string.h>
 
-enum { WAIT = 1, PICK, CONFIG, READY, START, INPUT, VOTE, ERROR, LEAVE };
-enum { HEADER = 24, PICK_BYTES = 26, ROWS = 24 };
+enum { WAIT = 1, PICK, CONFIG, READY, START, INPUT, VOTE, ERROR, LEAVE, RECOVER, RECOVERED, STATE };
+enum { HEADER = 24, PICK_BYTES = 26, ROWS = 24, RECOVERY_BYTES = 16, STATE_HEAD = RECOVERY_BYTES + 4 };
+_Static_assert(HEADER + STATE_HEAD + 4*NP_GROUP_CHUNK_WORDS <= NP_MAX_PACKET, "group state chunk");
 _Static_assert(HEADER + 16 + ROWS*RB_MAX_PLAYERS*2 <= NP_MAX_PACKET, "group input packet");
 _Static_assert(HEADER + PICK_BYTES*RB_MAX_PLAYERS <= NP_MAX_PACKET, "group selection packet");
 
@@ -135,6 +136,7 @@ static void Restart(NpSession *s, uint32_t now)
     s->session_id = Next(s->session_id);
     s->cfg.seed = s->cfg.seed * 1664525u + 1013904223u;
     s->accepted = s->peer_accepted = s->peer_ts_valid = s->reselect = s->stalled = 0;
+    s->resyncing = s->transferring = s->recovery_wait_frame = 0;
     s->last_cp_checked = -1;
     s->next_match_hash = 0;
     s->state = select ? NP_SELECT : NP_PLAYING;
@@ -198,15 +200,55 @@ int NpGroup_Delivered(const NpSession *s)
     return 1;
 }
 
-static void SendTo(NpSession *s, int dest, int kind, uint32_t now)
+static int Begin(NpSession *s, int dest, int kind, uint32_t now, uint8_t *b)
 {
     NpGroup *g = &s->group;
-    uint8_t b[NP_MAX_PACKET] = {'M','G',NP_PROTO_VERSION,kind};
+    memset(b, 0, HEADER);
+    b[0] = 'M'; b[1] = 'G'; b[2] = NP_PROTO_VERSION; b[3] = kind;
     Put(b+4, s->session_id);
     b[8] = s->is_host ? dest : g->seat; b[9] = g->count;
     b[10] = s->cfg.mode; b[11] = kind == INPUT ? (unsigned)s->stalled : g->members;
     Put(b+12, ++g->sequence); Put(b+16, now); Put(b+20, g->echo[dest]);
-    int n = HEADER;
+    return HEADER;
+}
+
+static void Emit(NpSession *s, int dest, const uint8_t *b, int n)
+{
+    if (s->is_host) s->group.routes.send(s->tr.user, dest, b, n);
+    else s->tr.send(s->tr.user, b, n);
+    ++s->stats.sent;
+}
+
+/* The incident being recovered: base and frame are checkpoint frames, then the
+ * hash of the base and the sender's hash of the frame after replay. */
+static void PutRecovery(const NpSession *s, uint8_t *p)
+{
+    Put(p, (uint32_t)s->recovery_base); Put(p+4, (uint32_t)s->recovery_frame);
+    Put(p+8, s->recovery_base_hash); Put(p+12, s->recovery_hash);
+}
+
+/* The host's corrected state for the guest, in chunks. Lost chunks are repeated with the incident. */
+static void SendState(NpSession *s, int dest, uint32_t now)
+{
+    int total = s->rb->exported_count;
+    if (total <= 0 || total > RB_RECOVERY_WORDS) return;
+    for (int offset = 0; offset < total; offset += NP_GROUP_CHUNK_WORDS) {
+        uint8_t b[NP_MAX_PACKET];
+        int n = Begin(s, dest, STATE, now, b);
+        int end = total - offset > NP_GROUP_CHUNK_WORDS ? offset + NP_GROUP_CHUNK_WORDS : total;
+        PutRecovery(s, b+n); n += RECOVERY_BYTES;
+        b[n++] = (uint8_t)total; b[n++] = (uint8_t)(total >> 8);
+        b[n++] = (uint8_t)offset; b[n++] = (uint8_t)(offset >> 8);
+        for (int i = offset; i < end; ++i, n += 4) Put(b+n, s->rb->exported[i]);
+        Emit(s, dest, b, n);
+    }
+}
+
+static void SendTo(NpSession *s, int dest, int kind, uint32_t now)
+{
+    NpGroup *g = &s->group;
+    uint8_t b[NP_MAX_PACKET];
+    int n = Begin(s, dest, kind, now, b);
     if (kind == PICK) {
         if (s->is_host) {
             for (int i = 0; i < g->count; ++i, n += PICK_BYTES) Encode(b+n, &g->picks[i]);
@@ -222,10 +264,172 @@ static void SendTo(NpSession *s, int dest, int kind, uint32_t now)
     } else if (kind == ERROR) {
         Put(b+n, s->mismatch); n += 4;
         Put(b+n, s->desync_frame); n += 4;
+    } else if (kind == RECOVER || kind == RECOVERED) {
+        PutRecovery(s, b+n); n += RECOVERY_BYTES;
     }
-    if (s->is_host) g->routes.send(s->tr.user, dest, b, n);
-    else s->tr.send(s->tr.user, b, n);
-    ++s->stats.sent;
+    Emit(s, dest, b, n);
+}
+
+/* ---- Resync. The host is the reference: it compares each guest's checkpoint hash with its own and recovers
+ * one guest at a time. Both replay from the last checkpoint they shared; if the hashes still differ the
+ * host sends its state for that frame. The other guests keep sending inputs and simply wait at the horizon. */
+static void GroupDesync(NpSession *s, int32_t base, int32_t frame, const char *reason)
+{
+    s->desync_reason = reason;
+    s->desync_after = base;
+    s->desync_frame = frame;
+    s->resyncing = s->transferring = 0;
+    s->group.rec_seat = 0;
+    s->state = NP_DESYNC;
+}
+
+/* Restore `base`, replay the confirmed inputs up to `frame` and keep the hashes of both. */
+static int StartReplay(NpSession *s, int32_t base, int32_t frame, uint32_t now)
+{
+    RbSession *rb = s->rb;
+    if (base <= 0 || base >= frame || (frame + 1) % NP_CHECKPOINT_EVERY ||
+        !Rb_FrameHash(rb, base, &s->recovery_base_hash) || !Rb_Recover(rb, base, frame) ||
+        !Rb_FrameHash(rb, frame, &s->recovery_hash)) return 0;
+    s->transferring = 0;
+    s->transfer_words = s->transfer_chunks = 0;
+    memset(s->transfer_seen, 0, sizeof(s->transfer_seen));
+    ++s->resync_attempts;
+    s->resyncing = 1;
+    s->recovery_wait_frame = 0;
+    s->recovery_base = base;
+    s->recovery_frame = frame;
+    s->recovery_started = now;
+    return 1;
+}
+
+static void HostRecover(NpSession *s, int seat, int32_t frame, uint32_t now)
+{
+    NpGroup *g = &s->group;
+    if (!StartReplay(s, g->good[seat], frame, now)) {
+        GroupDesync(s, g->good[seat], frame, "local replay unavailable");
+        return;
+    }
+    g->rec_seat = seat;
+    SendTo(s, seat, RECOVER, now);
+    g->rec_sent = now;
+}
+
+static void HostIncident(NpSession *s, uint32_t now)
+{
+    NpGroup *g = &s->group;
+    if (now - s->recovery_started >= NP_RECOVERY_TIMEOUT_MS) {
+        GroupDesync(s, s->recovery_base, s->recovery_frame,
+                    s->transferring ? "host state timed out" : "replay agreement timed out");
+        return;
+    }
+    if (now - g->rec_sent < NP_RESEND_MS) return;
+    g->rec_sent = now;
+    if (s->transferring) SendState(s, g->rec_seat, now);
+    else SendTo(s, g->rec_seat, RECOVER, now);
+}
+
+/* The guest answered with the hash of its own replay (or, after a transfer, the host's hash). */
+static void HostRecovered(NpSession *s, int from, const uint8_t *p, uint32_t now)
+{
+    NpGroup *g = &s->group;
+    int32_t base = (int32_t)Get(p), frame = (int32_t)Get(p+4);
+    if (from != g->rec_seat || !s->resyncing || base != s->recovery_base || frame != s->recovery_frame) return;
+    if (Get(p+8) != s->recovery_base_hash) {
+        GroupDesync(s, base, frame, "recovery base hash differs");
+        return;
+    }
+    if (Get(p+12) == s->recovery_hash) {
+        if (s->transferring) ++s->host_recoveries;
+        g->good[from] = frame;
+        g->checkpoint[from] = 0;        /* hashes sent before the correction are stale */
+        g->rec_seat = 0;
+        s->resyncing = s->transferring = 0;
+        ++s->resync_successes;
+        return;
+    }
+    if (s->transferring) return;        /* an answer to the replay, delayed past the start of the transfer */
+    if (s->rb->exported_count <= 0 || s->rb->exported_count > RB_RECOVERY_WORDS) {
+        GroupDesync(s, base, frame, "host state unavailable");
+        return;
+    }
+    s->transferring = 1;
+    s->recovery_started = now;
+    ++s->resync_attempts;
+    SendState(s, from, now);
+    g->rec_sent = now;
+}
+
+/* Guest: the host proposes (base, frame, its hash). Repeated proposals are answered again. */
+static void GuestRecover(NpSession *s, const uint8_t *p, uint32_t now)
+{
+    int32_t base = (int32_t)Get(p), frame = (int32_t)Get(p+4);
+    uint32_t base_hash = Get(p+8), host_hash = Get(p+12);
+    if (base <= 0 || base >= frame || (frame + 1) % NP_CHECKPOINT_EVERY) return;
+    if (!s->resyncing) {
+        if (frame <= s->last_cp_checked) {
+            /* The reply may have been lost: repeat it for the incident we already finished. */
+            if (frame == s->recovery_frame && base == s->recovery_base) SendTo(s, 0, RECOVERED, now);
+            return;
+        }
+        if (frame > s->rb->confirmed) return;   /* the inputs are still on the way: the host repeats */
+        if (!StartReplay(s, base, frame, now)) {
+            GroupDesync(s, base, frame, "local replay unavailable");
+            return;
+        }
+    } else if (base != s->recovery_base || frame != s->recovery_frame) return;
+    if (s->recovery_base_hash != base_hash) {
+        GroupDesync(s, base, frame, "recovery base hash differs");
+        return;
+    }
+    if (s->recovery_hash == host_hash) {
+        s->resyncing = 0;
+        s->last_cp_checked = frame;
+        ++s->resync_successes;
+    }
+    SendTo(s, 0, RECOVERED, now);
+}
+
+/* Guest: one chunk of the host's state. Apply only a complete set for this incident. */
+static void GuestState(NpSession *s, const uint8_t *p, int n, uint32_t now)
+{
+    int32_t base = (int32_t)Get(p), frame = (int32_t)Get(p+4);
+    uint32_t base_hash = Get(p+8), host_hash = Get(p+12);
+    unsigned total = p[16] | (p[17] << 8), offset = p[18] | (p[19] << 8);
+    int words = (n - STATE_HEAD) / 4;
+    if (n < STATE_HEAD || (n - STATE_HEAD) % 4) return;
+    if (!s->resyncing) {
+        /* already corrected: acknowledge once per burst in case our reply was lost */
+        if (!offset && frame == s->recovery_frame && base == s->recovery_base && s->recovery_hash == host_hash)
+            SendTo(s, 0, RECOVERED, now);
+        return;
+    }
+    if (base != s->recovery_base || frame != s->recovery_frame || base_hash != s->recovery_base_hash) return;
+    if (!total || total > RB_RECOVERY_WORDS || offset >= total || offset % NP_GROUP_CHUNK_WORDS) return;
+    unsigned expect = total - offset > NP_GROUP_CHUNK_WORDS ? NP_GROUP_CHUNK_WORDS : total - offset;
+    if ((unsigned)words != expect) return;
+    if (!s->transfer_words) {
+        s->transfer_words = (uint16_t)total;
+        s->transfer_hash = host_hash;
+        s->transferring = 1;
+    }
+    if (s->transfer_words != total || s->transfer_hash != host_hash) return;
+    unsigned chunk = offset / NP_GROUP_CHUNK_WORDS;
+    if (!s->transfer_seen[chunk]) {
+        for (unsigned i = 0; i < expect; ++i) s->rb->exported[offset+i] = Get(p+STATE_HEAD+4*i);
+        s->transfer_seen[chunk] = 1;
+        ++s->transfer_chunks;
+    }
+    if (s->transfer_chunks != (total + NP_GROUP_CHUNK_WORDS - 1) / NP_GROUP_CHUNK_WORDS) return;
+    if (!Rb_ApplyHostState(s->rb, frame, host_hash, s->rb->exported, s->transfer_words)) {
+        GroupDesync(s, base, frame, "host state could not be applied");
+        return;
+    }
+    s->recovery_hash = host_hash;
+    s->resyncing = 0;
+    s->last_cp_checked = frame;
+    ++s->resync_successes;
+    ++s->host_recoveries;
+    SendTo(s, 0, RECOVERED, now);
 }
 
 static void ReadConfig(NpSession *s, const uint8_t *p, int n)
@@ -295,6 +499,12 @@ static void Packet(NpSession *s, int from, const uint8_t *b, int n, uint32_t now
     } else if (kind == INPUT && s->state == NP_PLAYING) {
         if (!ReadInputs(s, from, p, n)) return;
         if (!s->is_host) s->group.host_waiting = b[11] != 0;
+    } else if (kind == RECOVER && !s->is_host && s->state == NP_PLAYING && s->rb && n == RECOVERY_BYTES) {
+        GuestRecover(s, p, now);
+    } else if (kind == STATE && !s->is_host && s->state == NP_PLAYING && s->rb) {
+        GuestState(s, p, n, now);
+    } else if (kind == RECOVERED && s->is_host && s->state == NP_PLAYING && s->rb && n == RECOVERY_BYTES) {
+        HostRecovered(s, from, p, now);
     } else if (kind == VOTE && n == 6) {
         if (s->state == NP_PLAYING && s->is_host && s->rb && s->rb->finished &&
             s->rb->finished(s->rb->cb.user)) g->ack[from] = s->rb->frame;
@@ -350,15 +560,25 @@ void NpGroup_Update(NpSession *s, uint32_t now)
         }
         if (elapsed > silence) silence = elapsed;
         if (g->ping[i] > s->stats.rtt_ms) s->stats.rtt_ms = g->ping[i];
-        if (s->state == NP_PLAYING && s->rb && g->checkpoint[i] > 0 &&
+        /* Only the host compares: a guest's mismatch starts a recovery that the host drives. */
+        if (s->is_host && s->state == NP_PLAYING && s->rb && !g->rec_seat && g->checkpoint[i] > g->good[i] + 1 &&
             g->checkpoint[i] <= s->rb->confirmed+1) {
             int cp = g->checkpoint[i]-1;
             uint32_t hash;
-            if (Rb_FrameHash(s->rb, cp, &hash) && hash != g->hash[i]) {
-                s->state = NP_DESYNC;
-                s->desync_frame = cp;
-            } else s->last_cp_checked = cp;
+            if (!Rb_FrameHash(s->rb, cp, &hash)) continue;
+            if (hash != g->hash[i]) HostRecover(s, i, cp, now);
+            else g->good[i] = cp;
         }
+    }
+    if (s->is_host && s->state == NP_PLAYING && s->rb) {
+        int32_t verified = INT32_MAX;
+        for (int i = 1; i < g->count; ++i)
+            if ((g->members & (1u << i)) && g->good[i] < verified) verified = g->good[i];
+        if (verified != INT32_MAX && verified > 0) s->last_cp_checked = verified;
+        if (g->rec_seat) HostIncident(s, now);
+    } else if (!s->is_host && s->state == NP_PLAYING && s->rb && s->resyncing &&
+               now - s->recovery_started >= 2*NP_RECOVERY_TIMEOUT_MS) {
+        GroupDesync(s, s->recovery_base, s->recovery_frame, "host state timed out");
     }
     if (s->tr.connection_type) s->stats.connection = s->tr.connection_type(s->tr.user);
     unsigned others = s->is_host ? Full(g)-1 : 1;

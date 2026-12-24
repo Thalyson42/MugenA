@@ -13,6 +13,10 @@ static NpUdp *sock[8];
 static RbSession rb[8];
 static Sim sim[8];
 static int dropped;
+/* Resync scenarios, applied to guest 1: 0 none, 1 a one-off corruption (the replay repairs it), 2 a rule that
+ * differs on every replay (the host sends its state), 3 the same, but the guest installs a wrong state. */
+static int fault;
+enum { SIM_WORDS = 300 };   /* more than one state chunk */
 static unsigned packets;
 static int Lose(void *user, int dest, const void *buf, int n)
 {
@@ -46,6 +50,24 @@ static void Step(void *u, const RbInput *keys, int replay)
     Sim *v = u;
     for (int i = 0; i < v->players; ++i) v->hash = v->hash*16777619u ^ keys[i];
     ++v->frame;
+    if (fault >= 2 && v == &sim[1] && v->frame == 101) v->hash ^= 0x77;
+}
+static int Export(void *u, uint32_t *w, int capacity)
+{
+    const Sim *v = u;
+    if (capacity < SIM_WORDS) return 0;
+    w[0] = v->hash; w[1] = (uint32_t)v->frame;
+    for (int i = 2; i < SIM_WORDS; ++i) w[i] = (uint32_t)i ^ v->hash;
+    return SIM_WORDS;
+}
+static int Import(void *u, const uint32_t *w, int count)
+{
+    Sim *v = u;
+    if (count != SIM_WORDS) return 0;
+    for (int i = 2; i < count; ++i) if (w[i] != ((uint32_t)i ^ w[0])) return 0;
+    v->hash = w[0] + (fault == 3);      /* 3: a corrupt installation, which the hash check must catch */
+    v->frame = (int)w[1];
+    return 1;
 }
 static RbInput Key(int seat, int frame) { return 1 + 97*seat + 13*frame; }
 static void Run(int mode, int players, int mismatch)
@@ -105,8 +127,9 @@ static void Run(int mode, int players, int mismatch)
                 for (int j = 0; j < players; ++j) keys[j] = Key(j,f);
             Step(&expected, keys, 0);
         }
-        int reselect = mode == NP_ARCADE_3;
+        int reselect = mode == NP_ARCADE_3, injected = 0, ended = 0;
         for (int tick = 0; tick < 1100; ++tick) {
+            if (fault == 3 && ended) break;
             now += 17;
             int restarted = 0;
             for (int i = 0; i < players; ++i) {
@@ -126,10 +149,19 @@ static void Run(int mode, int players, int mismatch)
                     RbCallbacks cb = { &sim[i], Size, Save, Load, Step, Hash };
                     CHECK(!Rb_InitGroup(&rb[i], &cb, i, players, 8, cfg.delay));
                     rb[i].finished = Finished;
+                    if (fault) {
+                        if (!i) rb[i].export_state = Export;
+                        else rb[i].import_state = Import;
+                    }
                     Np_Attach(s, &rb[i], now);
+                }
+                if (fault == 1 && i == 1 && !injected && sim[1].frame == 100) {
+                    sim[1].hash ^= 0x1234;      /* corrupt the live state once */
+                    injected = 1;
                 }
                 if (s->rb && Rb_NeedsLocal(s->rb)) Rb_AddLocal(s->rb, Key(i, s->rb->next_local));
                 Np_Update(s, now);
+                if (fault == 3 && s->state == NP_DESYNC) { ++ended; continue; }
                 CHECK(s->state != NP_DESYNC && s->state != NP_DISCONNECTED && s->state != NP_MISMATCH);
                 if (!s->rb || !s->peer_ts_valid) continue;
                 CHECK(Rb_Advance(s->rb) >= 0);
@@ -143,10 +175,19 @@ static void Run(int mode, int players, int mismatch)
             }
             if (restarted == players) break;
         }
-        for (int i = 0; i < players; ++i) {
-            CHECK(peer[i].session_id == 1000);
-            Rb_Free(&rb[i]);
+        if (fault == 3) {
+            /* the wrong installation was refused: the match ends for the guest and the host */
+            CHECK(peer[1].state == NP_DESYNC && !peer[1].resync_successes);
+        } else {
+            for (int i = 0; i < players; ++i) CHECK(peer[i].session_id == 1000);
         }
+        if (fault == 1 || fault == 2) {
+            /* the host and the faulty guest recovered; the others never took part */
+            CHECK(peer[0].resync_successes >= 1 && peer[1].resync_successes >= 1);
+            CHECK(peer[0].host_recoveries == (fault == 2) && peer[1].host_recoveries == (fault == 2));
+            for (int i = 2; i < players; ++i) CHECK(!peer[i].resync_attempts && !peer[i].resync_successes);
+        }
+        for (int i = 0; i < players; ++i) Rb_Free(&rb[i]);
     }
     for (int i = 0; i < players; ++i) NpUdp_Close(sock[i]);
 }
@@ -193,6 +234,8 @@ int main(void)
     Run(NP_TURNS_4,7,0);
     Run(NP_SIMUL_4,8,0);
     Run(NP_SIMUL_2,4,1);
+    for (fault = 1; fault <= 3; ++fault) Run(NP_SIMUL_3, 5, 0);
+    fault = 0;
     CHECK(dropped > 0);
     puts("Group UDP, selection, rollback, rematch, reselect, mismatch OK");
     return 0;
