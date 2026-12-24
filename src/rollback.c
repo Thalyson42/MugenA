@@ -271,6 +271,24 @@ int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target)
     return 1;
 }
 
+/* Host: the portable state after `frame`, taken from the snapshot instead of from a replay, so it also works
+ * when the checkpoint before it is gone (a Turns fighter change drops the older snapshots). The simulation
+ * is replayed back to the present afterwards. Returns 1 with exported_count set. */
+int Rb_ExportFrame(RbSession *s, int32_t frame)
+{
+    if (!s->export_state || frame < s->history_start - 1 || frame < 0 || frame > s->confirmed || frame >= s->frame ||
+        s->frame - frame - 1 > RB_MAX_SNAPSHOTS) return 0;
+    int32_t next = frame + 1;
+    s->exported_count = 0;
+    if (next < s->frame && !Rb_LoadFrame(s, next)) return 0;
+    int count = s->export_state(s->cb.user, s->exported, sizeof(s->exported) / sizeof(s->exported[0]));
+    if (next < s->frame && !ReplayFrom(s, next)) return 0;
+    if (s->frame <= s->confirmed) return 0;
+    Rb_UpdateConfirmed(s);
+    s->exported_count = count;
+    return count > 0;
+}
+
 /* Called only while simulation is stopped for recovery. On failure the
  * session ends, so a partially corrected timeline can never resume. */
 int Rb_ApplyHostState(RbSession *s, int32_t frame, uint32_t expected, const uint32_t *words, int count)

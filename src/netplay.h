@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 20
+#define NP_PROTO_VERSION 21
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
@@ -220,6 +220,7 @@ typedef struct NpSession {
     uint32_t mismatch;          /* NP_MM_* mask when state == NP_MISMATCH */
     int resyncing;
     int transferring;
+    int recovery_direct;        /* no local replay (history gone): the host state is taken as it is */
     unsigned host_recoveries;
     unsigned resync_attempts, resync_successes;
     int32_t recovery_base, recovery_frame, recovery_wait_frame;

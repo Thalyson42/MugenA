@@ -37,8 +37,10 @@ initialization continues importing the character's learned history.
   while the fight runs.
 - Palette/render serials remain monotonic; GPU handles and local audio playback
   are not rewound. Existing replay sound suppression/recovery remains in effect.
-- A Turns fighter replacement invalidates older pointer-bearing snapshots;
-  recovery cannot cross that asset lifetime boundary.
+- A Turns fighter replacement invalidates older pointer-bearing snapshots, so
+  local replay cannot cross that asset lifetime boundary. The host instead
+  exports the portable state after the requested frame from the oldest usable
+  snapshot (`Rb_ExportFrame`) and sends it without a replay stage.
 - Character Lua constants are load-time data. Per-frame Lua callbacks, if added,
   require their own state adapter. Local console commands remain blocked online.
 
@@ -60,9 +62,18 @@ previous fixed-slot budget.
 
 Recovery first replays the local history. The host can then transfer selected
 runtime fields for matching fighters, helpers, projectiles, Explods and 2D
-background layers. Native pointers and AI tables stay local. A persistent
-difference in object identity, compiled states or other data outside that
-portable subset can still fail recovery.
+background layers. Native pointers and AI tables stay local.
+
+Structural differences are handled before the values are compared. The host
+state starts with a manifest of the helper slots. A helper alive only on the
+host is created from a `HelperRecord` (`Helper_Materialize`, parents first); a
+helper alive only on the guest is removed. The host's `player_id_next` is
+adopted. When no common history exists (Turns swap, snapshots too old) the
+guest asks for a direct transfer. Still unsupported, and ending in DESYNC as
+before: projectile, Explod or AI-table structure that differs, different
+compiled states or character files, and helpers whose parent is gone.
+`Helper_Materialize` repeats the expression-free part of `Helper_Create`; keep
+them in step. The result is always checked with the full hash.
 
 On devices, test coop with CPU opponents, Simul/Turns round changes and rematches,
 projectile/helper-heavy characters, moving-floor stages and, where available,

@@ -9,6 +9,7 @@
  */
 #include "mugen.h"
 #include "fight_extras.h"
+#include "helper_record.h"
 
 /*
  * 0x00419A50: the Helper controller. Returns the new helper, or NULL when
@@ -235,6 +236,130 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
     g = g_game;
     g->player_tick[h->index] = 1;
     g_helperCreatedFlag = 1;          /* the original used player_tick[64] (0x12688), a real player index since P16 */
+    return h;
+}
+
+/* Number of the action a state is playing (AnimState.action is a slot of the action table). */
+static int Helper_ActionNo(const AnimState *a)
+{
+    const KeyedArray *k = a->anim != NULL ? a->anim->actions : NULL;
+
+    if (k != NULL && a->action >= 0 && a->action < k->capacity) {
+        return k->slots[a->action].key2;
+    }
+    return a->action;
+}
+
+void Helper_Describe(const Player *h, HelperRecord *r)
+{
+    memset(r, 0, sizeof(*r));
+    r->parent = h->parent != NULL ? h->parent->index : (h->root != NULL ? h->root->index : 0);
+    r->id = h->id; r->helper_id = h->helper_id; r->helper_player = h->helper_player;
+    r->pal_no = h->pal_no; r->team_side = h->team_side;
+    r->ownpal = h->palfx == &h->palfx_own;
+    r->no_keyctrl = h->no_keyctrl;
+    r->state_no = h->state_no; r->prev_state_no = h->prev_state_no; r->facing = h->facing;
+    r->alive = h->alive; r->statetype = h->statetype; r->movetype = h->movetype;
+    r->physics = h->physics; r->ctrl = h->ctrl;
+    if (h->anim != NULL) {
+        r->anim_action = Helper_ActionNo(h->anim);
+        r->anim_elem = h->anim->elem_index;
+    }
+    r->xscale = h->consts.xscale; r->yscale = h->consts.yscale;
+    r->ground_back = h->consts.ground_back; r->ground_front = h->consts.ground_front;
+    r->air_back = h->consts.air_back; r->air_front = h->consts.air_front;
+    r->height = h->consts.height; r->proj_doscale = h->consts.proj_doscale;
+    r->head_pos[0] = h->consts.head_pos[0]; r->head_pos[1] = h->consts.head_pos[1];
+    r->mid_pos[0] = h->consts.mid_pos[0]; r->mid_pos[1] = h->consts.mid_pos[1];
+    r->shadowoffset = h->consts.shadowoffset;
+    memcpy(r->name, h->name, sizeof(r->name));
+    r->name[sizeof(r->name) - 1] = '\0';
+}
+
+/*
+ * Structural online recovery: the helper exists on the host but not here. This repeats the assignments of
+ * Helper_Create that do not depend on expressions, with the values the host recorded. Position, velocity,
+ * variables and timers are filled in afterwards by the normal state import. Keep it in step with Helper_Create.
+ * It touches neither player_id_next (the import adopts the host's) nor g_helperCreatedFlag.
+ */
+Player *Helper_Materialize(Player *p, int index, const HelperRecord *r)
+{
+    GameVars *g = g_game;
+    Player *h;
+
+    if (p == NULL || !p->active || index < MUGEN_FIRST_HELPER || index > g->player_slots ||
+        index >= MUGEN_PLAYERS_ARRAY || g->players[index] == NULL || g->players[index]->active) {
+        return NULL;
+    }
+    h = g->players[index];
+    h->data = p->data;
+    h->cmds = &p->data->cmds;
+    h->states = p->states;
+    Players_SetActive(index, 1);
+    h->sprites = p->sprites;
+    if (!r->ownpal) {
+        h->palfx = p->palfx;
+        h->remap = p->remap;
+        h->remap_own = *p->remap;
+    } else {
+        h->palfx = &h->palfx_own;
+        h->remap_own = *p->remap;
+        h->remap = &h->remap_own;
+    }
+    h->anim->anim = h->data->anim;
+    h->anim->sprites = h->sprites;
+    ((ProjectileList *)h->projectiles)->anim = h->data->anim;
+    ((ProjectileList *)h->projectiles)->sprites = h->sprites;
+    memcpy(h->name, r->name, sizeof(h->name));
+    h->name[sizeof(h->name) - 1] = '\0';
+    h->id = r->id;
+    h->consts = p->consts;
+    h->consts.xscale = r->xscale; h->consts.yscale = r->yscale;
+    h->consts.ground_back = r->ground_back; h->consts.ground_front = r->ground_front;
+    h->consts.air_back = r->air_back; h->consts.air_front = r->air_front;
+    h->consts.height = r->height; h->consts.proj_doscale = r->proj_doscale;
+    h->consts.head_pos[0] = r->head_pos[0]; h->consts.head_pos[1] = r->head_pos[1];
+    h->consts.mid_pos[0] = r->mid_pos[0]; h->consts.mid_pos[1] = r->mid_pos[1];
+    h->consts.shadowoffset = r->shadowoffset;
+    h->pal_no = r->pal_no;
+    h->root = p->root != NULL ? p->root : p;
+    h->team_side = r->team_side;
+    Player_Reset(h);
+    memset(h->var, 0, sizeof(h->var));
+    memset(h->fvar, 0, sizeof(h->fvar));
+    Player_ChangeState(r->state_no < 0 ? 0 : r->state_no, h);
+    h->prev_state_no = r->prev_state_no;
+    h->pos = p->pos;
+    h->input_keys = p->input_keys;
+    h->no_keyctrl = r->no_keyctrl;
+    if (!r->no_keyctrl) {
+        h->input = p->input;
+        h->cmd_state = p->cmd_state;
+    }
+    h->helper_id = r->helper_id;
+    h->parent_id = p->id;
+    h->parent = p;
+    h->helper_player = r->helper_player;
+    h->facing = r->facing;
+    h->alive = r->alive; h->statetype = r->statetype; h->movetype = r->movetype;
+    h->physics = r->physics; h->ctrl = r->ctrl;
+    Input_SetFlipped(&h->input, h->facing == -1);
+    if (h->helper_player != 1) {
+        h->screenbound = 0;
+        h->movecamera_y = 0;
+        h->movecamera_x = 0;
+        h->playerpush = 0;
+    }
+    h->hitby_attr = 0;
+    h->hitby_time = 1;
+    h->enemy = Player_FindEnemy(h);
+    *(int *)&h->nostandguard = 0;
+    *(int *)&h->noshadow = 0;
+    h->invisible = 0;
+    if (h->anim != NULL && Anim_SetAction(h->anim, r->anim_action) != 0) {
+        Anim_SetElem(h->anim, r->anim_elem);
+    }
+    g->player_tick[h->index] = 1;
     return h;
 }
 

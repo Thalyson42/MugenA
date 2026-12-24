@@ -7,6 +7,7 @@
 #include "online_state.h"
 #include "afterimage_frame.h"
 #include "rollback.h"
+#include "helper_record.h"
 #include "render/render_scale.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,8 +30,39 @@ unsigned char g_inputState[INPUT_CODE_COUNT];
 static int online;
 int Online_Active(void) { return online; }
 
+static int g_helper_made, g_helper_removed;
 static int g_checks, g_fail;
 #define CHECK(c) do { g_checks++; if (!(c)) { g_fail++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+/* Structural recovery stubs: the real helper.c needs the whole expression engine; these keep its contract. */
+void Helper_Describe(const Player *h, HelperRecord *r)
+{
+    memset(r, 0, sizeof(*r));
+    r->parent = h->parent ? h->parent->index : 0; r->id = h->id; r->helper_id = h->helper_id;
+    r->team_side = h->team_side; r->state_no = h->state_no; r->prev_state_no = h->prev_state_no;
+    r->facing = h->facing; r->alive = h->alive; r->statetype = h->statetype; r->movetype = h->movetype;
+    r->physics = h->physics; r->ctrl = h->ctrl; r->anim_action = h->anim->action; r->anim_elem = h->anim->elem_index;
+    memcpy(r->name, h->name, sizeof(r->name));
+}
+Player *Helper_Materialize(Player *p, int index, const HelperRecord *r)
+{
+    Player *h = g_game->players[index];
+    if (!h || h->active) return NULL;
+    h->active = 1; h->helper = 1; h->parent = p; h->parent_id = p->id;
+    h->id = r->id; h->helper_id = r->helper_id; h->team_side = r->team_side; h->state_no = r->state_no;
+    h->prev_state_no = r->prev_state_no; h->facing = r->facing; h->alive = r->alive; h->statetype = r->statetype;
+    h->movetype = r->movetype; h->physics = r->physics; h->ctrl = r->ctrl;
+    h->anim->action = r->anim_action; h->anim->elem_index = r->anim_elem;
+    memcpy(h->name, r->name, sizeof(h->name));
+    g_helper_made++;
+    return h;
+}
+void Helper_Remove(Player *p, int recursive, int remove_explods)
+{
+    (void)recursive; (void)remove_explods;
+    p->active = 0;
+    g_helper_removed++;
+}
 
 /* ---- a minimal KeyedArray: first free slot, grows by one element like the engine's (grow_step 1) ---- */
 static KeyedArray *KaNew(int elem)
@@ -776,6 +808,65 @@ static void test_remaining_state(void)
     free(saved); g_game->stage_bg = NULL; memset(&g_stage3d, 0, sizeof(g_stage3d));
 }
 
+/* A helper alive on one device only is created or removed by the host state; the hash then agrees. */
+static void HelperWorld(int with_helper, int id_next)
+{
+    Setup();
+    g_game->player_slots = 10;
+    g_game->players_last = 10;
+    g_game->player_id_next = id_next;
+    for (int i = 1; i <= 10; ++i) {
+        if (i >= 4 && i <= 8) continue;
+        if (i >= 9) { Player *h = mk(i, 1); h->active = 0; h->helper = 1; }
+        g_game->players[i]->hit_ids = (int *)calloc(11, sizeof(int));
+        g_game->players[i]->hit_pending = (int *)calloc(11, sizeof(int));
+    }
+    if (with_helper) {
+        Player *h = g_game->players[9];
+        h->active = 1; h->id = 5; h->helper_id = 3; h->parent = g_game->players[1]; h->parent_id = 1;
+        h->state_no = 200; h->prev_state_no = 0; h->alive = 1; h->pos.x = 33; h->var[0] = 7;
+        h->life = h->life_max = 1000;
+    }
+}
+
+static void test_helper_structure(void)
+{
+    static uint32_t words[RB_RECOVERY_WORDS];
+    int count;
+    uint32_t host_hash;
+
+    HelperWorld(1, 6);
+    host_hash = OnlineState_Hash();
+    count = OnlineState_Export(NULL, words, RB_RECOVERY_WORDS);
+    CHECK(count > 0);
+    HelperWorld(0, 5);
+    CHECK(OnlineState_Hash() != host_hash);
+    g_helper_made = 0;
+    CHECK(OnlineState_Import(NULL, words, count));
+    CHECK(g_helper_made == 1);
+    CHECK(g_game->players[9]->active && g_game->players[9]->id == 5 && g_game->players[9]->var[0] == 7);
+    CHECK(g_game->player_id_next == 6);
+    CHECK(OnlineState_Hash() == host_hash);
+
+    HelperWorld(0, 5);
+    host_hash = OnlineState_Hash();
+    count = OnlineState_Export(NULL, words, RB_RECOVERY_WORDS);
+    HelperWorld(1, 6);
+    g_helper_removed = 0;
+    CHECK(OnlineState_Import(NULL, words, count));
+    CHECK(g_helper_removed == 1 && !g_game->players[9]->active);
+    CHECK(OnlineState_Hash() == host_hash);
+
+    /* a stream whose helper has an impossible parent is refused before anything changes */
+    HelperWorld(1, 6);
+    count = OnlineState_Export(NULL, words, RB_RECOVERY_WORDS);
+    HelperWorld(0, 5);
+    words[1] = 9999;                      /* slot 9: parent index out of range */
+    g_helper_made = 0;
+    CHECK(!OnlineState_Import(NULL, words, count));
+    CHECK(g_helper_made == 0 && !g_game->players[9]->active);
+}
+
 int main(void)
 {
     g_game = (GameVars *)calloc(1, sizeof(GameVars));
@@ -796,6 +887,7 @@ int main(void)
     test_rollback_over_real_structs();
     test_simul_4_history();
     test_render_resolution_isolation();
+    test_helper_structure();
     printf("online_state_tests: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail != 0;
 }

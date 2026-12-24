@@ -447,6 +447,36 @@ static void TestHostState(void)
     }
 }
 
+/* A Turns fighter change drops the snapshots before it: the divergence that started earlier cannot be replayed,
+ * so the host state at the checkpoint is installed directly. */
+static void TestHostStateWithoutHistory(void)
+{
+    Peer h, g;
+    Chan ch;
+    NpMatchConfig c = BaseCfg();
+    now_ms = 1000;
+    Setup(&h, &g, &ch, &c, &c);
+    ch.base_ms = 32;
+    Run(&h, &g, 70);
+    h.rb.export_state = ExportLife;
+    g.rb.import_state = ImportLife;
+    g.rb.cb.step = DivergentStep;
+    while (g.rb.frame < 105 && now_ms < 6000) Run(&h, &g, 1);
+    CHECK(g.rb.frame >= 105, "missed the change frame");
+    h.rb.history_start = h.rb.frame;
+    g.rb.history_start = g.rb.frame;
+    CHECK(!Rb_Recover(&h.rb, 96, 112), "the replay across the change must be unavailable");
+    ch.drop_state = 1;
+    Run(&h, &g, 320);
+    CHECK(!ch.drop_state, "host state retries missing");
+    CHECK(h.np.resync_successes >= 1 && g.np.resync_successes >= 1, "no recovery across the change");
+    CHECK(h.np.host_recoveries == 1 && g.np.host_recoveries == 1, "host recovery count");
+    CHECK(h.np.state == NP_PLAYING && g.np.state == NP_PLAYING && h.np.last_cp_checked >= 300, "no progress");
+    uint32_t a, b;
+    CHECK(Rb_FrameHash(&h.rb, 300, &a) && Rb_FrameHash(&g.rb, 300, &b) && a == b, "state diverged");
+    Release(&h); Release(&g);
+}
+
 static void TestRecoveryLimits(void)
 {
     Peer h, g;
@@ -1041,6 +1071,7 @@ int main(void)
     TestCrossedRecovery(0);
     TestCrossedRecovery(1);
     TestHostState();
+    TestHostStateWithoutHistory();
     TestRematch();
     TestUnevenFinish(0);
     TestUnevenFinish(1);

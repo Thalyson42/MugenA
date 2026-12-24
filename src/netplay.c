@@ -536,15 +536,27 @@ static void SendRecovery(NpSession *s, int reply, uint32_t now)
     s->recovery_sent = now;
 }
 
+/* Replay from the common checkpoint. When that is impossible (none yet, the history is too short, or a Turns
+ * fighter change dropped the snapshots before it) the state is compared and corrected at `frame` itself: the
+ * host exports it from its snapshot and the guest installs it. A proposal with base == frame asks for that. */
 static int StartRecovery(NpSession *s, int32_t base, int32_t frame, uint32_t now)
 {
-    if (base < 0 || base >= frame ||
-        !Rb_FrameHash(s->rb, base, &s->recovery_base_hash) ||
-        !Rb_Recover(s->rb, base, frame) ||
-        !Rb_FrameHash(s->rb, frame, &s->recovery_hash)) {
+    int replay = base >= 0 && base < frame && Rb_FrameHash(s->rb, base, &s->recovery_base_hash) &&
+                 Rb_Recover(s->rb, base, frame);
+    s->recovery_direct = !replay;
+    if (!replay) {
+        s->recovery_base_hash = 0;
+        if (base < 0 || base > frame) base = frame;
+        if (s->is_host && !Rb_ExportFrame(s->rb, frame)) {
+            EndDesync(s, base, frame, "host state unavailable");
+            return 0;
+        }
+    }
+    if (!Rb_FrameHash(s->rb, frame, &s->recovery_hash)) {
         EndDesync(s, base, frame, "local replay unavailable");
         return 0;
     }
+    if (s->recovery_direct && !s->is_host) s->recovery_hash = ~s->recovery_hash;   /* the guest has nothing to offer */
     s->transferring = 0;
     s->transfer_words = s->transfer_chunks = 0;
     memset(s->transfer_seen, 0, sizeof(s->transfer_seen));
@@ -591,7 +603,7 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count,
     uint32_t base_hash = G32(&p);
     uint32_t result = G32(&p);
     if (frame <= 0 || frame % NP_CHECKPOINT_EVERY || base < 0 ||
-        base >= frame || base % NP_CHECKPOINT_EVERY) return;
+        base > frame || base % NP_CHECKPOINT_EVERY) return;
     if (s->resync_successes && frame <= s->last_cp_checked && frame == s->recovery_frame &&
         base == s->recovery_base && base_hash == s->recovery_base_hash && !s->resyncing) {
         /* One acknowledgement covers the whole retransmitted burst. */
@@ -614,7 +626,7 @@ static void ReceiveRecovery(NpSession *s, const uint8_t *p, int type, int count,
         if (reply || frame > s->rb->confirmed) return;
         if (!StartRecovery(s, base, frame, now)) return;
     }
-    if (s->recovery_base_hash != base_hash) {
+    if (!s->recovery_direct && base < frame && s->recovery_base_hash != base_hash) {
         EndDesync(s, base, frame, "recovery base hash differs");
         return;
     }

@@ -129,6 +129,7 @@ int Rb_Advance(RbSession *s);
  * horizon. The comparison target must have confirmed inputs on both sides. */
 int Rb_ApplyHostState(RbSession *s, int32_t frame, uint32_t expected, const uint32_t *words, int count);
 int Rb_Recover(RbSession *s, int32_t checkpoint, int32_t target);
+int Rb_ExportFrame(RbSession *s, int32_t frame);
 
 /* Local inputs [from, next_local) available for sending, and the next remote frame wanted. */
 int Rb_GetLocal(const RbSession *s, int32_t frame, RbInput *out);

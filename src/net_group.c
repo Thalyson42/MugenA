@@ -302,16 +302,39 @@ static int StartReplay(NpSession *s, int32_t base, int32_t frame, uint32_t now)
     return 1;
 }
 
+/* No replay: the common checkpoint is gone (none yet, history too short, or a Turns fighter change dropped the
+ * snapshots before it). The host exports its state at `frame` straight from its snapshot. base 0 marks this. */
+static int StartDirect(NpSession *s, int32_t frame, uint32_t now)
+{
+    if ((frame + 1) % NP_CHECKPOINT_EVERY || !Rb_FrameHash(s->rb, frame, &s->recovery_hash)) return 0;
+    s->transfer_words = s->transfer_chunks = 0;
+    memset(s->transfer_seen, 0, sizeof(s->transfer_seen));
+    ++s->resync_attempts;
+    s->resyncing = 1;
+    s->recovery_wait_frame = 0;
+    s->recovery_base = 0;
+    s->recovery_base_hash = 0;
+    s->recovery_frame = frame;
+    s->recovery_started = now;
+    return 1;
+}
+
 static void HostRecover(NpSession *s, int seat, int32_t frame, uint32_t now)
 {
     NpGroup *g = &s->group;
-    if (!StartReplay(s, g->good[seat], frame, now)) {
-        GroupDesync(s, g->good[seat], frame, "local replay unavailable");
+    int32_t base = g->good[seat];
+    g->rec_seat = seat;
+    g->rec_sent = now;
+    if (base > 0 && StartReplay(s, base, frame, now)) {
+        SendTo(s, seat, RECOVER, now);
         return;
     }
-    g->rec_seat = seat;
-    SendTo(s, seat, RECOVER, now);
-    g->rec_sent = now;
+    if (!StartDirect(s, frame, now) || !Rb_ExportFrame(s->rb, frame)) {
+        GroupDesync(s, base, frame, "local replay unavailable");
+        return;
+    }
+    s->transferring = 1;
+    SendState(s, seat, now);
 }
 
 static void HostIncident(NpSession *s, uint32_t now)
@@ -373,8 +396,17 @@ static void GuestRecover(NpSession *s, const uint8_t *p, uint32_t now)
         }
         if (frame > s->rb->confirmed) return;   /* the inputs are still on the way: the host repeats */
         if (!StartReplay(s, base, frame, now)) {
-            GroupDesync(s, base, frame, "local replay unavailable");
-            return;
+            /* Nothing to replay from here either: report a hash that cannot match, so the host sends its state. */
+            ++s->resync_attempts;
+            s->resyncing = 1;
+            s->transferring = 0;
+            s->transfer_words = s->transfer_chunks = 0;
+            memset(s->transfer_seen, 0, sizeof(s->transfer_seen));
+            s->recovery_base = base;
+            s->recovery_frame = frame;
+            s->recovery_base_hash = base_hash;
+            s->recovery_hash = ~host_hash;
+            s->recovery_started = now;
         }
     } else if (base != s->recovery_base || frame != s->recovery_frame) return;
     if (s->recovery_base_hash != base_hash) {
@@ -399,9 +431,23 @@ static void GuestState(NpSession *s, const uint8_t *p, int n, uint32_t now)
     if (n < STATE_HEAD || (n - STATE_HEAD) % 4) return;
     if (!s->resyncing) {
         /* already corrected: acknowledge once per burst in case our reply was lost */
-        if (!offset && frame == s->recovery_frame && base == s->recovery_base && s->recovery_hash == host_hash)
-            SendTo(s, 0, RECOVERED, now);
-        return;
+        if (frame == s->recovery_frame && base == s->recovery_base && s->recovery_hash == host_hash) {
+            if (!offset) SendTo(s, 0, RECOVERED, now);
+            return;
+        }
+        /* a direct transfer (base 0) starts with the state itself, once our inputs cover the frame */
+        if (base != 0 || frame <= s->last_cp_checked || frame > s->rb->confirmed ||
+            (frame + 1) % NP_CHECKPOINT_EVERY) return;
+        ++s->resync_attempts;
+        s->resyncing = 1;
+        s->transferring = 0;
+        s->transfer_words = s->transfer_chunks = 0;
+        memset(s->transfer_seen, 0, sizeof(s->transfer_seen));
+        s->recovery_base = 0;
+        s->recovery_frame = frame;
+        s->recovery_base_hash = 0;
+        s->recovery_hash = ~host_hash;
+        s->recovery_started = now;
     }
     if (base != s->recovery_base || frame != s->recovery_frame || base_hash != s->recovery_base_hash) return;
     if (!total || total > RB_RECOVERY_WORDS || offset >= total || offset % NP_GROUP_CHUNK_WORDS) return;

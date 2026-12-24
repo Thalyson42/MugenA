@@ -2,6 +2,7 @@
 #include "mugen.h"
 #include "online_state.h"
 #include "afterimage_frame.h"
+#include "helper_record.h"
 #include <stddef.h>
 #include <math.h>
 #include <stdlib.h>
@@ -753,11 +754,80 @@ static void RecoveryExplods(RecoveryValues *v, SysDrawList *list)
     }
 }
 
+/* Structural part of a host correction: which helper slots are alive and what they are. A helper that exists
+ * only on one device is created or removed before the values are compared, so object identity can differ. */
+typedef struct HelperPlan {
+    unsigned char host[MUGEN_PLAYERS_ARRAY];
+    HelperRecord rec[MUGEN_PLAYERS_ARRAY];
+} HelperPlan;
+
+static void RecoveryHelperRecord(RecoveryValues *v, HelperRecord *r)
+{
+    int *f[] = {&r->parent, &r->id, &r->helper_id, &r->helper_player, &r->pal_no, &r->team_side, &r->ownpal,
+                &r->no_keyctrl, &r->state_no, &r->prev_state_no, &r->facing, &r->alive, &r->statetype,
+                &r->movetype, &r->physics, &r->ctrl, &r->anim_action, &r->anim_elem, &r->ground_back,
+                &r->ground_front, &r->air_back, &r->air_front, &r->height, &r->proj_doscale, &r->head_pos[0],
+                &r->head_pos[1], &r->mid_pos[0], &r->mid_pos[1], &r->shadowoffset};
+    for (size_t i = 0; i < sizeof(f) / sizeof(f[0]); ++i) *f[i] = (int32_t)RecoveryWord(v, (uint32_t)*f[i]);
+    uint32_t bits;
+    memcpy(&bits, &r->xscale, 4); bits = RecoveryWord(v, bits); memcpy(&r->xscale, &bits, 4);
+    memcpy(&bits, &r->yscale, 4); bits = RecoveryWord(v, bits); memcpy(&r->yscale, &bits, 4);
+    for (int i = 0; i < HELPER_RECORD_NAME_WORDS; ++i) {
+        memcpy(&bits, r->name + i * 4, 4); bits = RecoveryWord(v, bits); memcpy(r->name + i * 4, &bits, 4);
+    }
+    r->name[sizeof(r->name) - 1] = '\0';
+    if (!isfinite(r->xscale) || !isfinite(r->yscale) || r->parent < 0 || r->parent >= MUGEN_PLAYERS_ARRAY ||
+        r->state_no < 0 || r->anim_action < 0 || r->anim_elem < 0) v->error = 1;
+}
+
+static void RecoveryManifest(RecoveryValues *v, HelperPlan *plan)
+{
+    GameVars *g = g_game;
+    for (int i = MUGEN_FIRST_HELPER; i <= g->player_slots && i < MUGEN_PLAYERS_ARRAY && !v->error; ++i) {
+        Player *h = g->players[i];
+        int local = h && h->active;
+        HelperRecord r;
+        if (local) Helper_Describe(h, &r); else memset(&r, 0, sizeof(r));
+        int host = (int)RecoveryWord(v, (uint32_t)local);
+        if (host > 1) { v->error = 1; break; }
+        if (host) RecoveryHelperRecord(v, &r);
+        if (plan) { plan->host[i] = (unsigned char)host; plan->rec[i] = r; }
+    }
+}
+
+/* Creates the helpers only the host has and removes the ones only this device has. */
+static int ApplyHelperPlan(const HelperPlan *plan)
+{
+    GameVars *g = g_game;
+    int pending = 0, progress = 1;
+    for (int i = MUGEN_FIRST_HELPER; i <= g->player_slots && i < MUGEN_PLAYERS_ARRAY; ++i) {
+        Player *h = g->players[i];
+        int local = h && h->active;
+        if (plan->host[i] && !local && g->players[i] == NULL) return 0;
+        if (local && !plan->host[i]) Helper_Remove(h, 0, 1);
+        else if (local && plan->host[i] && h->id != plan->rec[i].id) return 0;
+    }
+    for (int i = MUGEN_FIRST_HELPER; i <= g->player_slots && i < MUGEN_PLAYERS_ARRAY; ++i)
+        if (plan->host[i] && !(g->players[i] && g->players[i]->active)) ++pending;
+    while (pending > 0 && progress) {      /* parents first: a helper can be the parent of another */
+        progress = 0;
+        for (int i = MUGEN_FIRST_HELPER; i <= g->player_slots && i < MUGEN_PLAYERS_ARRAY; ++i) {
+            if (!plan->host[i] || (g->players[i] && g->players[i]->active)) continue;
+            Player *parent = g->players[plan->rec[i].parent];
+            if (!parent || !parent->active || plan->rec[i].parent == i) continue;
+            if (!Helper_Materialize(parent, i, &plan->rec[i])) return 0;
+            --pending; progress = 1;
+        }
+    }
+    return pending == 0;
+}
+
 static int RecoveryWalk(RecoveryValues *v)
 {
     GameVars *g = g_game;
+    RecoveryManifest(v, NULL);
     REC_MATCH(g->frames); REC_MATCH(g->round_no); REC_MATCH(g->round_state);
-    REC_MATCH(g->player_slots); REC_MATCH(g->hitdef_serial); REC_MATCH(g->player_id_next);
+    REC_MATCH(g->player_slots); REC_MATCH(g->hitdef_serial); REC_INT(g->player_id_next);
     REC_RANGE(g->match_rng, 0, 0x7ffffffe);
     REC_RANGE(g->session_rng, 0, 0x7ffffffe);
     REC_RANGE(g->round_time, g->round_time == -1 ? -1 : 0, g->round_time == -1 ? -1 : INT32_MAX);
@@ -790,6 +860,11 @@ int OnlineState_Export(void *user, uint32_t *words, int capacity)
 int OnlineState_Import(void *user, const uint32_t *words, int count)
 {
     (void)user;
+    static HelperPlan plan;
+    RecoveryValues m = {.in = words, .count = count};
+    memset(&plan, 0, sizeof(plan));
+    RecoveryManifest(&m, &plan);
+    if (m.error || !ApplyHelperPlan(&plan)) return 0;
     RecoveryValues v = {.in = words, .count = count};
     if (!RecoveryWalk(&v) || v.pos != count) return 0;
     v.pos = 0;
