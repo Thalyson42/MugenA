@@ -1,0 +1,51 @@
+diff --git a/src/playerstate.c b/src/playerstate.c
+index 9c423b2..6247047 100644
+--- a/src/playerstate.c
++++ b/src/playerstate.c
+@@ -17,6 +17,7 @@
+ #define HAVE_STRUCT_TIMESPEC 1      /* the CRT's time.h already has it */
+ #include "platform/platform.h"
+ #include <pthread.h>
++#include <string.h>
+ 
+ #include "mugen.h"
+ 
+@@ -1175,6 +1176,19 @@ void Players_PushApart(Player *a, Player *b)
+     }
+ }
+ 
++/*
++ * Port extension (not in M.U.G.E.N): "Tower Of Bloodyfight" (tobf+) and its
++ * helpers also hit the other players of their own team. The owner itself and
++ * its own helpers are left out.
++ */
++static int PS_TeamFriendlyFire(const Player *att, const Player *tgt)
++{
++    if (att->data == NULL || strcmp(att->data->name, "Tower Of Bloodyfight") != 0) {
++        return 0;
++    }
++    return att->team_side != 0 && tgt->team_side == att->team_side && (tgt->helper ? tgt->root : tgt) != (att->helper ? att->root : att);
++}
++
+ /*
+  * 0x0043E280: whether att's HitDef can hit tgt this tick: active HitDef of an
+  * attacking player (not a ReversalDef), hittable target of an affected team,
+@@ -1204,7 +1218,7 @@ int Player_CanHit(Player *att, Player *tgt)
+     } else {
+         ok = (hd->affectteam & (unsigned int)tgt->team_side) != 0;
+     }
+-    if (!ok) {
++    if (!ok && !PS_TeamFriendlyFire(att, tgt)) {
+         return 0;
+     }
+     if (hd->chainid != -1 && (tgt->gethit_id != hd->chainid || tgt->gethit_attacker != att)) {
+@@ -3761,7 +3775,8 @@ void Projectiles_HitPlayer(Player *owner, Player *tgt)
+         if ((unsigned int)(e->state - 1) > 1 || e->hitpause_time > 0) {
+             continue;
+         }
+-        if (((unsigned int)tgt->team_side & PS_AffectTeam(hd->affectteam, e->team_side)) == 0) {
++        if (((unsigned int)tgt->team_side & PS_AffectTeam(hd->affectteam, e->team_side)) == 0 &&
++            !PS_TeamFriendlyFire(owner, tgt)) {
+             continue;
+         }
+         m = tgt->hitby_attr & hd->attr & tgt->nothitby_attr;
