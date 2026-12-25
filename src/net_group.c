@@ -5,7 +5,7 @@
 #include "netplay.h"
 #include <string.h>
 
-enum { WAIT = 1, PICK, CONFIG, READY, START, INPUT, VOTE, ERROR, LEAVE, RECOVER, RECOVERED, STATE };
+enum { WAIT = 1, PICK, CONFIG, READY, START, INPUT, VOTE, ERROR, LEAVE, RECOVER, RECOVERED, STATE, CONTENT, CONTENT_R };
 enum { HEADER = 24, PICK_BYTES = 26, ROWS = 24, RECOVERY_BYTES = 16, STATE_HEAD = RECOVERY_BYTES + 4 };
 _Static_assert(HEADER + STATE_HEAD + 4*NP_GROUP_CHUNK_WORDS <= NP_MAX_PACKET, "group state chunk");
 _Static_assert(HEADER + 16 + ROWS*RB_MAX_PLAYERS*2 <= NP_MAX_PACKET, "group input packet");
@@ -491,6 +491,12 @@ static void ReadConfig(NpSession *s, const uint8_t *p, int n)
     s->mismatch = !s->probe || !s->probe(s->probe_user, &cfg, &s->local) ?
                   NP_MM_MISSING : Np_CompareConfig(&cfg, &s->local);
     s->state = s->mismatch ? NP_MISMATCH : NP_CONNECTING;
+    if (s->mismatch) {
+        s->content_step = s->content_done = s->content_built = 0;
+        s->content_sent = s->content_started = 0;
+        s->content_detail[0] = 0;
+        s->content_local = (s->mismatch & (NP_MM_SHARED | NP_MM_STAGE | NP_MM_CHAR0 | NP_MM_CHAR1 | NP_MM_MISSING)) != 0;
+    }
 }
 
 static void Packet(NpSession *s, int from, const uint8_t *b, int n, uint32_t now)
@@ -513,6 +519,20 @@ static void Packet(NpSession *s, int from, const uint8_t *b, int n, uint32_t now
     if (Get(b+4) != s->session_id || Get(b+12) <= g->seen[from]) return;
     const uint8_t *p = b+HEADER;
     n -= HEADER;
+    if (kind == CONTENT && s->is_host) {
+        uint8_t reply[NP_MAX_PACKET], out[NP_MAX_PACKET];
+        int len = NpContent_Answer(s, p, n, reply, (int)sizeof(reply) - HEADER);
+        if (len > 0) {
+            int k = Begin(s, from, CONTENT_R, now, out);
+            memcpy(out + k, reply, (size_t)len);
+            Emit(s, from, out, k + len);
+        }
+        return;
+    }
+    if (kind == CONTENT_R && !s->is_host) {
+        NpContent_Reply(s, p, n);
+        return;
+    }
     if (kind == LEAVE) {
         if (s->is_host && s->state == NP_HOST_WAITING && g->routes.forget) {
             g->routes.forget(s->tr.user, from);
@@ -625,6 +645,15 @@ void NpGroup_Update(NpSession *s, uint32_t now)
     } else if (!s->is_host && s->state == NP_PLAYING && s->rb && s->resyncing &&
                now - s->recovery_started >= 2*NP_RECOVERY_TIMEOUT_MS) {
         GroupDesync(s, s->recovery_base, s->recovery_frame, "host state timed out");
+    }
+    if (!s->is_host && s->state == NP_MISMATCH) {
+        uint8_t body[NP_MAX_PACKET], out[NP_MAX_PACKET];
+        int len = NpContent_Request(s, now, body, (int)sizeof(body) - HEADER);
+        if (len > 0) {
+            int k = Begin(s, 0, CONTENT, now, out);
+            memcpy(out + k, body, (size_t)len);
+            Emit(s, 0, out, k + len);
+        }
     }
     if (s->tr.connection_type) s->stats.connection = s->tr.connection_type(s->tr.user);
     unsigned others = s->is_host ? Full(g)-1 : 1;

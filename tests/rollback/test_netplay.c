@@ -65,6 +65,7 @@ typedef struct {
     NpSession np; RbSession rb; Toy toy; RbCallbacks cb; End end; NpTransport tr;
     int rb_ready, player; int32_t checked; int32_t first_div;
     NpMatchConfig local; int probe_ok;
+    CdManifest world[4]; char fault[CD_TEXT]; int asked;   /* shared, stage, fighter of side 0, fighter of side 1 */
 } Peer;
 
 static NpMatchConfig BaseCfg(void)
@@ -256,6 +257,88 @@ static void TestMismatch(const char *name, void (*mut)(NpMatchConfig *), uint32_
     CHECK(g.np.state == NP_MISMATCH, "guest state %d", g.np.state);
     CHECK((g.np.mismatch & expect) == expect, "mask %x expected %x", g.np.mismatch, expect);
     if (!host_engine_differs) CHECK(h.np.state == NP_MISMATCH && h.np.mismatch == g.np.mismatch, "host did not learn the reason");
+    Release(&h); Release(&g);
+}
+
+/* ---- content mismatch naming: each peer owns a small "file system" (one manifest per entity) ---- */
+static const int world_kind[4] = { CD_ENTITY_SHARED, CD_ENTITY_STAGE, CD_ENTITY_CHAR, CD_ENTITY_CHAR };
+static const uint32_t world_bit[4] = { NP_MM_SHARED, NP_MM_STAGE, NP_MM_CHAR0, NP_MM_CHAR1 };
+static const char *const world_name[4] = { "shared", "stage kfm", "kfm", "kfm720" };
+
+static int WorldEnumerate(void *user, uint32_t mask, int index, int *kind, uint32_t *key, CdManifest *out, char *name)
+{
+    Peer *p = user;
+    for (int i = 0, n = 0; i < 4; ++i) {
+        if (!(mask & world_bit[i]) && !(mask & NP_MM_MISSING)) continue;
+        if (n++ != index) continue;
+        *kind = world_kind[i]; *key = 100 + i; *out = p->world[i];
+        snprintf(name, 40, "%s", world_name[i]);
+        p->asked++;
+        return 1;
+    }
+    return 0;
+}
+
+static int WorldBuild(void *user, int kind, uint32_t key, CdManifest *out, char *name)
+{
+    Peer *p = user;
+    int i = (int)key - 100;
+    if (i < 0 || i > 3 || world_kind[i] != kind) return 0;
+    *out = p->world[i];
+    snprintf(name, 40, "%s", world_name[i]);
+    return 1;
+}
+
+static const char *WorldFault(void *user) { return ((Peer *)user)->fault; }
+
+static void FillWorld(Peer *p)
+{
+    static const char *const files[4][3] = {
+        {"data/common1.cns", "fightfx.air", ""}, {"stages/kfm.def", "stages/kfm.sff", ""},
+        {"chars/kfm/kfm.def", "chars/kfm/kfm.cmd", "chars/kfm/kfm.cns"},
+        {"chars/kfm720/kfm720.def", "chars/kfm720/kfm720.cmd", "chars/kfm720/kfm720.cns"} };
+    static const char *const labels[4][3] = {{"common1", "fightfx.air", ""}, {"def", "spr", ""}, {"def", "cmd", "cns"}, {"def", "cmd", "cns"}};
+    for (int i = 0; i < 4; ++i) {
+        Cd_Clear(&p->world[i]);
+        for (int k = 0; k < 3; ++k)
+            if (files[i][k][0]) Cd_Add(&p->world[i], labels[i][k], files[i][k], 0x1000u * (unsigned)(i + 1) + (unsigned)k, 1, 1);
+    }
+}
+
+static void SetWorld(Peer *h, Peer *g)
+{
+    Peer *ps[2] = { h, g };
+    for (int i = 0; i < 2; ++i) {
+        FillWorld(ps[i]);
+        NpContentHooks hooks = { WorldEnumerate, WorldBuild, WorldFault, ps[i] };
+        Np_SetContentHooks(&ps[i]->np, &hooks);
+    }
+}
+
+static void TestContentNaming(const char *name, int entity, int file, int missing_on_guest, int loss, const char *expect)
+{
+    Peer h, g; Chan ch; NpMatchConfig c = BaseCfg(), l = BaseCfg();
+    now_ms = 5000;
+    if (!missing_on_guest) {
+        if (entity == 0) l.hash_shared ^= 1;
+        else if (entity == 1) l.hash_stage ^= 1;
+        else l.hash_char[entity - 2] ^= 1;
+    }
+    Setup(&h, &g, &ch, &c, &l);
+    SetWorld(&h, &g);
+    if (missing_on_guest) {
+        g.world[entity].e[file].present = 0; g.world[entity].e[file].hash = 0;
+        snprintf(g.fault, sizeof(g.fault), "%s: falta %s", world_name[entity], g.world[entity].e[file].file);
+        g.probe_ok = 0;
+    } else {
+        g.world[entity].e[file].hash ^= 0x55;
+    }
+    ch.loss_pct = loss; ch.base_ms = 15;
+    Run(&h, &g, 500);
+    printf("%s -> host '%s' / guest '%s'\n", name, h.np.content_detail, g.np.content_detail);
+    CHECK(g.np.state == NP_MISMATCH && h.np.state == NP_MISMATCH, "both sides must report the mismatch");
+    CHECK(strstr(h.np.content_detail, expect) != NULL, "host detail '%s' lacks '%s'", h.np.content_detail, expect);
+    CHECK(strstr(g.np.content_detail, expect) != NULL, "guest detail '%s' lacks '%s'", g.np.content_detail, expect);
     Release(&h); Release(&g);
 }
 static void MutNone(NpMatchConfig *c) { (void)c; }
@@ -1067,6 +1150,14 @@ int main(void)
     TestMismatch("shared files differ", MutShared, NP_MM_SHARED, 1, 0);
     TestMismatch("logical width differs (Fit device)", MutWidth, NP_MM_WIDTH, 1, 0);
     TestMismatch("content missing on the guest", MutNone, NP_MM_MISSING, 0, 0);
+    printf("naming the file of a content mismatch\n");
+    TestContentNaming("fighter command file differs", 3, 1, 0, 0, "kfm720.cmd");
+    TestContentNaming("same, with 25 percent packet loss", 3, 1, 0, 25, "kfm720.cmd");
+    TestContentNaming("player 1 fighter state file differs", 2, 2, 0, 0, "kfm.cns");
+    TestContentNaming("stage sprites differ", 1, 1, 0, 0, "kfm.sff");
+    TestContentNaming("fightfx.air differs", 0, 1, 0, 10, "fightfx.air");
+    TestContentNaming("stage sprites missing on the guest", 1, 1, 1, 0, "kfm.sff");
+    TestContentNaming("fighter file missing on the guest", 2, 1, 1, 15, "kfm.cmd");
     TestDisconnect();
     TestHighLatency();
     TestSlowLoad();

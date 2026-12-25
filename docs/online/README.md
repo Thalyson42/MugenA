@@ -210,6 +210,17 @@ Implementadas em `feature/melhorias-options`, no Options clássico (submenu **Ex
 
 No online, **Win Rounds**, **Win Rounds Simul** e **Win Rounds Turns** são ignorados e a partida usa os rounds do motor, para os dois aparelhos simularem a mesma luta. A **VS Screen Loading** não afeta o online, que já carrega direto. O código está em `src/options_ext.c` (valores e regras testados em `tests/simul/test_options.c`) e `src/audio_duck.c`.
 
+### Compatibilidade de conteúdo: qual arquivo divergiu
+
+Implementado em `feature/smart-fit` (protocolo 23). **Validar em aparelhos:** só foi verificado por testes de host com conteúdo simulado, nunca com personagens reais, e a segunda linha do seletor não foi vista na tela.
+
+- Cada lutador, cenário e o conjunto compartilhado (`common1.cns` e o `fightfx.air` realmente carregado) é descrito por uma lista de arquivos (`src/content_diag.[ch]`, `src/content_hash.[ch]`). O hash que o handshake compara é a dobra dessa lista (rótulo, presença e hash de cada arquivo). Se dois hashes diferem, as listas também diferem.
+- Sem divergência, nada muda no tráfego. Ao detectar **Missing Content** ou **Mismatch**, o aparelho que detectou (o convidado, ou cada convidado no grupo) pede a lista da entidade divergente, uma por vez. O host monta a sua a partir dos próprios arquivos e responde. Os dois comparam e mostram o primeiro arquivo diferente, por exemplo `kfm: chars/kfm/kfm.cmd (cmd): conteudo diferente`, ou `kfm: falta chars/kfm/kfm.cmd` quando o arquivo não existe neste aparelho.
+- O texto aparece numa segunda linha do seletor online, no status e no log (`Online: content mismatch (mask 0x...): ...`, uma vez por texto novo).
+- Cobertura: `def`, `cmd`, `cns`, `anim`, `st`, sprites, sons, `st0` a `st9`, `stcommon` (inclusive o externo ao zip), paletas, e nos cenários o `def`, o `sff`, o modelo 3D com buffers e imagens e o ambiente.
+- Limites: só o primeiro arquivo divergente é nomeado, com `(+N)` para os demais. Cada lista tem até 48 entradas; o excedente é dobrado na última, e a divergência ainda é detectada, mas sem nome. Um arquivo que existe só no outro aparelho é descrito sem nome, pois só ids viajam. Se a pergunta ou a resposta se perderem por 6 s, o texto fica vazio e vale a mensagem antiga. O ramo de personagens em zip e a leitura de modelos de `content_hash.c` não têm teste de host, pois dependem do motor e de arquivos reais.
+- Testes: `content_diag_tests` (listas, hash, formato de rede, excedente, arquivos ausentes e extras), e cenários em `netplay_tests` (cmd, cns, sff do cenário, `fightfx.air`, ausentes no convidado, com 25% de perda) e `group_tests` (nomes no host e no convidado que detectou).
+
 ### Modos em consideração
 
 - [ ] **Beat ’em Up.** Possível modo futuro.

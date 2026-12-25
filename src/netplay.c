@@ -1,10 +1,11 @@
 /* Online session layer, see netplay.h. */
 #include "netplay.h"
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
 #define MAGIC 0x414D
-enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG, T_RECOVER, T_RECOVERED, T_HOST_STATE, T_STATS, T_RESELECT };
+enum { T_HELLO = 1, T_CONFIG, T_READY, T_START, T_INPUT, T_BYE, T_ACK, T_REJECT, T_DESYNC, T_VOTE, T_PICK, T_PING, T_PONG, T_RECOVER, T_RECOVERED, T_HOST_STATE, T_STATS, T_RESELECT, T_CONTENT, T_CONTENT_R };
 #define HDR 8
 
 static void P16(uint8_t **p, uint16_t v) { (*p)[0] = (uint8_t)v; (*p)[1] = (uint8_t)(v >> 8); *p += 2; }
@@ -192,7 +193,9 @@ static void Fail(NpSession *s, NpState st, NpDiscReason why)
 
 void Np_Init(NpSession *s, const NpTransport *tr, int is_host)
 {
+    NpContentHooks hooks = s->content;      /* installed by the owner of the session, kept across restarts */
     memset(s, 0, sizeof(*s));
+    s->content = hooks;
     s->tr = *tr;
     s->is_host = is_host;
     s->stats.rtt_ms = -1;
@@ -212,6 +215,7 @@ void Np_HostStart(NpSession *s, const NpMatchConfig *cfg, uint32_t session_id)
     s->cfg.proto_version = NP_PROTO_VERSION;
     s->session_id = session_id ? session_id : 1;
     s->state = NP_HOST_WAITING;
+    s->content_detail[0] = 0;
 }
 
 void Np_GuestInit(NpSession *s, const NpMatchConfig *local, NpProbeFn probe, void *probe_user, uint32_t now)
@@ -677,6 +681,140 @@ static void ExchangeStats(NpSession *s, uint32_t now)
     s->report_sent = now;
 }
 
+
+/* ---- Naming the file behind a content mismatch ------------------------------------------------------------
+ * Request: step, kind, key(4), then the manifest of the entity (kind 0: text length and the local fault text).
+ * Reply:   step, found, then the host's manifest. The guest asks one entity per step until a difference shows up.
+ * Both sides keep the text in content_detail. Requests are repeated until answered, so no reliable slot is needed. */
+void Np_SetContentHooks(NpSession *s, const NpContentHooks *hooks)
+{
+    s->content = *hooks;
+}
+
+static void ContentDetail(NpSession *s, const char *name, const char *text)
+{
+    if (s->content_detail[0]) return;
+    snprintf(s->content_detail, sizeof(s->content_detail), "%s: %s", name && *name ? name : "arquivo", text);
+}
+
+int NpContent_Request(NpSession *s, uint32_t now, uint8_t *out, int cap)
+{
+    if (!s->content_local || s->content_done || !s->content.enumerate || cap < 8) return 0;
+    if (!s->content_started) s->content_started = now ? now : 1;
+    if (now - s->content_started > 6000u) { s->content_done = 1; return 0; }
+    if (s->content_sent && now - s->content_sent < 150u) return 0;
+    for (;;) {
+        if (!s->content_built) {
+            if (s->content_step == 0) {
+                const char *fault = (s->mismatch & NP_MM_MISSING) && s->content.fault ? s->content.fault(s->content.user) : NULL;
+                if (!fault || !*fault) { s->content_step = 1; continue; }
+                s->content_kind = 0;
+                snprintf(s->content_name, sizeof(s->content_name), "%s", "arquivo");
+                snprintf(s->content_detail, sizeof(s->content_detail), "%s", fault);
+            } else if (!s->content.enumerate(s->content.user, s->mismatch, s->content_step - 1, &s->content_kind,
+                                             &s->content_key, &s->content_mine, s->content_name)) {
+                s->content_done = 1;
+                if (!s->content_detail[0])
+                    snprintf(s->content_detail, sizeof(s->content_detail), "nenhum arquivo difere; confira ordem, paleta ou elenco");
+                return 0;
+            }
+            s->content_built = 1;
+        }
+        break;
+    }
+    int n = 0;
+    out[n++] = (uint8_t)s->content_step;
+    out[n++] = (uint8_t)s->content_kind;
+    out[n++] = (uint8_t)s->content_key; out[n++] = (uint8_t)(s->content_key >> 8);
+    out[n++] = (uint8_t)(s->content_key >> 16); out[n++] = (uint8_t)(s->content_key >> 24);
+    if (s->content_kind == 0) {
+        int len = (int)strlen(s->content_detail);
+        if (len > 100) len = 100;
+        out[n++] = (uint8_t)len;
+        memcpy(out + n, s->content_detail, (size_t)len);
+        n += len;
+    } else {
+        int packed = Cd_Pack(&s->content_mine, out + n, cap - n);
+        if (packed < 0) { s->content_done = 1; return 0; }
+        n += packed;
+    }
+    s->content_sent = now ? now : 1;
+    return n;
+}
+
+void NpContent_Reply(NpSession *s, const uint8_t *p, int n)
+{
+    if (n < 2 || !s->content_local || s->content_done || p[0] != s->content_step || !s->content_built) return;
+    if (s->content_step == 0) { s->content_done = 1; return; }
+    if (!p[1]) {
+        s->content_detail[0] = 0;
+        ContentDetail(s, s->content_name, "nao existe no outro aparelho");
+        s->content_done = 1;
+        return;
+    }
+    CdManifest *theirs = malloc(sizeof(*theirs));
+    if (!theirs) return;
+    char text[CD_TEXT];
+    if (Cd_Unpack(theirs, p + 2, n - 2) >= 0 && Cd_Describe(&s->content_mine, theirs, text, sizeof(text))) {
+        s->content_detail[0] = 0;
+        ContentDetail(s, s->content_name, text);
+        s->content_done = 1;
+    } else {
+        s->content_step++;
+        s->content_built = 0;
+        s->content_sent = 0;
+    }
+    free(theirs);
+}
+
+/* Host: compares the guest's entity with its own files. Returns the reply body (0: ignore the request). */
+int NpContent_Answer(NpSession *s, const uint8_t *req, int n, uint8_t *out, int cap)
+{
+    if (n < 6 || cap < 2 || !s->content.build) return 0;
+    int step = req[0], kind = req[1];
+    uint32_t key = (uint32_t)req[2] | (uint32_t)req[3] << 8 | (uint32_t)req[4] << 16 | (uint32_t)req[5] << 24;
+    out[0] = (uint8_t)step; out[1] = 0;
+    if (kind == 0) {                       /* the guest could not read one of its own files */
+        if (n >= 7 && req[6] <= n - 7 && !s->content_detail[0]) {
+            char text[100];
+            int len = req[6] < (int)sizeof(text) - 1 ? req[6] : (int)sizeof(text) - 1;
+            memcpy(text, req + 7, (size_t)len); text[len] = 0;
+            snprintf(s->content_detail, sizeof(s->content_detail), "outro aparelho: %s", text);
+        }
+        return 2;
+    }
+    CdManifest *remote = malloc(sizeof(*remote)), *local = malloc(sizeof(*local));
+    int len = 2;
+    char name[40] = "", text[CD_TEXT];
+    if (remote && local && Cd_Unpack(remote, req + 6, n - 6) >= 0) {
+        if (s->content.build(s->content.user, kind, key, local, name)) {
+            if (Cd_Describe(local, remote, text, sizeof(text))) ContentDetail(s, name[0] ? name : Cd_EntityName(kind), text);
+            int packed = Cd_Pack(local, out + 2, cap - 2);
+            if (packed >= 0) { out[1] = 1; len = 2 + packed; }
+        } else {
+            ContentDetail(s, Cd_EntityName(kind), "ausente neste aparelho");
+        }
+    }
+    free(remote); free(local);
+    return len;
+}
+
+static void ContentSend(NpSession *s, int type, const uint8_t *body, int len)
+{
+    uint8_t b[NP_MAX_PACKET], *p = b;
+    p += Header(s, b, type);
+    if (len > NP_MAX_PACKET - (int)(p - b)) return;
+    memcpy(p, body, (size_t)len);
+    Send(s, b, (int)(p - b) + len);
+}
+
+static void ContentTick(NpSession *s, uint32_t now)
+{
+    uint8_t body[NP_MAX_PACKET];
+    int n = NpContent_Request(s, now, body, (int)sizeof(body) - HDR);
+    if (n > 0) ContentSend(s, T_CONTENT, body, n);
+}
+
 static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
 {
     const uint8_t *p = d;
@@ -862,9 +1000,24 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         }
         P8(&q, s->mismatch == 0); P32(&q, s->mismatch);
         Queue(s, T_READY, pl, 5, now);
-        if (s->mismatch) s->state = NP_MISMATCH;
+        if (s->mismatch) {
+            s->state = NP_MISMATCH;
+            s->content_step = s->content_done = s->content_built = 0;
+            s->content_sent = s->content_started = 0;
+            s->content_detail[0] = 0;
+            s->content_local = (s->mismatch & (NP_MM_SHARED | NP_MM_STAGE | NP_MM_CHAR0 | NP_MM_CHAR1 | NP_MM_MISSING)) != 0;
+        }
         break;
     }
+    case T_CONTENT: {
+        uint8_t reply[NP_MAX_PACKET];
+        int n = s->is_host ? NpContent_Answer(s, p, len - HDR, reply, (int)sizeof(reply) - HDR) : 0;
+        if (n > 0) ContentSend(s, T_CONTENT_R, reply, n);
+        break;
+    }
+    case T_CONTENT_R:
+        if (!s->is_host) NpContent_Reply(s, p, len - HDR);
+        break;
     case T_READY: {
         uint16_t sq; uint8_t ok;
         if (!s->is_host || len < HDR + 7) return;
@@ -872,7 +1025,11 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         SendAck(s, sq);
         if (s->state != NP_CONNECTING) return;
         if (s->out_type == T_CONFIG) s->out_pending = 0;
-        if (!ok) { s->mismatch = G32(&p); s->state = NP_MISMATCH; return; }
+        if (!ok) {
+            /* content_detail is not cleared here: the guest's question can arrive before this READY */
+            s->mismatch = G32(&p); s->state = NP_MISMATCH;
+            return;
+        }
         Queue(s, T_START, NULL, 0, now);
         StartPlaying(s);
         break;
@@ -1041,6 +1198,7 @@ void Np_Update(NpSession *s, uint32_t now)
         /* keep acking so the peer learns about the mismatch / we do not leave its reliable message hanging */
         if (s->state == NP_MISMATCH) {
             while (guard++ < 64 && (n = s->tr.recv(s->tr.user, buf, sizeof(buf))) > 0) OnPacket(s, buf, n, now);
+            ContentTick(s, now);
             if (s->out_pending && now - s->out_sent_ms >= NP_RESEND_MS) { s->out_sent_ms = now; Send(s, s->out_buf, s->out_len); }
         }
         return;

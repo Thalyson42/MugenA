@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 22
+#define NP_PROTO_VERSION 23
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
@@ -71,6 +71,8 @@ static inline int Np_RosterIndex(int mode, int team, int slot)
     return mode >= NP_ARCADE_2 ? team * Np_TeamSize(mode) + slot : slot * 2 + team;
 }
 #define NP_NAME_LEN 32
+#include "content_diag.h"
+
 #define NP_MAX_PACKET 512
 #define NP_STATE_CHUNK_WORDS ((NP_MAX_PACKET - 28) / 4)
 /* Group packets carry a 24-byte header and 20 bytes of recovery fields, so their chunks are slightly smaller. */
@@ -151,6 +153,16 @@ typedef struct NpStats {
 /* Fills the local-side comparison: the guest computes hashes of the characters / stage the host named. */
 typedef int (*NpProbeFn)(void *user, const NpMatchConfig *host, NpMatchConfig *local);
 
+/* Naming the file behind a content mismatch (see content_diag.h). The guest enumerates the entities that may have
+ * failed (shared files, stage, fighters) and sends each one's manifest; the host builds the same entity from its own
+ * files, compares, and answers with its manifest. `name` is a display name of 40 bytes. */
+typedef struct NpContentHooks {
+    int (*enumerate)(void *user, uint32_t mismatch, int index, int *kind, uint32_t *key, CdManifest *out, char *name);
+    int (*build)(void *user, int kind, uint32_t key, CdManifest *out, char *name);
+    const char *(*fault)(void *user);   /* guest: the local file that could not be read, or NULL */
+    void *user;
+} NpContentHooks;
+
 typedef struct NpPick {
     uint32_t fighter; /* local roster key, never a peer-supplied file path */
     uint8_t palette;  /* 0 browsing, 1..12 preview or locked */
@@ -218,6 +230,15 @@ typedef struct NpSession {
     NpState state;
     NpDiscReason disc_reason;
     uint32_t mismatch;          /* NP_MM_* mask when state == NP_MISMATCH */
+    NpContentHooks content;
+    char content_detail[CD_TEXT];   /* "Kung Fu Man: kfm.cmd (cmd): conteudo diferente", empty until known */
+    int content_local;              /* this device detected the mismatch and asks the host which file differs */
+    int content_step, content_done, content_built;
+    uint32_t content_sent, content_started;
+    int content_kind;
+    uint32_t content_key;
+    char content_name[40];
+    CdManifest content_mine;
     int resyncing;
     int transferring;
     int recovery_direct;        /* no local replay (history gone): the host state is taken as it is */
@@ -306,6 +327,11 @@ void Np_Close(NpSession *s);
 
 uint32_t Np_CompareConfig(const NpMatchConfig *host, const NpMatchConfig *local);
 void Np_ReasonText(uint32_t mismatch, char *out, size_t n);
+void Np_SetContentHooks(NpSession *s, const NpContentHooks *hooks);
+/* Request body for the next content question (0 when nothing is due), reply handling, and the host's answer. */
+int NpContent_Request(NpSession *s, uint32_t now, uint8_t *out, int cap);
+void NpContent_Reply(NpSession *s, const uint8_t *p, int n);
+int NpContent_Answer(NpSession *s, const uint8_t *req, int n, uint8_t *out, int cap);
 const char *Np_StateText(const NpSession *s);
 
 /* serialisation, exposed for tests */

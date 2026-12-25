@@ -53,7 +53,7 @@ static struct {
     uint32_t depth_since, exit_hold_since;
     int pause_open, pause_cursor, quit_requested;
     RbInput menu_blocked;
-    char status[96];
+    char status[256];
 #ifdef MUGEN_ANDROID_DIAG
     int diag_open, diag_cursor;
     int diag_fault_frame, diag_persistent, diag_advancing;
@@ -155,6 +155,11 @@ static void Online_DrawDebugMenu(void)
 static int StartSession(int host, const NpMatchConfig *cfg, NpProbeFn probe, void *user)
 {
     Np_Init(&s_on.np, &s_on.tr, host);
+    {
+        NpContentHooks hooks;
+        Online_ContentHooks(&hooks);
+        Np_SetContentHooks(&s_on.np, &hooks);
+    }
     if (host) Np_HostStart(&s_on.np, cfg, (uint32_t)Now() | 1u);
     else Np_GuestInit(&s_on.np, cfg, probe, user, Now());
     s_on.np_ready = 1;
@@ -697,9 +702,24 @@ const char *Online_StatusText(void)
     if (!s_on.np_ready) return "";
     if (s_on.np.state == NP_MISMATCH) {
         Np_ReasonText(s_on.np.mismatch, s_on.status, sizeof(s_on.status));
+        size_t used = strlen(s_on.status);
+        if (s_on.np.content_detail[0] && used + 4 < sizeof(s_on.status))
+            snprintf(s_on.status + used, sizeof(s_on.status) - used, " [%s]", s_on.np.content_detail);
         return s_on.status;
     }
     return Np_StateText(&s_on.np);
+}
+
+/* The file that made the two devices incompatible, once known ("" until then). It is also logged once. */
+const char *Online_ContentDetail(void)
+{
+    static char logged[CD_TEXT];
+    if (!s_on.np_ready || s_on.np.state != NP_MISMATCH || !s_on.np.content_detail[0]) return "";
+    if (strcmp(logged, s_on.np.content_detail)) {
+        snprintf(logged, sizeof(logged), "%s", s_on.np.content_detail);
+        Log_Printf("Online: content mismatch (mask 0x%x): %s\n", s_on.np.mismatch, logged);
+    }
+    return s_on.np.content_detail;
 }
 
 void Online_DrawDiagnostics(void)

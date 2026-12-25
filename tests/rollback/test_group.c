@@ -24,6 +24,24 @@ static int Lose(void *user, int dest, const void *buf, int n)
     if (++packets % 11 == 0) { ++dropped; return 0; }
     return NpUdp_Routes().send(user, dest, buf, n);
 }
+
+/* Naming the stage file that differs: guest 2 has another sprite file than the host. */
+static CdManifest stage_files[8];
+static int Enumerate(void *u, uint32_t mask, int index, int *kind, uint32_t *key, CdManifest *out, char *name)
+{
+    if (!(mask & NP_MM_STAGE) || index) return 0;
+    *kind = CD_ENTITY_STAGE; *key = 7; *out = stage_files[*(int *)u];
+    snprintf(name, 40, "stage kfm");
+    return 1;
+}
+static int Build(void *u, int kind, uint32_t key, CdManifest *out, char *name)
+{
+    if (kind != CD_ENTITY_STAGE || key != 7) return 0;
+    *out = stage_files[*(int *)u];
+    snprintf(name, 40, "stage kfm");
+    return 1;
+}
+static int hook_id[8];
 static int Probe(void *u, const NpMatchConfig *cfg, NpMatchConfig *local)
 {
     *local = *cfg;
@@ -82,6 +100,11 @@ static void Run(int mode, int players, int mismatch)
         else CHECK(!NpUdp_Join(&sock[i], "127.0.0.1", NpUdp_LocalPort(sock[0]), &tr));
         Np_Init(&peer[i], &tr, !i);
         peer[i].selection = 1;
+        hook_id[i] = i;
+        Cd_Clear(&stage_files[i]);
+        Cd_Add(&stage_files[i], "def", "stages/kfm.def", 1, 1, 1);
+        Cd_Add(&stage_files[i], "spr", "stages/kfm.sff", mismatch && i == 2 ? 99 : 2, 1, 1);
+        Np_SetContentHooks(&peer[i], &(NpContentHooks){ Enumerate, Build, NULL, &hook_id[i] });
         if (!i) {
             Np_HostStart(&peer[0], &cfg, 999);
             NpRoutes routes = NpUdp_Routes();
@@ -112,6 +135,13 @@ static void Run(int mode, int players, int mismatch)
     }
     if (mismatch) {
         CHECK(peer[0].state == NP_MISMATCH && peer[0].mismatch == NP_MM_STAGE);
+        for (int tick = 0; tick < 200; ++tick) {       /* the guest asks the host which file differs */
+            now += 17;
+            for (int i = 0; i < players; ++i) Np_Update(&peer[i], now);
+        }
+        printf("  group mismatch: host '%s' / guest 2 '%s'\n", peer[0].content_detail, peer[2].content_detail);
+        CHECK(strstr(peer[0].content_detail, "kfm.sff") && strstr(peer[2].content_detail, "kfm.sff"));
+        CHECK(!peer[1].content_detail[0]);
     } else {
         CHECK(peer[0].state == NP_PLAYING);
         for (int i = 0; i < players; ++i) {

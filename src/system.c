@@ -1029,6 +1029,9 @@ static void Fight_CollapsePercents(char *s)
  * error, as in the original without freeing the parsed file or anything
  * loaded so far.
  */
+/* Resolved fightfx.air of the loaded fight.def: online compatibility hashes it (content_hash.c). */
+char g_fightfxAirPath[0x200];
+
 int Fight_Load(const char *path)
 {
     static const struct {
@@ -1141,6 +1144,7 @@ int Fight_Load(const char *path)
     if (!File_Find(value, found, NULL, dir)) {
         return 0;
     }
+    snprintf(g_fightfxAirPath, sizeof(g_fightfxAirPath), "%s", found);
     g_game->fightfx_anim = Anim_Load(found);
     if (g_game->fightfx_anim == NULL) {
         Error_Printf("Can't load %s\n", value);

@@ -37,6 +37,9 @@ int Online_Internet(int host, const NpMatchConfig *cfg, NpProbeFn probe, const N
 /* Pump the handshake from the menu. Returns the NpState. */
 int Online_Poll(void);
 NpSession *Online_Selection(void);
+const char *Online_ContentDetail(void);
+/* Callbacks that name the file behind a content mismatch (online_menu.c). */
+void Online_ContentHooks(NpContentHooks *hooks);
 void Online_SetupTeams(void);
 void Online_ApplyMatchRules(void);
 void Online_CampaignLife(int save);

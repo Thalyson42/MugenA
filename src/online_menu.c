@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-#include <cgltf.h>
+#include "content_hash.h"
 
 int g_onlineQuickVs;
 static int online_fighters[8], online_palettes[8];
@@ -67,19 +67,6 @@ static uint32_t Fnv(uint32_t h, const void *data, size_t n)
     return h;
 }
 
-/* Hash of a file's bytes folded into h; 0 in *ok when the file does not exist. */
-static uint32_t FnvFile(uint32_t h, const char *path, int *ok)
-{
-    unsigned char buf[4096];
-    size_t n;
-    FILE *f = fopen(path, "rb");
-    if (!f) { *ok = 0; return h; }
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) h = Fnv(h, buf, n);
-    if (ferror(f)) *ok = 0;
-    fclose(f);
-    return h;
-}
-
 /* Resolve remote cursors against the local select.def, even if its order differs. */
 static uint32_t FighterKey(int index)
 {
@@ -109,128 +96,30 @@ static int HasPalette(int index, unsigned pal)
     return ((mask ? mask : 1) >> (pal - 1)) & 1;
 }
 
-/* Resolve dependencies using the loaders' local and common directories. */
-static uint32_t HashAsset(uint32_t hash, const char *file, const char *dir,
-                          int search, char *resolved, int *ok)
+/* Content hashes (content_hash.c). A failed hash records which local file is missing for the mismatch report. */
+static char probe_fault[CD_TEXT];
+
+static void RecordFault(const char *what, const CdManifest *m)
 {
-    char path[1536];
-    const char *roots[] = {dir, g_game->motif_dir, "./", "data/"};
-    if (search && file[1] == ':') file += 2;
-    if (!*file) { *ok = 0; return hash; }
-    int absolute = file[0] == '/' || file[0] == '\\' || file[1] == ':';
-    for (int i = 0; i < (search ? 4 : 1); ++i) {
-        const char *root = absolute && i == 0 ? "" : roots[i];
-        if (!root) continue;
-        size_t n = strlen(root);
-        const char *slash = n && root[n-1] != '/' && root[n-1] != '\\' ? "/" : "";
-        if (snprintf(path, sizeof(path), "%s%s%s", root, slash, file) >= (int)sizeof(path)) continue;
-        int found = 1;
-        uint32_t result = FnvFile(hash, path, &found);
-        if (found) {
-            if (resolved) strcpy(resolved, path); /* caller uses the same path capacity */
-            return result;
-        }
-    }
-    *ok = 0;
-    return hash;
+    if (!probe_fault[0] && m->missing)
+        snprintf(probe_fault, sizeof(probe_fault), "%.40s: falta %.60s", what, m->first_missing);
 }
 
-static uint32_t HashDependency(uint32_t hash, Ini *ini, const char *key,
-                               const char *dir, int search, int *ok)
+static uint32_t CharManifest(int index, CdManifest *m)
 {
-    const char *file = Ini_GetValue(ini, key);
-    if (!*ok || !file || !*file) return hash;
-    uint32_t tagged = Fnv(hash, key, strlen(key) + 1);
-    uint32_t result = HashAsset(tagged, file, dir, search, NULL, ok);
-    return *ok ? result : hash;
-}
-
-static uint32_t HashModelAsset(uint32_t hash, const char *uri, const char *dir,
-                               int search, int *ok)
-{
-    if (!*ok || !uri || !*uri || !strncmp(uri, "data:", 5)) return hash;
-    char relative[1536];
-    if (strlen(uri) >= sizeof(relative)) {
-        *ok = 0;
-        return hash;
-    }
-    strcpy(relative, uri);
-    cgltf_decode_uri(relative);
-    return HashAsset(Fnv(hash, uri, strlen(uri) + 1), relative, dir, search, NULL, ok);
-}
-
-static uint32_t HashModel(uint32_t hash, const char *file, const char *dir, int *ok)
-{
-    if (!*ok || !file || !*file) return hash;
-    char path[1536], assets[1536];
-    hash = HashAsset(hash, file, dir, 1, path, ok);
-    if (!*ok) return hash;
-    cgltf_options options = {0};
-    cgltf_data *model = NULL;
-    if (cgltf_parse_file(&options, path, &model) != cgltf_result_success) {
-        *ok = 0;
-        return hash;
-    }
-    Path_Split(path, assets, NULL);
-    for (size_t i = 0; i < model->buffers_count && *ok; ++i)
-        hash = HashModelAsset(hash, model->buffers[i].uri, assets, 0, ok);
-    for (size_t i = 0; i < model->images_count && *ok; ++i)
-        hash = HashModelAsset(hash, model->images[i].uri, assets, 1, ok);
-    cgltf_free(model);
+    const CharInfo *ci = &g_game->char_info[index];
+    Content_Configure(g_game->motif_dir, g_fightfxAirPath);
+    uint32_t hash = Content_Character(ci->dir, ci->def_file, g_selectCells[ci->cell].is_zip, m);
+    if (!hash) RecordFault(ci->def_file, m);
     return hash;
 }
 
 static uint32_t CharHash(int index)
 {
-    const CharInfo *ci = &g_game->char_info[index];
-    char def[1024];
-    int ok = 1;
-    uint32_t hash = 2166136261u;
-    if (g_selectCells[ci->cell].is_zip) {
-        hash = FnvFile(hash, ci->dir, &ok);
-        if (!ok) return 0;
-        Stream *archive = Stream_OpenZip(ci->dir, ci->def_file);
-        if (!archive) return 0;
-        Ini *ini = Ini_Parse(archive, INI_MODE_READ);
-        if (ini && Ini_SelectGroup(ini, "Files") != -1) {
-            const char *common = Ini_GetValue(ini, "stcommon");
-            if (common && *common) {
-                Stream_ZipUnload(archive);
-                if (!Stream_ZipLoad(archive, common))
-                    hash = HashDependency(hash, ini, "stcommon", NULL, 1, &ok);
-            }
-        } else {
-            ok = 0;
-        }
-        if (ini) Ini_Free(ini);
-        Stream_Close(archive);
-        return ok ? (hash ? hash : 1) : 0;
-    }
-    if (snprintf(def, sizeof(def), "%s%s", ci->dir, ci->def_file) >= (int)sizeof(def)) return 0;
-    hash = FnvFile(hash, def, &ok);
-    if (!ok) return 0;
-    Ini *ini = Ini_Open(def);
-    if (!ini) return 0;
-    if (Ini_SelectGroup(ini, "Files") != -1) {
-        static const char *const files[] = {"cmd", "cns", "anim", "st", "sprite", "sound"};
-        for (size_t i = 0; i < sizeof(files)/sizeof(files[0]); ++i)
-            hash = HashDependency(hash, ini, files[i], ci->dir, 0, &ok);
-        for (int i = 0; i <= 9; ++i) {
-            char key[8];
-            snprintf(key, sizeof(key), "st%d", i);
-            hash = HashDependency(hash, ini, key, ci->dir, 0, &ok);
-        }
-        hash = HashDependency(hash, ini, "stcommon", ci->dir, 1, &ok);
-        for (int i = 1; i <= 12; ++i) {
-            char key[8];
-            snprintf(key, sizeof(key), "pal%d", i);
-            /* Stale ACT entries are common when the palette lives in the SFF. */
-            int present = 1;
-            hash = HashDependency(hash, ini, key, ci->dir, 0, &present);
-        }
-    }
-    Ini_Free(ini);
-    return ok ? (hash ? hash : 1) : 0;
+    CdManifest *m = malloc(sizeof(*m));
+    uint32_t hash = m ? CharManifest(index, m) : 0;
+    free(m);
+    return hash;
 }
 
 /* Only resolve peer votes against local entries. Keep the relative DEF
@@ -291,38 +180,36 @@ static int RandomStage(void)
     return -1;
 }
 
+static uint32_t StageManifest(const char *stage, CdManifest *m)
+{
+    Content_Configure(g_game->motif_dir, g_fightfxAirPath);
+    uint32_t hash = Content_Stage(stage, m);
+    if (!hash) RecordFault(stage, m);
+    return hash;
+}
+
 static uint32_t StageHash(const char *stage)
 {
-    char path[160], dir[160], sprite_dir[512];
-    int ok = 1;
-    snprintf(path, sizeof(path), "stages/%s", stage);
-    uint32_t hash = FnvFile(2166136261u, path, &ok);
-    if (!ok) return 0;
-    Ini *ini = Ini_Open(path);
-    if (!ini) return 0;
-    Path_Split(path, dir, NULL);
-    if (Ini_SelectGroup(ini, "BGdef") != -1) {
-        Stage_SpriteDirectory(path, Ini_GetValue(ini, "spr"), sprite_dir);
-        hash = HashDependency(hash, ini, "spr", sprite_dir, 0, &ok);
-        const char *model = Ini_GetValue(ini, "model");
-        if (model && *model) {
-            hash = HashModel(hash, model, dir, &ok);
-            if (Ini_SelectGroup(ini, "Model") != -1)
-                hash = HashDependency(hash, ini, "environment", dir, 1, &ok);
-        }
-    }
-    Ini_Free(ini);
-    return ok ? (hash ? hash : 1) : 0;
+    CdManifest *m = malloc(sizeof(*m));
+    uint32_t hash = m ? StageManifest(stage, m) : 0;
+    free(m);
+    return hash;
+}
+
+static uint32_t SharedManifest(CdManifest *m)
+{
+    Content_Configure(g_game->motif_dir, g_fightfxAirPath);
+    uint32_t hash = Content_Shared(m);
+    if (!hash) RecordFault("arquivos compartilhados", m);
+    return hash;
 }
 
 static uint32_t SharedHash(void)
 {
-    static const char *const files[] = { "data/common1.cns" };
-    uint32_t h = 2166136261u;
-    int ok = 1;
-    size_t i;
-    for (i = 0; i < sizeof(files) / sizeof(files[0]); i++) h = FnvFile(h, files[i], &ok);
-    return ok ? h : 0;
+    CdManifest *m = malloc(sizeof(*m));
+    uint32_t hash = m ? SharedManifest(m) : 0;
+    free(m);
+    return hash;
 }
 
 static uint32_t RulesHash(int rounds, int mode, NpTeamRules rules, int logical_width)
@@ -587,7 +474,14 @@ static int ResolveRoster(const NpSession *np, NpMatchConfig *cfg)
             uint32_t key = k < pick->selected ? pick->previous[k] : pick->fighter;
             int palette = k < pick->selected ? pick->colors[k] : pick->palette;
             int index = FindFighter(key);
-            if (!HasPalette(index, palette)) return 0;
+            if (index < 0) {
+                snprintf(probe_fault, sizeof(probe_fault), "personagem %d do time %d: nao esta no select.def deste aparelho", k + 1, side + 1);
+                return 0;
+            }
+            if (!HasPalette(index, palette)) {
+                snprintf(probe_fault, sizeof(probe_fault), "%.40s: paleta %d nao existe neste aparelho", g_game->char_info[index].def_file, palette);
+                return 0;
+            }
             uint32_t content = RosterContent(index, ids, hashes, &count);
             if (!content) return 0;
             uint32_t entry[] = { key, palette, content };
@@ -614,6 +508,7 @@ static uint32_t PrepareSelectionStage(const NpSession *np, NpMatchConfig *cfg)
 static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *local)
 {
     (void)user;
+    probe_fault[0] = 0;
     *local = *host;
     local->engine_version = EngineVersion();
     local->rules_hash = RulesHash(host->rounds, host->mode, host->team, host->logical_width);
@@ -625,6 +520,82 @@ static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *loca
     if (local->hash_stage && StageKey(host->stage) != StageKey(match_stage))
         local->hash_stage = 0;
     return local->hash_char[0] && local->hash_char[1] && local->hash_shared;
+}
+
+
+/* ---------------------------------------------------------------- naming the file behind a mismatch */
+
+static const char *ContentFault(void *user) { (void)user; return probe_fault; }
+
+static const char *FighterName(int index) { return g_game->char_info[index].def_file; }
+
+/* Candidate entities of a mismatch, in the order they are asked: shared files, the stage, then the roster. */
+static int ContentEntity(uint32_t mismatch, int index, int *kind, uint32_t *key, const char **stage, int *fighter)
+{
+    NpSession *np = Online_Selection();
+    int n = 0, seats = Np_Seats(np->cfg.mode);
+    uint32_t seen[8];
+    int seen_count = 0;
+    if (mismatch & NP_MM_SHARED) {
+        if (n++ == index) { *kind = CD_ENTITY_SHARED; *key = 0; return 1; }
+    }
+    if (mismatch & NP_MM_STAGE) {
+        const char *name = np->cfg.stage[0] ? np->cfg.stage : match_stage;
+        if (name[0] && n++ == index) { *kind = CD_ENTITY_STAGE; *key = StageKey(name); *stage = name; return 1; }
+    }
+    for (int slot = 0; slot < seats && slot < 8; ++slot) {
+        int side = slot & 1;
+        if (!((mismatch & NP_MM_CHAR0 && side == 0) || (mismatch & NP_MM_CHAR1 && side == 1))) continue;
+        int f = online_fighters[slot];
+        if (f < 0 || f >= g_game->char_count) continue;
+        uint32_t k = FighterKey(f);
+        int dup = 0;
+        for (int i = 0; i < seen_count; ++i) dup |= seen[i] == k;
+        if (dup) continue;
+        seen[seen_count++] = k;
+        if (n++ == index) { *kind = CD_ENTITY_CHAR; *key = k; *fighter = f; return 1; }
+    }
+    return 0;
+}
+
+static int ContentEnumerate(void *user, uint32_t mismatch, int index, int *kind, uint32_t *key, CdManifest *out, char *name)
+{
+    const char *stage = NULL;
+    int fighter = -1;
+    (void)user;
+    if (!ContentEntity(mismatch, index, kind, key, &stage, &fighter)) return 0;
+    name[0] = 0;
+    if (*kind == CD_ENTITY_SHARED) { SharedManifest(out); snprintf(name, 40, "%s", Cd_EntityName(*kind)); }
+    else if (*kind == CD_ENTITY_STAGE) { StageManifest(stage, out); snprintf(name, 40, "cenario %.30s", stage); }
+    else { CharManifest(fighter, out); snprintf(name, 40, "%s", FighterName(fighter)); }
+    return 1;
+}
+
+static int ContentBuild(void *user, int kind, uint32_t key, CdManifest *out, char *name)
+{
+    (void)user;
+    name[0] = 0;
+    if (kind == CD_ENTITY_SHARED) { SharedManifest(out); snprintf(name, 40, "%s", Cd_EntityName(kind)); return 1; }
+    if (kind == CD_ENTITY_STAGE) {
+        const char *stage = StageName(FindStage(key));
+        if (!stage) return 0;
+        StageManifest(stage, out);
+        snprintf(name, 40, "cenario %.30s", stage);
+        return 1;
+    }
+    if (kind == CD_ENTITY_CHAR) {
+        int f = FindFighter(key);
+        if (f < 0) return 0;
+        CharManifest(f, out);
+        snprintf(name, 40, "%s", FighterName(f));
+        return 1;
+    }
+    return 0;
+}
+
+void Online_ContentHooks(NpContentHooks *hooks)
+{
+    *hooks = (NpContentHooks){ContentEnumerate, ContentBuild, ContentFault, NULL};
 }
 
 static int StartHost(OnlineSetup *s, int logical_width, const NpTransport *internet)
@@ -1582,10 +1553,19 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         snprintf(label, sizeof(label), "P%d  %d OF %d  %s", slot+1, me.selected+1, count,
                  np->lineup.control[slot] < 0 ? "CPU FIGHTER" : status);
     else snprintf(label, sizeof(label), "P%d  %s", slot + 1, status);
+    const char *detail = np->state == NP_MISMATCH ? Online_ContentDetail() : "";
     if (MotifUI_SelectionEnabled()) {
         MotifUI_Row(3, 448, 624, .67f);
         MotifUI_OnlineText(label, 640, 656, 328, 23, side + 1);
+        if (*detail) {
+            char line[56];
+            snprintf(line, sizeof(line), "%.52s", detail);
+            MotifUI_OnlineText(line, 640, 690, 520, 18, side + 1);
+        }
     } else {
+        if (*detail)
+            Font_Printf(g_game->font_medium, g_targetWidth/2, g_targetHeight-34,
+                        FONT_ALIGN_CENTER, 0, 256, 160, 128, "%.60s", detail);
         if (p->view.stage_select_shown)
             Font_Printf(g_game->font_medium, g_targetWidth/2, g_targetHeight-12,
                         FONT_ALIGN_CENTER, 0, 256, 220, 128, "%s  %s", label,
