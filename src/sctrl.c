@@ -37,6 +37,8 @@
  *   name every parameter "zoom.<name>".
  */
 #include "mugen.h"
+#include "beu/beu.h"
+#include "beu/beu_engine.h"
 #include "options_ext.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "rollback_audio.h"
@@ -2167,6 +2169,9 @@ int StateCtrl_Apply(Player *p, StateCtrl *sc, StateRunCtx *ctx)
         if (Expr_EvalInt(p, &sc->arg[1], 0)) {
             p->pos.y = Player_FromLocalCoord(p, Expr_EvalFloat(p, &sc->arg[4]));
         }
+        if (Beu_IsActive() && Expr_EvalInt(p, &sc->arg[2], 0)) {
+            p->pos.z = Player_FromLocalCoord(p, Expr_EvalFloat(p, &sc->arg[5]));
+        }
         return 0;
     case SCTRL_POSADD:
         if (Expr_EvalInt(p, &sc->arg[0], 0)) {
@@ -2179,6 +2184,9 @@ int StateCtrl_Apply(Player *p, StateCtrl *sc, StateRunCtx *ctx)
 
             p->pos.y = Player_FromLocalCoord(p, y) + p->pos.y;
         }
+        if (Beu_IsActive() && Expr_EvalInt(p, &sc->arg[2], 0)) {
+            p->pos.z = Player_FromLocalCoord(p, Expr_EvalFloat(p, &sc->arg[5])) + p->pos.z;
+        }
         return 0;
     case SCTRL_POSFREEZE:
         p->pos_freeze = Expr_EvalInt(p, &sc->arg[0], 1) != 0;
@@ -2189,6 +2197,9 @@ int StateCtrl_Apply(Player *p, StateCtrl *sc, StateRunCtx *ctx)
         }
         if (Expr_EvalInt(p, &sc->arg[1], 0)) {
             p->vel.y = Player_FromLocalCoord(p, Expr_EvalFloat(p, &sc->arg[4]));
+        }
+        if (Beu_IsActive() && Expr_EvalInt(p, &sc->arg[2], 0)) {
+            p->vel.z = Player_FromLocalCoord(p, Expr_EvalFloat(p, &sc->arg[5]));
         }
         return 0;
     case SCTRL_VELADD:
@@ -2202,6 +2213,9 @@ int StateCtrl_Apply(Player *p, StateCtrl *sc, StateRunCtx *ctx)
 
             p->vel.y = Player_FromLocalCoord(p, y) + p->vel.y;
         }
+        if (Beu_IsActive() && Expr_EvalInt(p, &sc->arg[2], 0)) {
+            p->vel.z = Player_FromLocalCoord(p, Expr_EvalFloat(p, &sc->arg[5])) + p->vel.z;
+        }
         return 0;
     case SCTRL_VELMUL:
         if (Expr_EvalInt(p, &sc->arg[0], 0)) {
@@ -2209,6 +2223,9 @@ int StateCtrl_Apply(Player *p, StateCtrl *sc, StateRunCtx *ctx)
         }
         if (Expr_EvalInt(p, &sc->arg[1], 0)) {
             p->vel.y = Expr_EvalFloat(p, &sc->arg[4]) * p->vel.y;
+        }
+        if (Beu_IsActive() && Expr_EvalInt(p, &sc->arg[2], 0)) {
+            p->vel.z = Expr_EvalFloat(p, &sc->arg[5]) * p->vel.z;
         }
         return 0;
     case SCTRL_GRAVITY:
@@ -4542,6 +4559,9 @@ int Projectile_Fire(ProjectileParams *pp, Player *p, StateRunCtx *ctx, Player *o
     proj.remvel.x = proj.remvel.x * p->facing;
     proj.accel.x = proj.accel.x * p->facing;
     proj.sprpriority = Expr_EvalInt(p, &pp->projsprpriority, 1);
+    if (Beu_IsActive()) {
+        proj.pos.z = p->pos.z;          /* beat 'em up: a projectile flies on the depth lane it was fired from */
+    }
     v = Expr_EvalInt(p, &pp->projstagebound, 0);
     sb = (float)(v * states_scale(p));
     g = g_game;

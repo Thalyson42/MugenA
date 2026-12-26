@@ -1,7 +1,7 @@
 # Modo Beat 'em Up: plano de implementação
 
 Branch: `beat-em-up`, criada a partir de `feature/smart-fit` (c845d32).
-Estado: **só planejamento**. Nenhum código do modo existe ainda. Tudo abaixo vem da leitura do código atual e deve ser
+Estado: etapas 0 e 1 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
 validado quando cada etapa for implementada. Referências a arquivos e funções são do repositório hoje.
 
 ## 1. Objetivo e princípios
@@ -41,7 +41,7 @@ Princípios:
 | Equipe de até 4 por lado, P1..P8 | `simul_layout.h`, `select.c` | Até 4 heróis no lado 1. |
 | Mapa de ações do jogador com teclas virtuais e touch | `playerinput.c`, `keyboard.c`, `pads.c` | Controles dos heróis, sem trabalho novo. |
 | Rollback, snapshots delta, resync, manifestos de conteúdo | `rollback.c`, `online_state.c`, `content_diag.c` | Co-op online; verificação de arquivos do pacote. |
-| `Coord` já tem `z`, e a física já soma `vel.z` em `pos.z` | `video.h`, `playerstate.c:515-540` | Base do eixo de profundidade. Hoje ninguém mais lê `pos.z`. |
+| `Coord` já tem `z`, e a física já soma `vel.z` em `pos.z`; o personagem já lê `attack.z.width` e `walk.up/down`, `run.up/down` | `video.h`, `playerstate.c`, `char.c` | Base do eixo de profundidade (nomes nativos reaproveitados, ver FORMAT.md). |
 | `ScreenLoop` com callbacks (init, update, tick, draw) | `gameloop.c` | O modo entra como mais um loop de luta. |
 | Opções de cenário `[PlayerInfo]` p1startz..p4startz, `zoffset` | `stage.h`, `matchload.c` | Pontos de partida em profundidade. |
 

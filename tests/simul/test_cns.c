@@ -1,0 +1,83 @@
+/*
+ * Host test that loads state files with the REAL state parser of the engine (statedef.c, cnsparse.c, sctrl.c, trigger.c,
+ * expr.c): data/MugenA/beu_common.cns must parse in the beat 'em up mode, define the reserved states, and be refused when
+ * the mode is off (its "vel z" trigger only exists in that mode). Run from data/MugenA.
+ */
+#include "mugen.h"
+#include "beu/beu.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+
+static int g_checks, g_fail;
+#define CHECK(c) do { g_checks++; if (!(c)) { g_fail++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+void Log_Printf(const char *fmt, ...) { (void)fmt; }
+void TextRing_Printf(TextRing *r, const char *fmt, ...) { (void)r; (void)fmt; }
+void TextRing_VPrintf(TextRing *r, va_list ap, const char *fmt) { (void)r; (void)ap; (void)fmt; }
+void TextRing_Dump(TextRing *r, char *out, int max_lines, unsigned int size) { (void)r; (void)max_lines; (void)size; if (out) out[0] = 0; }
+void Sound_Deinit(void) {}
+void GameVars_Free(void) {}
+void Log_Close(void) {}
+void Mugen_ShowError(const char *t, const char *x) { (void)t; (void)x; }
+void SDL_Quit(void) {}
+float Units_From320(float v) { return v; }
+int unzClose(unzFile f) { (void)f; return 0; }
+int unzCloseCurrentFile(unzFile f) { (void)f; return 0; }
+
+static CharData *NewOwner(int version)
+{
+    CharData *cd = (CharData *)calloc(1, sizeof *cd);
+    cd->localcoord[0] = 320;
+    cd->localcoord[1] = 240;
+    cd->mugenversion = version;
+    {
+        /* the commands a beat 'em up character defines (the standard ones of kfm.cmd) */
+        static const char *const names[] = { "holdfwd", "holdback", "holdup", "holddown" };
+        int i;
+        cd->cmds.count = 4;
+        cd->cmds.label_count = 5;
+        cd->cmds.entries = (CmdEntry *)calloc(4, sizeof(CmdEntry));
+        cd->cmds.names = (char **)calloc(4, sizeof(char *));
+        for (i = 0; i < 4; i++) {
+            cd->cmds.names[i] = (char *)names[i];
+            cd->cmds.entries[i].label = i + 1;
+        }
+    }
+    return cd;
+}
+
+static int Load(const char *path, int active, StateDefs **out)
+{
+    CharData *owner = NewOwner(g_game->compat_version[1] + 1);        /* a 1.1 character */
+    Ini *ini;
+    Beu_SetActive(active);
+    ini = Ini_OpenMode(path, 0);
+    if (ini == NULL) return -1;
+    *out = StateDefs_Load(ini, owner);
+    return *out != NULL;
+}
+
+int main(int argc, char **argv)
+{
+    StateDefs *d = NULL;
+    const char *path = argc > 1 ? argv[1] : "beu_common.cns";
+
+    g_game = (GameVars *)calloc(1, sizeof(GameVars));
+    g_game->compat_version[0] = 0x00010000;
+    g_game->compat_version[1] = 0x00010000;
+    g_game->compat_version[2] = 0x00010000;
+
+    CHECK(Load(path, 1, &d) == 1);
+    if (d != NULL) {
+        CHECK(KeyedArray_Find(d->list, 6900, 0) != -1);
+        CHECK(KeyedArray_Find(d->list, 6901, 0) == -1);
+        CHECK(d->list->count == 1);
+    }
+    d = NULL;
+    CHECK(Load(path, 0, &d) == 0);                      /* mode off: "vel z" is not a trigger of a 1.1 character */
+    Beu_SetActive(0);
+    printf("cns: %d checks, %d failed\n", g_checks, g_fail);
+    return g_fail != 0;
+}

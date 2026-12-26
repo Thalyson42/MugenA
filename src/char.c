@@ -12,6 +12,7 @@
  * CharData.consts, which every player copies.
  */
 #include "mugen.h"
+#include "beu/beu.h"
 #include "fight_extras.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
@@ -795,6 +796,22 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
     }
     Ini_Free(ini);
     Log_Printf("OK\n");
+
+    /* beat 'em up mode: its common states, after the character's own and before common1.cns (docs/beatemup) */
+    if (Beu_IsActive()) {
+        char beu_path[0x200];
+
+        if (File_Find("beu_common.cns", beu_path, NULL, NULL)) {
+            Log_Printf("  Loading beat 'em up common states %s...", beu_path);
+            ini = Ini_OpenMode(beu_path, mode);
+            if (ini == NULL || !StateDefs_LoadMore(ini, c->states, c)) {
+                Error_Printf("Error reading %s\n", beu_path);
+                return NULL;
+            }
+            Ini_Free(ini);
+            Log_Printf("OK\n");
+        }
+    }
 
     /* common states: next to the character, else wherever File_Find finds them */
     if (Ini_GetString(def, "stcommon", buf, sizeof(buf)) == 1 && buf[0] != '\0') {

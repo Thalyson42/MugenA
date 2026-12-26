@@ -1,0 +1,75 @@
+; MugenA beat 'em up mode: common states (docs/beatemup/FORMAT.md)
+;
+; Loaded only in the beat 'em up mode, after the character's own state files and before common1.cns. So:
+;   - a state the character defines itself always wins over the ones here;
+;   - a state here wins over the same number in common1.cns.
+; Numbers 6900-6999 are reserved for this file.
+;
+; Depth (z) grows toward the camera: holding "up" walks away from the camera (z decreases), "down" toward it.
+; The character needs the commands "holdfwd", "holdback", "holdup" and "holddown" (the standard ones of kfm.cmd).
+; To walk, add to the character's state -1:
+;
+;   [State -1, BEU walk]
+;   type = ChangeState
+;   value = 6900
+;   triggerall = command = "holdfwd" || command = "holdback" || command = "holdup" || command = "holddown"
+;   trigger1 = statetype = S && ctrl
+;
+; The speeds come from the character's constants: velocity.walk.fwd.x, velocity.walk.back.x, and for depth
+; velocity.walk.up.x / velocity.walk.down.x ([Velocity] walk.up / walk.down; magnitudes). A character without them
+; walks in depth at 60% of its forward walking speed.
+
+;---------------------------------------------------------------------------
+; BEU walk, eight directions
+[Statedef 6900]
+type = S
+physics = S
+sprpriority = 0
+
+[State 6900, anim]
+type = ChangeAnim
+trigger1 = Anim != 20 && Anim != 21 && Anim != 5 && (vel x > 0 || vel z != 0)
+trigger2 = Anim = 5 && AnimTime = 0 && (vel x > 0 || vel z != 0)
+value = 20
+
+[State 6900, anim back]
+type = ChangeAnim
+trigger1 = Anim != 21 && Anim != 5 && vel x < 0
+trigger2 = Anim = 5 && AnimTime = 0 && vel x < 0
+value = 21
+
+[State 6900, x fwd]
+type = VelSet
+trigger1 = command = "holdfwd" && command != "holdback"
+x = const(velocity.walk.fwd.x)
+
+[State 6900, x back]
+type = VelSet
+trigger1 = command = "holdback" && command != "holdfwd"
+x = const(velocity.walk.back.x)
+
+[State 6900, x stop]
+type = VelSet
+trigger1 = (command != "holdfwd" && command != "holdback") || (command = "holdfwd" && command = "holdback")
+x = 0
+
+[State 6900, z up]
+type = VelSet
+trigger1 = command = "holdup" && command != "holddown"
+z = -ifelse(const(velocity.walk.up.x) != 0, abs(const(velocity.walk.up.x)), abs(const(velocity.walk.fwd.x)) * 0.6)
+
+[State 6900, z down]
+type = VelSet
+trigger1 = command = "holddown" && command != "holdup"
+z = ifelse(const(velocity.walk.down.x) != 0, abs(const(velocity.walk.down.x)), abs(const(velocity.walk.fwd.x)) * 0.6)
+
+[State 6900, z stop]
+type = VelSet
+trigger1 = (command != "holdup" && command != "holddown") || (command = "holdup" && command = "holddown")
+z = 0
+
+[State 6900, stop]
+type = ChangeState
+trigger1 = command != "holdfwd" && command != "holdback" && command != "holdup" && command != "holddown"
+value = 0
+ctrl = 1

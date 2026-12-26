@@ -15,6 +15,8 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "beu/beu.h"
+#include "beu/beu_engine.h"
 #include "pad_menu.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
@@ -508,11 +510,22 @@ int Game_Draw(ScreenLoop *screen)
                 g_gfxClear(g->envcolor_color);
                 g = g_game;
             }
-            for (i = g->players_first; i <= g->players_last; i++) {
-                Player *p = g->players[i];
-                if (p != NULL && p->active && p->visible != 0) {
-                    Player_Draw(p);
-                    g = g_game;
+            {
+                /* index order; in the beat 'em up mode far to near, so a character in front covers the ones behind */
+                int order[MUGEN_PLAYERS_ARRAY], count = 0, k;
+                if (Beu_IsActive()) {
+                    count = Beu_DrawOrder(order, MUGEN_PLAYERS_ARRAY);
+                } else {
+                    for (i = g->players_first; i <= g->players_last && count < MUGEN_PLAYERS_ARRAY; i++) {
+                        order[count++] = i;
+                    }
+                }
+                for (k = 0; k < count; k++) {
+                    Player *p = g->players[order[k]];
+                    if (p != NULL && p->active && p->visible != 0) {
+                        Player_Draw(p);
+                        g = g_game;
+                    }
                 }
             }
             for (i = g->players_last; i >= g->players_first; i--) {

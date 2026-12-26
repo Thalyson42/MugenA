@@ -32,6 +32,7 @@
  *   (stack buffers of 0x100 bytes, as in the original; the layout differs).
  */
 #include "mugen.h"
+#include "beu/beu.h"
 #include "fight_extras.h"
 
 /* Triggers that compare by themselves (Trigger.op/value), see Trigger_Eval. */
@@ -843,8 +844,8 @@ int Trigger_Parse(const char *s, CharData *owner, ExprValue *tokens, char *types
             } else if (c == 'y') {
                 t.value = 1;
             } else if (c == 'z') {
-                if (owner->mugenversion >= g_game->compat_version[1]) {
-                    return 0;
+                if (owner->mugenversion >= g_game->compat_version[1] && !Beu_IsActive()) {
+                    return 0;       /* 1.0 and later: no z, except in the beat 'em up mode */
                 }
                 t.value = 2;
             } else {
@@ -1599,6 +1600,8 @@ void Trigger_Eval(Player *p, const Trigger *t)
             fval = (float)Player_ToLocalCoord(p, Player_DistX(target, p2));
         } else if (t->value == 1) {
             fval = (float)Player_ToLocalCoord(p, p2->pos.y - target->pos.y);
+        } else if (t->value == 2 && Beu_IsActive()) {
+            fval = (float)Player_ToLocalCoord(p, p2->pos.z - target->pos.z);
         }
         break;
     case TRIGGER_P2BODYDIST:
@@ -1609,6 +1612,8 @@ void Trigger_Eval(Player *p, const Trigger *t)
             fval = (float)Player_ToLocalCoord(p, Player_BodyDistX(target, p2));
         } else if (t->value == 1) {
             fval = (float)Player_ToLocalCoord(p, p2->pos.y - target->pos.y);
+        } else if (t->value == 2 && Beu_IsActive()) {
+            fval = (float)Player_ToLocalCoord(p, p2->pos.z - target->pos.z);
         }
         break;
     case TRIGGER_P2LIFE:
@@ -1683,6 +1688,8 @@ void Trigger_Eval(Player *p, const Trigger *t)
             fval = (float)Player_ToLocalCoord(p, target->pos.x - g->camera_offset_x);
         } else if (t->value == 1) {
             fval = (float)Player_ToLocalCoord(p, target->pos.y);
+        } else if (t->value == 2 && Beu_IsActive()) {
+            fval = (float)Player_ToLocalCoord(p, target->pos.z);
         } else if (t->value == 2 && target->data->mugenversion < g->compat_version[1]) {
             goto pos_z;
         }
@@ -1727,6 +1734,8 @@ void Trigger_Eval(Player *p, const Trigger *t)
             fval = (float)Player_ToLocalCoord(p, (double)target->facing * target->vel.x);
         } else if (t->value == 1) {
             fval = (float)Player_ToLocalCoord(p, target->vel.y);
+        } else if (t->value == 2 && Beu_IsActive()) {
+            fval = (float)Player_ToLocalCoord(p, target->vel.z);
         }
         break;
     case TRIGGER_ALIVE:
@@ -2163,6 +2172,8 @@ void Trigger_Eval(Player *p, const Trigger *t)
             fval = (float)Player_ToLocalCoord(p, Player_DistX(target, other));
         } else if (t->value == 1) {
             fval = (float)Player_ToLocalCoord(p, other->pos.y - target->pos.y);
+        } else if (t->value == 2 && Beu_IsActive()) {
+            fval = (float)Player_ToLocalCoord(p, other->pos.z - target->pos.z);
         }
         break;
     case TRIGGER_STANDBY:

@@ -18,11 +18,31 @@ target_compile_options(options_tests PRIVATE -Wall -Werror)
 add_test(NAME options_tests COMMAND options_tests)
 set(OPTIONS_GLUE "${ROOT}/src/options_ext.c" "${CMAKE_CURRENT_SOURCE_DIR}/options_stubs.c")
 
+# Beat 'em up mode (src/beu): the engine files below call its hooks.
+set(BEU_SRC "${ROOT}/src/beu/beu.c" "${ROOT}/src/beu/beu_diag.c" "${ROOT}/src/beu/beu_ini.c" "${ROOT}/src/beu/beu_depth.c"
+    "${ROOT}/src/beu/beu_engine.c")
+
+add_executable(beu_engine_tests test_beu_engine.c ${BEU_SRC})
+target_compile_options(beu_engine_tests PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(beu_engine_tests PRIVATE -Wl,--gc-sections)
+target_link_libraries(beu_engine_tests PRIVATE m)
+add_test(NAME beu_engine_tests COMMAND beu_engine_tests)
+
+# The real state parser over data/MugenA/beu_common.cns.
+add_executable(cns_tests test_cns.c "${ROOT}/src/statedef.c" "${ROOT}/src/expr.c" "${ROOT}/src/trigger.c" "${ROOT}/src/sctrl.c"
+    "${ROOT}/src/ini.c" "${ROOT}/src/util.c" "${ROOT}/src/stream.c" "${ROOT}/src/file.c" "${ROOT}/src/keyedarray.c"
+    "${ROOT}/src/cnsparse.c" "${ROOT}/src/platform/platform_posix.c" "${ROOT}/src/platform/platform_path.c"
+    "${ROOT}/src/error.c" "${ROOT}/src/globals.c" "${ROOT}/src/anim.c" ${BEU_SRC})
+target_compile_options(cns_tests PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(cns_tests PRIVATE -Wl,--gc-sections)
+add_test(NAME cns_tests COMMAND cns_tests)
+set_tests_properties(cns_tests PROPERTIES WORKING_DIRECTORY "${ROOT}/data/MugenA")
+
 add_executable(engine_tests test_engine.c "${ROOT}/src/playerrel.c")
 # Selection integration with in-memory INI data and the real engine's script, palette and input paths.
 add_executable(motif_tests test_motif.c "${ROOT}/src/system.c" "${ROOT}/src/select.c" "${ROOT}/src/ini.c" "${ROOT}/src/util.c"
     "${ROOT}/src/motif_ui.c" "${ROOT}/src/stream.c" "${ROOT}/src/config.c" "${ROOT}/src/file.c"
-    "${ROOT}/src/explod.c" "${ROOT}/src/sctrl.c" "${ROOT}/src/playerstate.c")
+    "${ROOT}/src/explod.c" "${ROOT}/src/sctrl.c" "${ROOT}/src/playerstate.c" ${BEU_SRC})
 target_compile_options(motif_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(motif_tests PRIVATE -Wl,--gc-sections
     -Wl,--wrap=Sound_PlaySystem,--wrap=Precache_QueueChar,--wrap=Precache_Start,--wrap=Input_InitPads,--wrap=Input_Remap)
@@ -36,7 +56,7 @@ target_link_options(pause_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME pause_tests COMMAND pause_tests)
 
 add_executable(screen_format_tests test_screen_format.c "${ROOT}/src/matchload.c"
-    "${ROOT}/src/versus.c" "${ROOT}/src/result.c" "${ROOT}/src/gameflow.c" "${ROOT}/src/camera.c" "${ROOT}/src/keyedarray.c" "${ROOT}/src/render/render_scale.c")
+    "${ROOT}/src/versus.c" "${ROOT}/src/result.c" "${ROOT}/src/gameflow.c" "${ROOT}/src/camera.c" "${ROOT}/src/keyedarray.c" "${ROOT}/src/render/render_scale.c" ${BEU_SRC})
 target_compile_options(screen_format_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(screen_format_tests PRIVATE -Wl,--gc-sections)
 add_test(NAME screen_format_tests COMMAND screen_format_tests)
@@ -70,7 +90,7 @@ add_test(NAME online_state_tests COMMAND online_state_tests)
 target_sources(motif_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(pause_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(screen_format_tests PRIVATE ${OPTIONS_GLUE})
-foreach(test engine_tests motif_tests pause_tests screen_format_tests online_state_tests lobby_view_tests)
+foreach(test beu_engine_tests cns_tests engine_tests motif_tests pause_tests screen_format_tests online_state_tests lobby_view_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"
         "${ROOT}/third_party/glew-1.5.4/include" "${ROOT}/third_party/sdl12-compat/include/SDL" "${ROOT}/third_party/lua-5.1.4/src"
         "${ROOT}/third_party/libpng-1.2.38" "${ROOT}/third_party/minizip-0.15" "${ROOT}/third_party/cgltf-1.14" "${ROOT}/third_party/stb")

@@ -16,6 +16,8 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "beu/beu.h"
+#include "beu/beu_engine.h"
 #include "pad_menu.h"
 #include "options_ext.h"
 #include "stage_coverage.h"
@@ -103,6 +105,7 @@ void Match_LoadAssets(void)
     if (!Stage_Load(&g_game->stage)) {
         Error_Exit();
     }
+    Beu_LoadStageDepth(&g_game->stage);     /* beat 'em up: the stage's belt (defaults when the mode is off) */
     if (!Stage_Activate(&g_game->stage)) {
         Error_Exit();
     }
@@ -2164,6 +2167,7 @@ void Round_PlacePlayers(void)
         p->pos.x = sx[i + 1] * (k / g->stage.unit);
         p->pos.y = sy[i + 1] * (k / g->stage.unit);
     }
+    Beu_PlaceStartZ();
 }
 
 /*

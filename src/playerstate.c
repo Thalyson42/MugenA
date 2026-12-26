@@ -19,6 +19,8 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "beu/beu.h"
+#include "beu/beu_engine.h"
 
 /* The state list a player runs: the custom states of another player, or its own. */
 static StateDefs *Player_StateList(const Player *p)
@@ -557,6 +559,10 @@ again:
             p->push_vel = zero;
         }
     }
+    if (Beu_IsActive()) {
+        Beu_ClampZ(p);          /* beat 'em up: stay inside the belt of the stage at this x */
+        Beu_FrictionZ(p);
+    }
     /* friction and gravity */
     if (p->physics == 1) {
         double vx = p->consts.stand_friction * p->vel.x;
@@ -1082,6 +1088,9 @@ void Players_Push(Player *a, Player *b)
     if (a->playerpush == 0 || b->playerpush == 0 || !Clsn_Collide(flip_a, flip_b, clsn_a, clsn_b, dx, dy)) {
         return;
     }
+    if (Beu_IsActive() && !Beu_PushZOk(a, b)) {
+        return;                 /* beat 'em up: bodies on other depth lanes do not push each other */
+    }
     if ((a->alive != 0 && b->alive != 0) || g_game->game_type_m != 1) {
         Players_PushApart(a, b);
     }
@@ -1229,6 +1238,9 @@ int Player_CanHit(Player *att, Player *tgt)
     dx = PS_DeltaX(tgt, att);
     if (!Clsn_Collide(flip_a, flip_t, clsn_a, clsn_t, dx, dy)) {
         return 0;
+    }
+    if (Beu_IsActive() && !Beu_HitZOk(att, tgt)) {
+        return 0;               /* beat 'em up: the target is outside the attack's depth (attack.z.width) */
     }
     if (att->nojugglecheck == 0) {
         if (entry != NULL && hd->juggle != -1 && (int)((unsigned int)entry->juggle - (unsigned int)hd->juggle) < 0) {
@@ -1916,6 +1928,9 @@ int Player_CanReverse(Player *rev, Player *att)
     if (!Clsn_Collide(flip_rev, flip_att, rev->anim->elem->clsn1, att->anim->elem->clsn1, dx, dy)) {
         return 0;
     }
+    if (Beu_IsActive() && !Beu_HitZOk(rev, att)) {
+        return 0;
+    }
     m = att->hitdef.attr & rattr;
     if ((m & HITATTR_STATES) == 0) {
         return 0;
@@ -2331,6 +2346,13 @@ DrawParams *Player_UpdateDrawParams(Player *p, int bound)
     cam_x = (float)(g_gameCoord[0] / g->stage.unit * g->camera_x + g->camera_offset_x);
     dp->x = (float)(((p->draw_offset.x + p->pos.x) - cam_x) * p->draw_zoom + half_w);
     dp->y = (float)((p->draw_offset.y + p->pos.y) * p->draw_zoom + top);
+    if (Beu_IsActive()) {
+        /* beat 'em up: depth moves the character down the screen and, with a perspective, makes it smaller or larger */
+        double k = Beu_ScaleOf(p);
+        dp->y = (float)((double)dp->y + Beu_ScreenYOf(p) * p->draw_zoom);
+        dp->scale_x = (float)((double)dp->scale_x * k);
+        dp->scale_y = (float)((double)dp->scale_y * k);
+    }
     if (g->zoom_active != 0.0f) {
         dp->x = (float)(dp->x - (double)g->shake_x * g->stage_scale);
         dp->y = (float)(dp->y - (double)g->shake_y * g->stage_scale);
@@ -2405,6 +2427,9 @@ void Player_DrawShadow(Player *p, const int *a, const int *b)
     den = (float)(p->consts.xscale * rp);
     sx = (float)((double)num / den);
     off = (float)(r * p->consts.shadowoffset);
+    if (Beu_IsActive()) {
+        off = (float)((double)off + Beu_ScreenYOf(p) * p->draw_zoom);   /* the floor line moves with the depth */
+    }
     y = (float)p->pos.y;
     Shadow_Draw(p->anim, &p->draw, y, off, sx, sy, a, b);
     g_palFxCur = NULL;
@@ -3555,11 +3580,18 @@ void Projectiles_UpdateDraw(ProjectileList *pl)
         dp->x = (float)Ftol(t);
         cam = (float)(g_gameCoord[0] / g->stage.unit * g->camera_y + (double)g->camera_offset_y * g->camera_zoom);
         t = (float)((double)e->scale * e->pos.y - cam + g->draw_offset_y);
+        if (Beu_IsActive()) {
+            t = (float)((double)t + Beu_ScreenYAt(e->pos.z) * e->scale);
+        }
         t = (float)floor(t + 0.5);
         dp->y = (float)Ftol(t);
         dp->flip2 = e->facing != 1;
         dp->scale_x = (float)(e->scale * e->draw_scale_x);
         dp->scale_y = (float)(e->scale * e->draw_scale_y);
+        if (Beu_IsActive()) {
+            dp->scale_x = (float)((double)dp->scale_x * Beu_ScaleAt(e->pos.z));
+            dp->scale_y = (float)((double)dp->scale_y * Beu_ScaleAt(e->pos.z));
+        }
         if (g->zoom_active != 0.0f) {
             dp->x = (float)(dp->x - (double)g->shake_x * g->stage_scale);
             dp->y = (float)(dp->y - (double)g->shake_y * g->stage_scale);
@@ -3629,7 +3661,7 @@ void Projectiles_DrawShadow(ProjectileList *pl)
             GameVars *g = g_game;
             g_palRemapCur = e->remap;
             g_palFxCur = e->palfx;
-            Shadow_Draw(&e->anim, &e->draw, (float)e->pos.y, 0.0f, 1.0f, 1.0f, g->stage.shadow, &g->stage.reflection_intensity);
+            Shadow_Draw(&e->anim, &e->draw, (float)e->pos.y, (float)(Beu_ScreenYAt(e->pos.z) * e->scale), 1.0f, 1.0f, g->stage.shadow, &g->stage.reflection_intensity);
         }
     }
     g_palRemapCur = saved_remap;
@@ -3705,6 +3737,9 @@ void Player_HitProjectiles(Player *p, Player *owner)
         if (!Clsn_Collide(pflip, flip, e->anim.elem->clsn2, clsn, dx, dy) || e->hits <= 0) {
             continue;
         }
+        if (Beu_IsActive() && !Beu_HitZAt(p, e->pos.z)) {
+            continue;
+        }
         x = Ftol(Player_FromLocalCoord(owner, (double)e->hitdef.sparkxy[0]) * pf + e->pos.x);
         y = Ftol(Player_FromLocalCoord(owner, (double)e->hitdef.sparkxy[1]) + e->pos.y);
         p->hitdef.active = 0;
@@ -3771,6 +3806,9 @@ void Projectiles_HitPlayer(Player *owner, Player *tgt)
         dy = Ftol((tgt->draw_offset.y + tgt->pos.y) - e->pos.y);
         dx = Ftol((tgt->draw_offset.x + tgt->pos.x) - e->pos.x);
         if (!Clsn_Collide(pflip, flip_t, e->anim.elem->clsn1, clsn_t, dx, dy)) {
+            continue;
+        }
+        if (Beu_IsActive() && !Beu_ProjZOk(owner, e->pos.z, tgt)) {
             continue;
         }
         if (!Player_HitFlagMatches(tgt, hd->hitflag) || e->hits <= 0) {
@@ -3940,6 +3978,9 @@ void Projectiles_Collide(Player *a, Player *b)
             dx = Ftol(pb->pos.x - pa->pos.x);
             flip_b = pb->facing != 1;
             if (!Clsn_Collide(flip_a, flip_b, clsn_a, pb->anim.elem->clsn2, dx, dy)) {
+                continue;
+            }
+            if (Beu_IsActive() && !Beu_ProjProjZOk(pa->pos.z, pb->pos.z)) {
                 continue;
             }
             dec_a = 0;
