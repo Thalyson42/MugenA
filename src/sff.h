@@ -115,4 +115,9 @@ MUGEN_ASSERT_SIZE(Sff2PaletteNode, 0x10);
  */
 #define SFF_SELECT_END      (-1)
 
+#ifdef MUGEN_PLATFORM_ANDROID
+/* Takes ownership of the file, including on failure. */
+SpriteSet *Sff_LoadCharacter(Stream *stream);
+#endif
+
 #endif /* MUGEN_SFF_H */

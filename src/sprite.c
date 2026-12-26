@@ -101,7 +101,7 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
 #ifdef MUGEN_PLATFORM_ANDROID
     /* Wide scenery and smaller Hires/tiled panels. Analyse once, before
      * software storage or GPU upload loses the original alpha information. */
-    if (format==SPRITE_FORMAT_RAW && w>=128 && h>0)
+    if (!(flags & SPRITE_INIT_NO_OPACITY) && format==SPRITE_FORMAT_RAW && w>=128 && h>0)
         StageSpriteOpacity(spr,data,size,bpp);
 
 #endif
@@ -370,6 +370,9 @@ int SpriteSet_Free(SpriteSet *set)
     } else {
         set->shared->refs--;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    Sprite_StreamFree(set->stream_source);
+#endif
     free(set);
     return 1;
 }
@@ -455,6 +458,12 @@ void *Sprite_GetPixels(SpriteSet *set, int sprite)
     if (spr == NULL) {
         return NULL;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (spr->stream_image) {
+        const Sprite *cached = Sprite_StreamFetch(spr);
+        return cached && cached->format == SPRITE_FORMAT_RAW ? cached->pixels : NULL;
+    }
+#endif
     if (spr->format == SPRITE_FORMAT_RAW) {
         return spr->pixels;
     }
@@ -495,7 +504,7 @@ void Sprite_DrawWithPalette(SpriteSet *set, int sprite, int pal_index, const Dra
  */
 void Sprite_DrawSoft(SpriteSet *set, int sprite, const DrawParams *dp)
 {
-    const Sprite *spr;
+    Sprite *spr;
     const Sprite *target;
 
     if (g_targetBpp != SPRITE_SOFT_BPP) {
@@ -503,6 +512,16 @@ void Sprite_DrawSoft(SpriteSet *set, int sprite, const DrawParams *dp)
     }
     spr = Sprite_At(set, sprite);
     if (spr->bpp <= 8) {
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (spr->stream_image) {
+            const Sprite *cached = Sprite_StreamFetch(spr);
+            if (!cached) return;
+            spr->rows = cached->rows;
+            Sprite_DrawSoft8(dp, set, sprite);
+            spr->rows = NULL;
+            return;
+        }
+#endif
         Sprite_DrawSoft8(dp, set, sprite);
         return;
     }

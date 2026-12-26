@@ -668,6 +668,15 @@ void Anim_Draw(AnimState *st, const DrawParams *dp, float sx, float sy)
     if (t < 0) {
         t = 0;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (st->sprites && st->sprites->stream_source) {
+        /* Warm the next two elements of the displayed action without advancing it. */
+        for (int n = st->elem_index + 1; n < action->elem_count && n <= st->elem_index + 2; ++n) {
+            AnimElem *elem = Anim_ElemAt(action, n);
+            Sprite_StreamPrefetch(SpriteSet_FindSprite(st->sprites, elem->group, elem->number));
+        }
+    }
+#endif
     for (i = 0; i < action->elem_count; i++) {
         AnimElem *elem = Anim_ElemAt(action, i);
 

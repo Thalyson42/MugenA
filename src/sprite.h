@@ -25,6 +25,7 @@
 #define SPRITE_INIT_OWN         0x02    /* take ownership of the pixel data */
 #define SPRITE_INIT_DECODE      0x04    /* decode compressed formats (2..12) at load */
 #define SPRITE_INIT_NO_TEXTURE  0x08    /* never upload to a texture */
+#define SPRITE_INIT_NO_OPACITY  0x10    /* skip background coverage analysis for fighter cache textures */
 
 /* Largest texture side when the renderer is not RENDER_MODE_GL (g_glMaxTextureSize otherwise). */
 #define SPRITE_MAX_TEXTURE_SIZE 0x100000
@@ -55,6 +56,7 @@ typedef struct Sprite {
 #ifdef MUGEN_PLATFORM_ANDROID
     int mostly_opaque;      /* at least 99% of pixels are fully opaque before upload */
     unsigned short opaque_rows[SPRITE_OPAQUE_BANDS][2]; /* full-width [start, end) opaque bands */
+    struct SpriteStreamImage *stream_image; /* shared by linked sprites */
 #endif
 } Sprite;
 MUGEN_ASSERT_OFFSET(Sprite, ncolors, 0x14);
@@ -69,8 +71,18 @@ typedef struct SpriteSet {
     struct SpriteSet *shared;       /* 0x0C sprites borrowed from this set */
     int refs;                       /* 0x10 the set is only freed at 0 */
     unsigned int version;           /* 0x14 SFF version */
+#ifdef MUGEN_PLATFORM_ANDROID
+    struct SpriteStreamSource *stream_source;
+#endif
 } SpriteSet;
 MUGEN_ASSERT_SIZE(SpriteSet, 0x18);
+
+#ifdef MUGEN_PLATFORM_ANDROID
+void Sprite_StreamFree(struct SpriteStreamSource *source);
+const Sprite *Sprite_StreamFetch(const Sprite *sprite);
+void Sprite_StreamPrefetch(const Sprite *sprite);
+void Sprite_StreamBeginFrame(void);
+#endif
 
 /* Decoder of a compressed sprite format (g_spriteDecoders[format]). */
 typedef int (MUGEN_CDECL *SpriteDecodeFn)(const void *data, size_t size, void *out);

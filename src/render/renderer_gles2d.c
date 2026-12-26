@@ -25,6 +25,13 @@
 int g_glesFull;
 
 static GlTex *s_sysTex[2];
+enum { STREAM_PALETTES = 32 };
+static struct {
+    GlTex *texture;
+    int count;
+    unsigned char colors[256 * 4];
+} s_streamPalettes[STREAM_PALETTES];
+static unsigned int s_nextStreamPalette;
 
 /* The GPU layer under this renderer: gles_gl.c (g_rendererGles) or vk_core.c (g_rendererVulkan, P8 V8.3/D-056). */
 static const GlesGpuApi *s_gpu = &g_glesGpuApi;
@@ -119,6 +126,26 @@ static int Gles_TexUploadPalette(void *p, const void *rgba256)
 static unsigned int Gles_TexBytes(const void *tex)
 {
     return ((const GlTex *)tex)->size;
+}
+
+static GlTex *Gles_StreamPalette(const Palette *pal)
+{
+    if (!pal->data || pal->count <= 0 || pal->count > 256) return NULL;
+    size_t size = (size_t)pal->count * 4;
+    for (int i = 0; i < STREAM_PALETTES; ++i)
+        if (s_streamPalettes[i].count == pal->count && !memcmp(s_streamPalettes[i].colors, pal->data, size))
+            return s_streamPalettes[i].texture;
+    unsigned int i = s_nextStreamPalette++ % STREAM_PALETTES;
+    s_streamPalettes[i].count = 0;
+    GlTex *tex = s_streamPalettes[i].texture;
+    if (!tex) s_streamPalettes[i].texture = tex = Gles_TexCreate();
+    if (!tex) return NULL;
+    unsigned char *colors = s_streamPalettes[i].colors;
+    memcpy(colors, pal->data, size);
+    memset(colors + size, 0, sizeof(s_streamPalettes[i].colors) - size);
+    if (!Gles_TexUploadPalette(tex, colors)) return NULL;
+    s_streamPalettes[i].count = pal->count;
+    return tex;
 }
 
 /* ---- render targets and clip ---- */
@@ -222,6 +249,9 @@ static void Gles_Deinit(void)
             s_sysTex[i] = NULL;
         }
     }
+    for (i = 0; i < STREAM_PALETTES; ++i) Gles_TexFree(s_streamPalettes[i].texture);
+    memset(s_streamPalettes, 0, sizeof(s_streamPalettes));
+    s_nextStreamPalette = 0;
     s_gpu->Deinit();
 }
 
@@ -346,7 +376,11 @@ static void MUGEN_CDECL Gles_DrawSprite(SpriteSet *set, int sprite, const DrawPa
     }
     w = spr->w;
     h = spr->h;
-    if (spr->format == SPRITE_FORMAT_TEXTURE) {
+    if (spr->stream_image) {
+        const Sprite *cached = Sprite_StreamFetch(spr);
+        if (!cached) return;
+        tex = cached->pixels;
+    } else if (spr->format == SPRITE_FORMAT_TEXTURE) {
         tex = spr->pixels;
     } else {
         void *pixels = Sprite_GetPixels(set, sprite);
@@ -357,10 +391,15 @@ static void MUGEN_CDECL Gles_DrawSprite(SpriteSet *set, int sprite, const DrawPa
     }
     memset(&q, 0, sizeof(q));
     if (paletted) {
-        Palette *pal = SpriteSet_GetPaletteConverted(set, spr->pal_index);
+        Palette *pal = spr->stream_image ? SpriteSet_GetPalette(set, spr->pal_index) :
+                       SpriteSet_GetPaletteConverted(set, spr->pal_index);
 
+        if (!pal) return;
         if (pal->is_texture == 1) {
             pal_tex = pal->data;
+        } else if (spr->stream_image) {
+            pal_tex = Gles_StreamPalette(pal);
+            if (!pal_tex) return;
         } else {
             int n = pal->count;
             const void *colors = pal->is_texture == 0 ? pal->data : NULL;
