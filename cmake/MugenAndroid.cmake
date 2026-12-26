@@ -288,7 +288,8 @@ if(TRUE)
   endforeach()
 
   add_library(mugen_core OBJECT ${MUGEN_SOURCES} ${_shader_headers} android/app/src/main/cpp/title_video.c
-    src/rollback.c src/netplay.c src/net_group.c src/net_lobby.c src/net_udp.c src/online_state.c src/online.c src/online_menu.c src/lobby_view.c src/content_diag.c src/content_hash.c)   # online (docs/online): part of libmugen.so, inactive until a session is armed
+    src/rollback.c src/netplay.c src/net_group.c src/net_lobby.c src/net_udp.c src/online_state.c src/online.c src/online_menu.c src/lobby_view.c src/content_diag.c src/content_hash.c
+    src/beu/beu.c src/beu/beu_diag.c src/beu/beu_ini.c src/beu/beu_pack.c)   # online (docs/online): part of libmugen.so, inactive until a session is armed
   target_include_directories(mugen_core PRIVATE ${MUGEN_ANDROID_ENGINE_INCLUDES} "${_shader_dir}")
   target_compile_definitions(mugen_core PRIVATE MUGEN_PLATFORM_ANDROID=1)
   target_sources(mugen_core PRIVATE src/glass_hud.c)

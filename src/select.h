@@ -290,7 +290,8 @@ enum {
     GAME_MODE_SURVIVAL = 5,
     GAME_MODE_SURVIVAL_COOP = 6,
     GAME_MODE_TRAINING = 7,
-    GAME_MODE_WATCH = 8
+    GAME_MODE_WATCH = 8,
+    GAME_MODE_BEATEMUP = 9      /* MUGEN-UNLEASHED: beat 'em up (src/beu, docs/beatemup). Not in the mode_titles table. */
 };
 
 /* CharselStep.type */
