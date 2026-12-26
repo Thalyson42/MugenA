@@ -17,6 +17,7 @@
 #include "mugen.h"
 #include "beu/beu.h"
 #include "beu/beu_engine.h"
+#include "beu/beu_run.h"
 #include "pad_menu.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
@@ -1203,6 +1204,7 @@ void Game_PrePresent(SpriteSet *set, int sprite)
         }
         g = g_game;
     }
+    if (Beu_IsActive()) Beu_Run_DrawHud();
     if (g->debug != 0 && (g->demo_mode == 0 || g->demo_debuginfo != 0)) {
         Debug_Draw(g->match_loaded != 0 ? g->debug_player : 0);
         Console_Draw();

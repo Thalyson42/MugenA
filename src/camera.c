@@ -16,6 +16,8 @@
 #include "mugen.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
+#include "beu/beu.h"
+#include "beu/beu_run.h"
 #endif
 
 /* x rounded as the original does it: through float, floor(x + 0.5), float again, then __ftol2. */
@@ -339,6 +341,9 @@ void Camera_Update(void)
 #endif
     ll = (float)(st->boundleft * k1 - authored_half);
     rl = (float)(st->boundright * k1 + authored_half);
+    if (Beu_IsActive()) {
+        Beu_Run_CameraLimits(&ll, &rl, cam_w);     /* beat 'em up: the section's limits, frozen when locked */
+    }
     if (top != NULL && bottom != NULL && left != NULL && right != NULL) {
         float xl, xr, sh, q1, q2, d;
         double lv, rv;

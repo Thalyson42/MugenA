@@ -87,8 +87,9 @@ build/beu-tests/beu_validate <pasta do jogo>                 # todos os pacotes
 build/beu-tests/beu_validate <pasta do jogo> <pasta do pacote>
 ```
 
-Sai com código 1 se houver erro. O jogo ainda não lê pacotes: isso entra na etapa 5 (fluxo e menus), com a leitura de arquivos
-pelo motor no lugar do `stdio` do validador.
+Sai com código 1 se houver erro. Além do `pack.def`, lê cada `level.def` do pacote (ver "Fases") e confere os arquivos que ele cita.
+O jogo ainda não lê pacotes: isso entra na etapa 5 (fluxo e menus), com a leitura de arquivos pelo motor no lugar do `stdio`
+do validador.
 
 
 ## Profundidade (eixo Z), etapa 1
@@ -162,8 +163,123 @@ Precisa do trecho acima no estado -1.
 - A profundidade do corpo é a mesma para todos (`bodydepth` do cenário). Não há `[Size]` de profundidade por personagem.
 - A profundidade do ataque é por personagem, não por HitDef.
 - Explods e helpers: o helper herda a lógica normal (z próprio); Explod não é deslocado pela profundidade.
-- A câmera ainda não segue z nem trava por seção (etapa 2). Cenários 3D não usam a faixa.
+- A câmera não segue z. Cenários 3D não usam a faixa.
 - Ainda não há empurrão entre personagens do mesmo time (inimigos se sobrepõem até a IA da etapa 3 tratar disso).
+
+## Fases (`level.def`), etapa 2
+
+Uma fase é uma lista de **seções**. O diretor da fase decide, a cada quadro, qual seção está ativa, quais ondas começam, onde a
+câmera pode ir e quando a seção termina. O arquivo é lido por `src/beu/beu_level.c`; todo erro sai como `arquivo:linha: error: texto`.
+
+**Unidades.** Posições e limites do `level.def` usam as unidades do cenário da fase (as mesmas do `.def` do cenário, `localcoord`).
+O motor converte para o jogo na hora de rodar. Valores decimais em condições são truncados.
+
+```ini
+[Level]
+name = "Rua"
+stage = stages/rua.def           ; obrigatório; cenário comum (com [BeatEmUp] se quiser profundidade)
+bgm = music/rua.ogg              ; opcional
+bgmvolume = 100                  ; 0 a 100
+intro = cinematics/intro.def     ; opcionais (etapa 5)
+outro = cinematics/fim.def
+start.pos = 40, 0, 20            ; x, y, z do primeiro herói
+scrollback = 1                   ; 0: a câmera nunca volta para a esquerda
+
+[Section 1]
+lock = 0                         ; 0 livre, 1 trava a câmera onde está até a seção terminar
+bound = 0, 640                   ; limites visíveis da câmera (x0 < x1)
+belt = -20, 20                   ; opcional: faixa z desta seção (lido; aplicado na etapa 3)
+clear = NumEnemy = 0 && SectionTime > 60   ; opcional: condição de término
+next = 2                         ; opcional: número da seção seguinte, 0 termina a fase (padrão: a seguinte no arquivo)
+```
+
+- Seção **sem trava** precisa de `bound` ou de `clear`. Sem `clear`, ela termina quando o herói mais à direita chega a `x1`.
+- Seção **travada** sem `clear` termina quando `NumEnemy = 0 && WavesLeft = 0`.
+- A câmera trava na posição em que está quando a seção começa (dentro de `bound`). Se `bound` for mais estreito que a tela, a tela
+  fica centrada nele.
+- O aviso **GO** (provisório, texto) pisca quando a seção é livre e não há inimigos nem ondas pendentes.
+
+```ini
+[Wave 2.1]                       ; o nome é <seção>.<n>
+when = SectionTime = 0           ; opcional; sem ele a onda começa no primeiro quadro da seção
+spawn = thug, 2, 0               ; inimigo, quantidade (1 a 32), ponto de nascimento (0 a 15); pode repetir (até 8)
+delay = 30                       ; quadros entre aparições
+from = right                     ; right, left, top, door:<id>, pos:x,y,z
+drop = apple, 25                 ; item e chance (0 a 100)
+event = aviso                    ; opcional: dispara o [Event aviso] quando a onda começa
+
+[Prop 1]
+def = props/barrel/barrel.def
+pos = 300, 0, 10
+drop = apple, 50
+
+[Item 1]
+item = turkey
+pos = 500, 0, 5
+
+[Event aviso]                    ; roda uma vez: por nome (onda) ou quando "when" for verdadeiro
+when = Section = 2 && SectionTime = 3
+do = message, 90, Cuidado!
+do = lock, 1
+```
+
+Eventos valem para a fase toda: uma condição como `SectionTime = 3` seria verdadeira em qualquer seção, por isso inclua `Section = n`.
+
+**Ações de `do =`** (lista fechada; até 8 por evento):
+
+| Ação | Argumentos | Etapa 2 |
+| --- | --- | --- |
+| `lock` | `0` ou `1` | executa |
+| `bound` | `x0, x1` | executa |
+| `setvar` | `n, expressão` (n de 0 a 15) | executa |
+| `message` | `quadros, texto` | executa (texto provisório na tela) |
+| `endlevel` | | executa |
+| `gameover` | | marca a fase como perdida (o fluxo vem na etapa 5) |
+| `spawn` | `inimigo, quantidade[, from]` | o diretor pede, o motor só registra no log (etapa 3) |
+| `cinematic` | `caminho.def` | só registra no log (etapa 5) |
+| `bgm` | `caminho[, volume]` | só registra no log (etapa 5) |
+| `giveitem` | `item` | só registra no log (etapa 4) |
+| `shake` | `amplitude, quadros` | só registra no log |
+| `palfx` | `quadros, r, g, b` | só registra no log |
+
+O que o motor ainda não executa aparece no log como `"nome" ainda nao e executado` (no máximo 8 linhas por fase).
+
+### Condições
+
+Sintaxe parecida com a do CNS: `||`, `&&`, `=` (igualdade, também `==`), `!=`, `<`, `>`, `<=`, `>=`, `+ - * / %`, `!`, `-`,
+parênteses, `abs(a)`, `min(a,b)`, `max(a,b)`. Só inteiros; divisão por zero dá 0. Nomes (sem diferenciar maiúsculas):
+
+| Nome | Valor |
+| --- | --- |
+| `SectionTime`, `LevelTime` | quadros desde o início da seção / da fase (0 no primeiro quadro) |
+| `Section` | número da seção atual |
+| `WavesLeft` | ondas da seção que ainda não começaram |
+| `NumEnemy`, `NumEnemy(nome)` | inimigos vivos (todos / de um tipo) |
+| `HeroCount` | heróis vivos |
+| `HeroX`, `HeroXMin`, `HeroXMax` | x do herói mais à direita / mais à esquerda (`HeroXMax` = `HeroX`) |
+| `CameraX` | x da borda esquerda da tela |
+| `Var(n)` | variável da fase, n de 0 a 15 |
+
+Nome desconhecido é erro, com sugestão (`SectionTim` → `SectionTime`). Não há `Random`: o diretor é determinístico por
+construção, como o rollback vai exigir. Esta lista é própria do modo (não usa o compilador de expressões do motor, que precisa de
+um personagem para resolver nomes); o plano original falava em `Expr_Compile`.
+
+### Heróis, inimigos e limites
+
+- **Heróis** são os personagens principais do lado 1; tudo do lado 2 conta como inimigo (`NumEnemy`). Nesta etapa o motor conta os
+  personagens do lado 2 que já existam; os inimigos de verdade vêm na etapa 3.
+- Heróis ficam dentro da tela. Em seção livre podem ir até onde a câmera pode ir (`x1`). `ScreenBound = 0` no personagem continua
+  valendo, como no MUGEN.
+- A câmera respeita os limites do cenário e os da seção; nunca os alarga.
+
+### O que a etapa 2 não faz
+
+- Não há como ligar o modo no jogo (menu na etapa 5): o código roda só em testes de host. A fase inicia quando o fluxo chamar
+  `Beu_Run_SetPending(caminho)` com o modo ligado.
+- O fim da fase (`LEVEL CLEAR`) e o `gameover` são expostos (`Beu_Run_LevelDone`, `Beu_Run_GameOver`), mas o ciclo de rounds
+  (timer, KO, anúncios) ainda não foi trocado pelo do modo: isso é a etapa 5.
+- `belt` por seção, `start.pos`, props e itens são lidos e validados; ainda não são usados.
+- Os nomes de inimigos em `spawn` só serão conferidos quando existirem inimigos (etapa 3).
 
 ## Código
 
@@ -176,7 +292,11 @@ Precisa do trecho acima no estado -1.
 | `src/beu/beu_pack.[ch]` | `pack.def`: leitura, resolução de referências, validação e varredura. |
 | `src/beu/beu_depth.[ch]` | Regras puras de profundidade: faixa por x, escala, alcance do golpe, ordem de desenho, leitura do `[BeatEmUp]`. |
 | `src/beu/beu_engine.[ch]` | Ligação com o motor (Player, Stage): carga do cenário, limite de z, atrito, acerto, empurrão, ordem, z inicial. |
+| `src/beu/beu_expr.[ch]` | Condições do `level.def` (avaliador próprio, inteiro e determinístico). |
+| `src/beu/beu_level.[ch]` | `level.def`: leitura, validação com arquivo e linha, conferência dos arquivos citados. |
+| `src/beu/beu_director.[ch]` | Diretor da fase: seções, ondas, eventos, limites da câmera, GO. Estado só com inteiros (pronto para o rollback). |
+| `src/beu/beu_run.[ch]` | Fase rodando no jogo: lê o arquivo pelo motor, alimenta o diretor, limites da câmera e dos heróis, HUD provisório. |
 | `data/MugenA/beu_common.cns` | Estados comuns do modo. |
 | `src/select.h` | `GAME_MODE_BEATEMUP = 9`. Ainda sem título na tela de seleção (a tabela `mode_titles` não o cobre). |
 
-Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`).
+Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`), `tests/beu/test_level.c` (`level_tests`: condições, `level.def` com casos inválidos, diretor) e `tests/simul/test_beu_run.c` (código real de `beu_run.c` sobre `Player` em memória).

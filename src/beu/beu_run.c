@@ -1,0 +1,248 @@
+#include "mugen.h"
+#include "beu.h"
+#include "beu_run.h"
+#include "beu_director.h"
+
+#define RUN_MAX_LOGGED 8
+
+static BeuLevel *s_lv;
+static BeuDirector s_dir;
+static BeuDirOut s_out;
+static double s_factor = 1.0;           /* game units per authored unit */
+static int s_frozen;
+static float s_frozen_l, s_frozen_r;
+static char s_message[BEU_PATH];
+static int s_message_left;
+static int s_logged;
+static unsigned s_tick;
+
+int Beu_Run_Active(void)
+{
+    return s_lv != NULL && Beu_IsActive();
+}
+
+void Beu_Run_Stop(void)
+{
+    free(s_lv);
+    s_lv = NULL;
+    memset(&s_dir, 0, sizeof s_dir);
+    memset(&s_out, 0, sizeof s_out);
+    s_frozen = 0;
+    s_message[0] = 0;
+    s_message_left = 0;
+}
+
+static void LogDiag(const BeuDiag *d)
+{
+    int i;
+    for (i = 0; i < d->count; ++i) {
+        char line[BEU_DIAG_FILE + BEU_DIAG_TEXT + 32];
+        BeuDiag_Format(&d->item[i], line, sizeof line);
+        Log_Printf("BeatEmUp: %s\n", line);
+    }
+    if (d->dropped > 0) Log_Printf("BeatEmUp: ... mais %d aviso(s) omitido(s)\n", d->dropped);
+}
+
+int Beu_Run_Start(const char *path)
+{
+    Stream *s;
+    long size;
+    char *text;
+    BeuDiag *diag;
+    BeuLevel *lv;
+    int ok;
+    GameVars *g = g_game;
+
+    Beu_Run_Stop();
+    if (!Beu_IsActive() || path == NULL || path[0] == '\0' || g == NULL || g->stage.unit == 0.0) return 0;
+    s = Stream_OpenFile(path, "rb");
+    if (s == NULL) {
+        Log_Printf("BeatEmUp: %s: error: nao foi possivel abrir o arquivo da fase\n", path);
+        return 0;
+    }
+    Stream_Seek(s, 0, SEEK_END);
+    size = Stream_Tell(s);
+    Stream_Seek(s, 0, SEEK_SET);
+    if (size <= 0 || size > 1024L * 1024) {
+        Stream_Close(s);
+        Log_Printf("BeatEmUp: %s: error: arquivo vazio ou grande demais\n", path);
+        return 0;
+    }
+    text = (char *)malloc((size_t)size + 1);
+    diag = (BeuDiag *)calloc(1, sizeof *diag);
+    lv = (BeuLevel *)calloc(1, sizeof *lv);
+    if (text == NULL || diag == NULL || lv == NULL) {
+        free(text); free(diag); free(lv);
+        Stream_Close(s);
+        return 0;
+    }
+    size = (long)Stream_Read(text, 1, (size_t)size, s);
+    Stream_Close(s);
+    ok = Beu_Level_Parse(lv, text, (size_t)size, path, diag);
+    LogDiag(diag);
+    free(text);
+    free(diag);
+    if (!ok) {
+        Log_Printf("BeatEmUp: %s: a fase tem erros e nao vai rodar\n", path);
+        free(lv);
+        return 0;
+    }
+    s_lv = lv;
+    s_factor = g_gameCoord[0] / g->stage.unit;
+    if (s_factor <= 0.0) s_factor = 1.0;
+    BeuDirector_Init(&s_dir, s_lv);
+    memset(&s_out, 0, sizeof s_out);
+    s_frozen = 0;
+    s_logged = 0;
+    s_tick = 0;
+    Log_Printf("BeatEmUp: fase \"%s\" iniciada: %d secao(oes), %d onda(s), %d evento(s)\n", lv->name, lv->section_count, lv->wave_count, lv->event_count);
+    return 1;
+}
+
+static char s_pending[BEU_PATH];
+
+void Beu_Run_SetPending(const char *path)
+{
+    snprintf(s_pending, sizeof s_pending, "%s", path ? path : "");
+}
+
+void Beu_Run_StartPending(void)
+{
+    if (Beu_IsActive() && s_pending[0]) Beu_Run_Start(s_pending);
+    else Beu_Run_Stop();
+}
+
+int Beu_Run_LevelDone(void) { return Beu_Run_Active() && s_dir.done; }
+int Beu_Run_GameOver(void) { return Beu_Run_Active() && s_dir.game_over; }
+const char *Beu_Run_StagePath(void) { return s_lv ? s_lv->stage : ""; }
+
+static int ToAuthored(double v)
+{
+    double r = v / s_factor;
+    if (r > 1e9) r = 1e9;
+    if (r < -1e9) r = -1e9;
+    return (int)floor(r + 0.5);
+}
+
+static void LogOnce(const char *what, int line)
+{
+    if (s_logged >= RUN_MAX_LOGGED) return;
+    ++s_logged;
+    Log_Printf("BeatEmUp: %s:%d: \"%s\" ainda nao e executado (etapas seguintes)\n", s_lv->file, line, what);
+}
+
+void Beu_Run_Tick(void)
+{
+    GameVars *g = g_game;
+    BeuDirIn in;
+    int i;
+    int have = 0;
+
+    if (!Beu_Run_Active() || g == NULL) return;
+    memset(&in, 0, sizeof in);
+    for (i = g->players_first; i <= g->players_last; i++) {
+        Player *p = g->players[i];
+        if (p == NULL || !p->active || p->helper != 0 || p->alive == 0) continue;
+        if (p->team_side == 1) {
+            int x = ToAuthored(p->pos.x);
+            if (!have) { in.hero_x_min = in.hero_x_max = x; have = 1; }
+            else { if (x < in.hero_x_min) in.hero_x_min = x; if (x > in.hero_x_max) in.hero_x_max = x; }
+            ++in.hero_count;
+        } else if (p->team_side == 2) {
+            ++in.num_enemy;
+        }
+    }
+    in.camera_x = ToAuthored(g->screen_left);
+    BeuDirector_Tick(&s_dir, s_lv, &in, &s_out);
+    ++s_tick;
+    if (s_out.section_changed) s_frozen = 0;
+    if (!s_out.lock) s_frozen = 0;
+    for (i = 0; i < s_out.action_count; ++i) {
+        const BeuDirAction *a = &s_out.action[i];
+        if (a->kind == BEU_ACT_MESSAGE && a->action) {
+            snprintf(s_message, sizeof s_message, "%s", a->action->text);
+            s_message_left = (int)a->action->d[0];
+        } else if (a->kind == BEU_ACT_SPAWN) {
+            LogOnce("spawn", a->action ? a->action->line : (a->wave ? a->wave->line : 0));
+        } else if (a->action) {
+            switch (a->kind) {
+            case BEU_ACT_CINEMATIC: LogOnce("cinematic", a->action->line); break;
+            case BEU_ACT_BGM: LogOnce("bgm", a->action->line); break;
+            case BEU_ACT_GIVEITEM: LogOnce("giveitem", a->action->line); break;
+            case BEU_ACT_SHAKE: LogOnce("shake", a->action->line); break;
+            case BEU_ACT_PALFX: LogOnce("palfx", a->action->line); break;
+            default: break;
+            }
+        }
+    }
+    if (s_message_left > 0) --s_message_left;
+}
+
+void Beu_Run_CameraLimits(float *ll, float *rl, float cam_w)
+{
+    GameVars *g = g_game;
+    double lo, hi;
+
+    if (!Beu_Run_Active() || g == NULL) return;
+    lo = *ll;
+    hi = *rl;
+    if (s_out.has_bound) {
+        double blo = s_out.bound_x0 * s_factor, bhi = s_out.bound_x1 * s_factor;
+        if (blo > lo) lo = blo;
+        if (bhi < hi) hi = bhi;
+    }
+    if (s_out.lock) {
+        double width = (double)g->screen_right - g->screen_left;
+        if (width < cam_w) width = cam_w;
+        if (!s_frozen) {
+            double l = g->screen_left;
+            double top = hi - width;
+            if (top < lo) top = lo;
+            if (l < lo) l = lo;
+            if (l > top) l = top;
+            s_frozen_l = (float)l;
+            s_frozen_r = (float)(l + width);
+            s_frozen = 1;
+        }
+        lo = s_frozen_l;
+        hi = s_frozen_r;
+    }
+    if (hi - lo < cam_w) {
+        double mid = (lo + hi) * 0.5;
+        lo = mid - cam_w * 0.5;
+        hi = mid + cam_w * 0.5;
+    }
+    *ll = (float)lo;
+    *rl = (float)hi;
+}
+
+void Beu_Run_ClampHero(Player *p)
+{
+    GameVars *g = g_game;
+    double lo, hi, margin;
+
+    if (!Beu_Run_Active() || g == NULL || p->helper != 0 || p->team_side != 1) return;
+    margin = g_gameCoord[0] / 320.0 * 10.0;
+    lo = g->screen_left + margin;
+    hi = g->screen_right - margin;
+    if (!s_out.lock && s_out.has_bound) {
+        /* free section: the camera follows, so the hero may go as far as the camera can */
+        double far_x = s_out.bound_x1 * s_factor - margin;
+        if (far_x > hi) hi = far_x;
+    }
+    if (hi < lo) hi = lo;
+    if (p->pos.x < lo) p->pos.x = lo;
+    if (p->pos.x > hi) p->pos.x = hi;
+}
+
+void Beu_Run_DrawHud(void)
+{
+    GameVars *g = g_game;
+    if (!Beu_Run_Active() || g == NULL || g->font_medium == NULL) return;
+    if (s_out.go && !s_dir.done && ((s_tick / 20) & 1) == 0)
+        Font_DrawText("GO >>", g->font_medium, g_targetWidth - 40, g_targetHeight / 3, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+    if (s_message_left > 0 && s_message[0])
+        Font_DrawText(s_message, g->font_small, g_targetWidth / 2, g_targetHeight / 4, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+    if (s_dir.done)
+        Font_DrawText("LEVEL CLEAR", g->font_medium, g_targetWidth / 2, g_targetHeight / 2, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+}

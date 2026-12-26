@@ -20,13 +20,19 @@ set(OPTIONS_GLUE "${ROOT}/src/options_ext.c" "${CMAKE_CURRENT_SOURCE_DIR}/option
 
 # Beat 'em up mode (src/beu): the engine files below call its hooks.
 set(BEU_SRC "${ROOT}/src/beu/beu.c" "${ROOT}/src/beu/beu_diag.c" "${ROOT}/src/beu/beu_ini.c" "${ROOT}/src/beu/beu_depth.c"
-    "${ROOT}/src/beu/beu_engine.c")
+    "${ROOT}/src/beu/beu_engine.c" "${ROOT}/src/beu/beu_pack.c" "${ROOT}/src/beu/beu_expr.c" "${ROOT}/src/beu/beu_level.c"
+    "${ROOT}/src/beu/beu_director.c" "${ROOT}/src/beu/beu_run.c")
 
 add_executable(beu_engine_tests test_beu_engine.c ${BEU_SRC})
+add_executable(beu_run_tests test_beu_run.c ${BEU_SRC})
 target_compile_options(beu_engine_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(beu_engine_tests PRIVATE -Wl,--gc-sections)
 target_link_libraries(beu_engine_tests PRIVATE m)
 add_test(NAME beu_engine_tests COMMAND beu_engine_tests)
+target_compile_options(beu_run_tests PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(beu_run_tests PRIVATE -Wl,--gc-sections)
+target_link_libraries(beu_run_tests PRIVATE m)
+add_test(NAME beu_run_tests COMMAND beu_run_tests)
 
 # The real state parser over data/MugenA/beu_common.cns.
 add_executable(cns_tests test_cns.c "${ROOT}/src/statedef.c" "${ROOT}/src/expr.c" "${ROOT}/src/trigger.c" "${ROOT}/src/sctrl.c"
@@ -90,7 +96,7 @@ add_test(NAME online_state_tests COMMAND online_state_tests)
 target_sources(motif_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(pause_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(screen_format_tests PRIVATE ${OPTIONS_GLUE})
-foreach(test beu_engine_tests cns_tests engine_tests motif_tests pause_tests screen_format_tests online_state_tests lobby_view_tests)
+foreach(test beu_engine_tests beu_run_tests cns_tests engine_tests motif_tests pause_tests screen_format_tests online_state_tests lobby_view_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"
         "${ROOT}/third_party/glew-1.5.4/include" "${ROOT}/third_party/sdl12-compat/include/SDL" "${ROOT}/third_party/lua-5.1.4/src"
         "${ROOT}/third_party/libpng-1.2.38" "${ROOT}/third_party/minizip-0.15" "${ROOT}/third_party/cgltf-1.14" "${ROOT}/third_party/stb")

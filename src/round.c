@@ -12,6 +12,8 @@
 #include "options_ext.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
+#include "beu/beu.h"
+#include "beu/beu_run.h"
 #endif
 
 #define Rd_Sin(x) sin(x)
@@ -939,6 +941,9 @@ int Round_Tick(ScreenLoop *screen)
         if (p != NULL && p->active) {
             p->ai_state.msg_count = 0;
         }
+    }
+    if (Beu_IsActive() && screen->kind == 4) {
+        Beu_Run_Tick();                 /* beat 'em up: the director (sections, locks, GO) */
     }
     if (screen->kind == 4 && g->defocus_paused == 0) {
         if (Round_RunState()) {

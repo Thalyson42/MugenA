@@ -1,7 +1,7 @@
 # Modo Beat 'em Up: plano de implementação
 
 Branch: `beat-em-up`, criada a partir de `feature/smart-fit` (c845d32).
-Estado: etapas 0 e 1 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
+Estado: etapas 0, 1 e 2 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
 validado quando cada etapa for implementada. Referências a arquivos e funções são do repositório hoje.
 
 ## 1. Objetivo e princípios
@@ -251,14 +251,15 @@ Base: `Player.pos.z` e `vel.z` já existem e a física já os integra. O que fal
 
 ### 4.2 Diretor de fase — `beu_level` e `beu_director`
 
-- `beu_level`: lê `level.def` para uma estrutura em memória (seções, ondas, props, itens, eventos). Compila as condições com
-  `Expr_Compile`. Valida tudo no carregamento (referências existentes, nomes duplicados, ondas inalcançáveis) e escreve
+- `beu_level`: lê `level.def` para uma estrutura em memória (seções, ondas, props, itens, eventos). Compila as condições com um
+  avaliador próprio (`beu_expr`, inteiro, sem `Random`): `Expr_Compile` precisa de um personagem para resolver nomes e uma fase não tem. Valida tudo no carregamento (referências existentes, nomes duplicados, ondas inalcançáveis) e escreve
   mensagens com arquivo e linha.
 - `beu_director`: máquina de estados por quadro. Seção atual, relógio da seção, fila de nascimentos pendentes, flags de trava,
   filas de eventos. **Todo o estado é POD** (inteiros e arrays de tamanho fixo), copiável no snapshot do rollback.
 - **Integração com o fluxo da luta:** uma flag `beu_active` faz `Round_Tick` pular timer, KO por equipe e anúncios de round,
   chamar `Beu_Tick()` a cada quadro e deixar o diretor decidir `round_state` (luta, fim, derrota). A derrota é: todos os heróis
-  sem vidas.
+  sem vidas. *Na etapa 2 o diretor já roda (`Beu_Run_Tick` antes do estado do round) e expõe fim de fase e game over; a troca do
+  ciclo de rounds por este fluxo ficou para a etapa 5, junto com os menus.*
 - **Câmera:** `camera.c` ganha limites dinâmicos por seção (`bound_left`, `bound_right`), trava, modo "segue o grupo" (média
   dos heróis vivos, com suavização) e aviso "GO" quando a seção libera.
 - **Fronteiras do herói:** impedir que o herói saia da tela à esquerda e do limite de seção à direita (reaproveita

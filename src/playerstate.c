@@ -21,6 +21,7 @@
 #include "mugen.h"
 #include "beu/beu.h"
 #include "beu/beu_engine.h"
+#include "beu/beu_run.h"
 
 /* The state list a player runs: the custom states of another player, or its own. */
 static StateDefs *Player_StateList(const Player *p)
@@ -871,6 +872,9 @@ void Player_ClampToStage(Player *p)
     v = (double)g->stage.rightbound * (g_gameCoord[0] / g->stage.unit);
     if (v < p->pos.x) {
         p->pos.x = v;
+    }
+    if (Beu_IsActive()) {
+        Beu_Run_ClampHero(p);          /* beat 'em up: heroes stay in the part of the scene the section allows */
     }
 }
 

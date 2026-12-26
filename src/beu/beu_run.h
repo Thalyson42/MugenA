@@ -1,0 +1,42 @@
+#ifndef MUGEN_BEU_RUN_H
+#define MUGEN_BEU_RUN_H
+/*
+ * Beat 'em up mode: a level running inside the game. Glue between the pure level/director code (beu_level.c, beu_director.c)
+ * and the engine: it reads the level file, gives the director the state of the heroes and the camera each tick, and turns what
+ * the director says into camera limits, hero limits and a placeholder HUD. Hooks in the engine call it only when Beu_IsActive().
+ *
+ * Convention: the heroes are the main (non-helper) characters of team side 1; everything of side 2 counts as an enemy.
+ *
+ * Etapa 2 covers sections, locks, bounds, GO and the end of the level. Enemy spawns, cinematics, music changes, shake and PalFX
+ * come out of the director as requests; this stage logs them once instead of running them (stages 3 and 5).
+ */
+struct Player;
+
+/* Reads the level.def at `path` (game-relative, through the engine's file search), checks it and starts the director.
+ * Call after the stage is loaded: authored units are the stage's units. Returns 1 when the level runs; on errors the log
+ * says why (file:line: error: text) and the level does not run. */
+int Beu_Run_Start(const char *path);
+void Beu_Run_Stop(void);
+int Beu_Run_Active(void);
+
+/* The level the next match loads (set by the mode's menu, etapa 5; "" = none). matchload starts it after the stage is loaded. */
+void Beu_Run_SetPending(const char *path);
+void Beu_Run_StartPending(void);
+
+/* Once per game tick, before the round state machine. */
+void Beu_Run_Tick(void);
+/* The level has ended / a "gameover" action ran. The match flow (etapa 5) consumes these. */
+int Beu_Run_LevelDone(void);
+int Beu_Run_GameOver(void);
+/* The stage the level asks for ("" when no level runs). */
+const char *Beu_Run_StagePath(void);
+
+/* Camera: narrows the visible-range limits [*ll, *rl] (game units) to the section's, freezes the view on locked sections and
+ * keeps the view at least cam_w wide. */
+void Beu_Run_CameraLimits(float *ll, float *rl, float cam_w);
+/* Keeps a hero inside the part of the scene it may walk in. */
+void Beu_Run_ClampHero(struct Player *p);
+/* Placeholder HUD: the blinking "GO" arrow and level messages, drawn with the engine's fonts. */
+void Beu_Run_DrawHud(void);
+
+#endif

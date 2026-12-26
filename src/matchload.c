@@ -18,6 +18,7 @@
 #include "mugen.h"
 #include "beu/beu.h"
 #include "beu/beu_engine.h"
+#include "beu/beu_run.h"
 #include "pad_menu.h"
 #include "options_ext.h"
 #include "stage_coverage.h"
@@ -106,6 +107,7 @@ void Match_LoadAssets(void)
         Error_Exit();
     }
     Beu_LoadStageDepth(&g_game->stage);     /* beat 'em up: the stage's belt (defaults when the mode is off) */
+    Beu_Run_StartPending();                 /* beat 'em up: the level of this match, if the mode is on */
     if (!Stage_Activate(&g_game->stage)) {
         Error_Exit();
     }
