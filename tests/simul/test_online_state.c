@@ -828,6 +828,7 @@ static void HelperWorld(int with_helper, int id_next)
         h->active = 1; h->id = 5; h->helper_id = 3; h->parent = g_game->players[1]; h->parent_id = 1;
         h->state_no = 200; h->prev_state_no = 0; h->alive = 1; h->pos.x = 33; h->var[0] = 7;
         h->life = h->life_max = 1000;
+        h->pause_movetime[0] = 12; h->pause_movetime[1] = 9;
     }
 }
 
@@ -847,8 +848,11 @@ static void test_helper_structure(void)
     CHECK(OnlineState_Import(NULL, words, count));
     CHECK(g_helper_made == 1);
     CHECK(g_game->players[9]->active && g_game->players[9]->id == 5 && g_game->players[9]->var[0] == 7);
+    CHECK(g_game->players[9]->pause_movetime[0] == 12 && g_game->players[9]->pause_movetime[1] == 9);
     CHECK(g_game->player_id_next == 6);
     CHECK(OnlineState_Hash() == host_hash);
+    --g_game->players[9]->pause_movetime[1];
+    CHECK(OnlineState_Hash() != host_hash);
 
     HelperWorld(0, 5);
     host_hash = OnlineState_Hash();
@@ -943,6 +947,7 @@ static void test_bench_4v4(void)
     int wc = 0;
     for (int n = 0; n < N; ++n) wc = OnlineState_Export(NULL, words, RB_RECOVERY_WORDS);
     double exp = (NowUs() - t0) / N;
+    CHECK(wc > 0);
     RbCallbacks cb = {.state_size=SzCb,.save=CbSaveOnly,.load=LoadCbBench,.step=HeavyStep,.hash=HashCb};
     double frame_us[3] = {0, 0, 0};
     size_t memory[3] = {0, 0, 0};

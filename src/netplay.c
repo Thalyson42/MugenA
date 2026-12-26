@@ -526,13 +526,16 @@ static void SendRecovery(NpSession *s, int reply, uint32_t now)
     if (transfer) {
         int total = s->rb->exported_count;
         if (total <= 0 || total > RB_RECOVERY_WORDS) return;
-        for (int offset = 0; offset < total; offset += NP_STATE_CHUNK_WORDS) {
+        for (int sent = 0; sent < NP_STATE_BURST; ++sent) {
+            int offset = s->transfer_next;
             uint8_t *chunk = p;
             int end = total - offset > NP_STATE_CHUNK_WORDS ? offset + NP_STATE_CHUNK_WORDS : total;
             P16(&chunk, (uint16_t)total);
             P16(&chunk, (uint16_t)offset);
             for (int i = offset; i < end; ++i) P32(&chunk, s->rb->exported[i]);
             Send(s, packet, (int)(chunk - packet));
+            s->transfer_next = end < total ? end : 0;
+            if (!s->transfer_next) break;
         }
     } else {
         Send(s, packet, (int)(p - packet));
@@ -562,7 +565,7 @@ static int StartRecovery(NpSession *s, int32_t base, int32_t frame, uint32_t now
     }
     if (s->recovery_direct && !s->is_host) s->recovery_hash = ~s->recovery_hash;   /* the guest has nothing to offer */
     s->transferring = 0;
-    s->transfer_words = s->transfer_chunks = 0;
+    s->transfer_words = s->transfer_chunks = s->transfer_next = 0;
     memset(s->transfer_seen, 0, sizeof(s->transfer_seen));
     s->resync_attempts++;
     s->resyncing = 1;
@@ -694,7 +697,7 @@ void Np_SetContentHooks(NpSession *s, const NpContentHooks *hooks)
 static void ContentDetail(NpSession *s, const char *name, const char *text)
 {
     if (s->content_detail[0]) return;
-    snprintf(s->content_detail, sizeof(s->content_detail), "%s: %s", name && *name ? name : "arquivo", text);
+    snprintf(s->content_detail, sizeof(s->content_detail), "%.39s: %.78s", name && *name ? name : "arquivo", text);
 }
 
 int NpContent_Request(NpSession *s, uint32_t now, uint8_t *out, int cap)
@@ -1246,14 +1249,16 @@ void Np_Update(NpSession *s, uint32_t now)
         return;
     }
     if (s->resyncing) {
-        if (now - s->recovery_started >= NP_RECOVERY_TIMEOUT_MS)
+        uint32_t timeout = s->transferring ? NP_STATE_TIMEOUT_MS : NP_RECOVERY_TIMEOUT_MS;
+        if (now - s->recovery_started >= timeout)
             EndDesync(s, s->recovery_base, s->recovery_frame,
                       s->transferring ? "host state timed out" : "replay agreement timed out");
         else {
             /* The other device may still need inputs to confirm the
              * proposed frame before it can enter recovery. */
             SendInputs(s, now);
-            if (now - s->recovery_sent >= NP_RESEND_MS) SendRecovery(s, 0, now);
+            uint32_t interval = s->transferring && s->is_host && s->transfer_next ? NP_STATE_SEND_MS : NP_RESEND_MS;
+            if (now - s->recovery_sent >= interval) SendRecovery(s, 0, now);
         }
         return;
     }

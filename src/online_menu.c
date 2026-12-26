@@ -82,12 +82,14 @@ static uint32_t FighterKey(int index)
     return h ? h : 1;
 }
 
-static int FindFighter(uint32_t key)
+static int FindFighterByKey(uint32_t key, int include_hidden)
 {
     for (int i = 0; key && i < g_game->char_count; i++)
-        if (!g_game->char_info[i].hidden && FighterKey(i) == key) return i;   /* nobody can pick a hidden fighter */
+        if ((include_hidden || !g_game->char_info[i].hidden) && FighterKey(i) == key) return i;
     return -1;
 }
+
+static int FindFighter(uint32_t key) { return FindFighterByKey(key, 0); }
 
 static int HasPalette(int index, unsigned pal)
 {
@@ -533,27 +535,31 @@ static const char *FighterName(int index) { return g_game->char_info[index].def_
 static int ContentEntity(uint32_t mismatch, int index, int *kind, uint32_t *key, const char **stage, int *fighter)
 {
     NpSession *np = Online_Selection();
-    int n = 0, seats = Np_Seats(np->cfg.mode);
+    int mode = np->cfg.mode, size = Np_TeamSize(mode), n = 0;
+    int campaign_mode = !Np_VotesForStage(mode);
     uint32_t seen[8];
     int seen_count = 0;
     if (mismatch & NP_MM_SHARED) {
         if (n++ == index) { *kind = CD_ENTITY_SHARED; *key = 0; return 1; }
     }
-    if (mismatch & NP_MM_STAGE) {
+    if ((mismatch & NP_MM_STAGE) || (campaign_mode && (mismatch & NP_MM_CHAR1))) {
         const char *name = np->cfg.stage[0] ? np->cfg.stage : match_stage;
         if (name[0] && n++ == index) { *kind = CD_ENTITY_STAGE; *key = StageKey(name); *stage = name; return 1; }
     }
-    for (int slot = 0; slot < seats && slot < 8; ++slot) {
-        int side = slot & 1;
-        if (!((mismatch & NP_MM_CHAR0 && side == 0) || (mismatch & NP_MM_CHAR1 && side == 1))) continue;
-        int f = online_fighters[slot];
-        if (f < 0 || f >= g_game->char_count) continue;
-        uint32_t k = FighterKey(f);
-        int dup = 0;
-        for (int i = 0; i < seen_count; ++i) dup |= seen[i] == k;
-        if (dup) continue;
-        seen[seen_count++] = k;
-        if (n++ == index) { *kind = CD_ENTITY_CHAR; *key = k; *fighter = f; return 1; }
+    for (int team = 0; team < 2; ++team) {
+        for (int k = 0; k < size; ++k) {
+            /* Co-op hashes alternate allied picks between the two pick lists. The second hash also covers the CPU team. */
+            int hash_side = campaign_mode && team == 0 ? k % 2 : team;
+            if (!(mismatch & (hash_side ? NP_MM_CHAR1 : NP_MM_CHAR0))) continue;
+            int f = online_fighters[Np_RosterIndex(mode, team, k)];
+            if (f < 0 || f >= g_game->char_count) continue;
+            uint32_t fighter_key = FighterKey(f);
+            int dup = 0;
+            for (int i = 0; i < seen_count; ++i) dup |= seen[i] == fighter_key;
+            if (dup) continue;
+            seen[seen_count++] = fighter_key;
+            if (n++ == index) { *kind = CD_ENTITY_CHAR; *fighter = f; *key = fighter_key; return 1; }
+        }
     }
     return 0;
 }
@@ -577,14 +583,14 @@ static int ContentBuild(void *user, int kind, uint32_t key, CdManifest *out, cha
     name[0] = 0;
     if (kind == CD_ENTITY_SHARED) { SharedManifest(out); snprintf(name, 40, "%s", Cd_EntityName(kind)); return 1; }
     if (kind == CD_ENTITY_STAGE) {
-        const char *stage = StageName(FindStage(key));
+        const char *stage = match_stage[0] && StageKey(match_stage) == key ? match_stage : StageName(FindStage(key));
         if (!stage) return 0;
         StageManifest(stage, out);
         snprintf(name, 40, "cenario %.30s", stage);
         return 1;
     }
     if (kind == CD_ENTITY_CHAR) {
-        int f = FindFighter(key);
+        int f = FindFighterByKey(key, 1);
         if (f < 0) return 0;
         CharManifest(f, out);
         snprintf(name, 40, "%s", FighterName(f));

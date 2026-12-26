@@ -162,7 +162,7 @@ Testes automatizados cobrem mosaicos RGB, lacunas reais em RGBA, animações com
 
 ## Melhorias planejadas do netcode
 
-O host via EOS escolhe o atraso durante a seleção. O protocolo 22 recupera divergências transitórias em LAN e EOS, inclusive em salas com três ou mais aparelhos.
+O host via EOS escolhe o atraso durante a seleção. O protocolo recupera divergências transitórias em LAN e EOS, inclusive em salas com três ou mais aparelhos.
 
 - [x] Comparar ping dos dois aparelhos e medir jitter e perda de pacotes nos dois sentidos com testes de instabilidade reproduzíveis.
 - [x] Escolher o delay inicial de 2 a 4 quadros via EOS com base no RTT da seleção.
@@ -305,11 +305,13 @@ Sons contínuos e anúncios permanecem silenciados durante a reexecução.
 
 ### Investigando uma dessincronização
 
-Atualize todos os aparelhos para o protocolo 22. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
+Atualize todos os aparelhos para o protocolo 24. Ao detectar hashes diferentes, cada aparelho restaura o estado local do último checkpoint comum, verifica o hash restaurado e repete os comandos confirmados até o quadro divergente. Os quadros especulativos posteriores são recalculados pelas mesmas regras do rollback. Os aparelhos trocam números de quadro e hashes. O HUD mostra **RESYNCING** enquanto aguarda a resposta e **SYNC OK** após a confirmação.
 
 O histórico cobre 32 quadros. Os buffers são dimensionados conforme o estado salvo e reutilizados durante a luta. As tabelas de projéteis, efeitos e IA gravam apenas os itens ocupados. O `mugen.log` registra o total alocado em `rollback history`, os bytes de snapshots salvos e o espaço temporário (`scratch`).
 
-Cada divergência admite duas etapas de até dois segundos cada. Se os hashes após o replay diferirem, o host envia a correção em pacotes de até 512 bytes. A correção inclui RNG, relógio, variáveis, impactos e estado de movimento de lutadores, helpers, projéteis, Explods e animação 2D do cenário. O cliente reúne todos os pacotes, valida as identidades existentes e confere o hash da luta antes de avançar. Diferenças estruturais também são recuperadas: um helper que existe em apenas um aparelho é criado ou removido a partir de um manifesto enviado pelo host, e, quando não há histórico comum (troca de lutador em Turns ou snapshots antigos), o host envia o estado direto, sem a etapa de replay. Projéteis, Explods ou tabelas de IA com estrutura diferente, arquivos diferentes e helpers cujo pai já não existe continuam encerrando a partida. Se faltar histórico, os hashes continuarem divergentes ou o prazo expirar, a partida termina. Uma recuperação bem-sucedida libera as duas etapas para o próximo incidente. Procure por `Online: resync` no log para identificar as tentativas e recuperações concluídas.
+A etapa de replay tem até dois segundos. Se os hashes após o replay diferirem, o host tem até quatro segundos para enviar a correção e receber a confirmação. O estado portátil comporta até 128 KiB. O host envia lotes de até 12 pacotes de 512 bytes e repete o envio enquanto aguarda a confirmação. O cliente reúne os fragmentos mesmo que cheguem fora de ordem, valida as identidades existentes e confere o hash da luta antes de avançar.
+
+A correção inclui RNG, relógio, variáveis, impactos e estado de movimento de lutadores, helpers, projéteis, Explods e animação 2D do cenário. Um helper que existe em apenas um aparelho pode ser criado ou removido a partir do manifesto do host, com seus tempos de movimento durante Pause e SuperPause. Quando o histórico comum expirou ou foi descartado na troca de lutador em Turns, o host envia diretamente o estado confirmado. Estruturas incompatíveis de projéteis, Explods e IA, arquivos diferentes e helpers cujo pai já sumiu ainda podem impedir a recuperação. Procure por `Online: resync` no log para identificar tentativas e recuperações concluídas.
 
 O rollback restaura também o histórico de impactos por atacante, os impactos pendentes e a transição de round. Durante a luta online, somente os comandos sincronizados alimentam os personagens.
 

@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 23
+#define NP_PROTO_VERSION 24
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
@@ -78,6 +78,9 @@ static inline int Np_RosterIndex(int mode, int team, int slot)
 /* Group packets carry a 24-byte header and 20 bytes of recovery fields, so their chunks are slightly smaller. */
 #define NP_GROUP_CHUNK_WORDS ((NP_MAX_PACKET - 44) / 4)
 #define NP_STATE_CHUNKS ((RB_RECOVERY_WORDS + NP_GROUP_CHUNK_WORDS - 1) / NP_GROUP_CHUNK_WORDS)
+#define NP_STATE_BURST 12
+#define NP_STATE_SEND_MS 16u
+#define NP_STATE_TIMEOUT_MS 4000u
 #define NP_MAX_REDUNDANCY 32            /* inputs repeated in each packet */
 #define NP_REMATCH_MS 30000u
 #define NP_RESEND_MS 100
@@ -247,7 +250,7 @@ typedef struct NpSession {
     int32_t recovery_base, recovery_frame, recovery_wait_frame;
     uint32_t recovery_base_hash, recovery_hash, recovery_started, recovery_sent;
     uint32_t transfer_hash;
-    uint16_t transfer_words, transfer_chunks;
+    uint16_t transfer_words, transfer_chunks, transfer_next;
     uint8_t transfer_seen[NP_STATE_CHUNKS];
     const char *desync_reason;  /* local diagnostic, never sent over the network */
     int32_t desync_frame;       /* first checkpoint whose hash differed */
