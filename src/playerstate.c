@@ -22,6 +22,7 @@
 #include "beu/beu.h"
 #include "beu/beu_engine.h"
 #include "beu/beu_run.h"
+#include "beu/beu_world.h"
 
 /* The state list a player runs: the custom states of another player, or its own. */
 static StateDefs *Player_StateList(const Player *p)
@@ -1461,6 +1462,9 @@ void Player_Hit(Player *att, Player *tgt)
             att->move_contact = 2;
             att->move_contact_time = 0;
             Combo_AddHits(att->team_side, hd->numhits);
+            if (Beu_IsActive()) {
+                Beu_Weapon_OnHit(att);      /* a held weapon wears down */
+            }
             if (!overridden) {
                 if (hd->palfx[1] > 0 || hd->palfx[1] == -1) {
                     memcpy(&tgt->palfx_def, hd->palfx, sizeof(hd->palfx));

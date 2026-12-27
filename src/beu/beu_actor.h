@@ -29,6 +29,17 @@ int Beu_Actors_NumEnemy(const char *name);
 /* Points earned so far. */
 int Beu_Actors_Score(void);
 
+/* The lowest player index the enemies took; player_slots + 1 when there are none. The world objects (beu_world.c) go below it. */
+int Beu_Actors_LowSlot(void);
+/* Slot helpers shared with beu_world.c: the palette mask of a slot, and a slot given back to the helper range. */
+void Beu_Actor_SetMask(struct Player *p, int n);
+void Beu_Actor_RestoreSlot(int idx);
+/* The engine's file access as a BeuFs, and the log of a diagnostics list (both used by beu_world.c). */
+void Beu_EngineFs(BeuFs *fs);
+void Beu_LogDiag(const BeuDiag *d);
+/* Distinct item names the enemies of the level drop (filled up to max). */
+int Beu_Actors_DropNames(char names[][BEU_NAME], int max);
+
 /* Engine hooks. */
 int Beu_Actor_Tick(struct Player *p);       /* Ai_Tick: runs the brain of an enemy actor; 1 when p is one */
 int Beu_Actor_IsActor(const struct Player *p);

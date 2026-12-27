@@ -95,6 +95,9 @@ enum {
     SCTRL_CLEARCLIPBOARD = 312,
     SCTRL_BINDTOPARENT = 320,
     SCTRL_BINDTOROOT = 321,
+    SCTRL_WEAPONDROP = 700,         /* beat 'em up mode: the hero lets go of the weapon / throws it / it breaks */
+    SCTRL_WEAPONTHROW = 701,
+    SCTRL_WEAPONBREAK = 702,
     SCTRL_TAG = 550,                /* parsed, but fatal when run */
     SCTRL_TAGIN = 551,              /* run only: never produced by the parser */
     SCTRL_TAGOUT = 552,             /* run only */

@@ -10,6 +10,9 @@ extern int g_stub_drawn_n;
 extern int g_stub_created, g_stub_freed, g_stub_chars_loaded, g_stub_chars_freed, g_stub_resets;
 extern char g_stub_char_dir[256], g_stub_char_def[256];
 extern int g_stub_char_fail;
+extern int g_stub_sounds, g_stub_last_sound_group, g_stub_last_sound_no;
+extern int g_stub_changes, g_stub_last_state;
+extern Player *g_stub_last_changed;
 extern int g_stub_pushes;                    /* PlayerInput_Push calls */
 
 void Stubs_Reset(void);

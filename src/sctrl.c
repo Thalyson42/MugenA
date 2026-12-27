@@ -38,6 +38,7 @@
  */
 #include "mugen.h"
 #include "beu/beu.h"
+#include "beu/beu_world.h"
 #include "beu/beu_engine.h"
 #include "options_ext.h"
 #ifdef MUGEN_PLATFORM_ANDROID
@@ -493,6 +494,9 @@ int StateCtrl_ParseParams(Ini *ini, StateCtrl *sc, CharData *owner)
     } else if (strcmp(name, "velset") == 0 || strcmp(name, "veladd") == 0 || strcmp(name, "velmul") == 0) {
         sc->type = name[3] == 's' ? SCTRL_VELSET : name[3] == 'a' ? SCTRL_VELADD : SCTRL_VELMUL;
         ok = parse_xyz(ini, sc, owner, 1);
+    } else if (strcmp(name, "weapondrop") == 0 || strcmp(name, "weaponthrow") == 0 || strcmp(name, "weaponbreak") == 0) {
+        sc->type = name[6] == 'd' ? SCTRL_WEAPONDROP : name[6] == 't' ? SCTRL_WEAPONTHROW : SCTRL_WEAPONBREAK;
+        ok = 1;
     } else if (strcmp(name, "gravity") == 0) {
         sc->type = SCTRL_GRAVITY;
         ok = 1;
@@ -2628,6 +2632,15 @@ int StateCtrl_Apply(Player *p, StateCtrl *sc, StateRunCtx *ctx)
     case SCTRL_TAGOUT:
         p->standby = 1;
         return 5;
+    case SCTRL_WEAPONDROP:
+        Beu_Weapon_Drop(p);
+        return 0;
+    case SCTRL_WEAPONTHROW:
+        Beu_Weapon_Throw(p);
+        return 0;
+    case SCTRL_WEAPONBREAK:
+        Beu_Weapon_Break(p);
+        return 0;
     case SCTRL_NOP:
         return 0;
     default:

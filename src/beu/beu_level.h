@@ -19,7 +19,7 @@
 #define BEU_LVL_PROPS 64
 #define BEU_LVL_ITEMS 64
 #define BEU_LVL_ID 32
-#define BEU_LVL_SPAWN_NAMES 32      /* distinct enemy names the validator remembers */
+#define BEU_LVL_SPAWN_NAMES 32      /* distinct enemy, item and prop names the validator remembers, each */
 
 enum { BEU_FROM_RIGHT = 0, BEU_FROM_LEFT, BEU_FROM_TOP, BEU_FROM_DOOR, BEU_FROM_POS };
 

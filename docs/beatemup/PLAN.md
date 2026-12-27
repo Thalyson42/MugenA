@@ -1,7 +1,7 @@
 # Modo Beat 'em Up: plano de implementação
 
 Branch: `beat-em-up`, criada a partir de `feature/smart-fit` (c845d32).
-Estado: etapas 0, 1, 2 e 3 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
+Estado: etapas 0, 1, 2, 3 e 4 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
 validado quando cada etapa for implementada. Referências a arquivos e funções são do repositório hoje.
 
 ## 1. Objetivo e princípios
@@ -298,6 +298,11 @@ Base: `Player.pos.z` e `vel.z` já existem e a física já os integra. O que fal
 - `beu_item` acrescenta: leitura de `.item`, regra de pegar (`walk`, `button`, `auto`, com teste de `z`), aplicação de
   efeitos (vida, pontos, vidas, poder, arma) e o vínculo da arma com o herói (`statebase`, durabilidade).
 - Props quebráveis usam HitDef normal, estado de morte do próprio `.cns` e o `[Drop]`.
+- **Como ficou na etapa 4** (ver FORMAT.md): itens e props são personagens em slots reservados logo abaixo dos inimigos; itens são
+  do time 0 (nada os atinge) e props do time 2. A arma ligou-se ao herói por 3 triggers (`WeaponID`, `WeaponType`,
+  `WeaponDurability`) e 3 controladores (`WeaponDrop`, `WeaponThrow`, `WeaponBreak`) novos; o desgaste é automático a cada golpe
+  que acerta. O arremesso usa o `HitDef` do próprio item no estado `throw.state`. `anim.prefix` não foi feito. A soma de pontos
+  entre inimigos e objetos fica para o HUD (etapa 5). Nada foi testado em jogo real.
 
 ### 4.5 Fluxo, menus e HUD
 

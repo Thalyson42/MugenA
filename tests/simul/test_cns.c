@@ -76,6 +76,10 @@ int main(int argc, char **argv)
         CHECK(d->list->count == 1);
     }
     d = NULL;
+    /* the weapon triggers and controllers (they are plain 1.1 syntax: they parse with the mode off too) */
+    CHECK(Load("../../tests/simul/data/weapon.cns", 1, &d) == 1);
+    if (d != NULL) CHECK(KeyedArray_Find(d->list, 6000, 0) != -1);
+    d = NULL;
     CHECK(Load(path, 0, &d) == 0);                      /* mode off: "vel z" is not a trigger of a 1.1 character */
     Beu_SetActive(0);
     printf("cns: %d checks, %d failed\n", g_checks, g_fail);

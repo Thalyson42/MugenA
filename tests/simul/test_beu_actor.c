@@ -8,6 +8,7 @@
 #include "beu/beu.h"
 #include "beu/beu_actor.h"
 #include "beu/beu_run.h"
+#include "beu/beu_world.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +21,7 @@ static CharData cd;
 
 static const char *THUG =
     "[Info]\nname = \"Thug\"\n[Files]\ncmd = thug.cmd\n"
-    "[BeatEmUp]\ntype = enemy\nscore = 100\naggression = 100\nattack.range = 30, 12\ndrop = apple, 50\n";
+    "[BeatEmUp]\ntype = enemy\nscore = 100\naggression = 100\nattack.range = 30, 12\ndrop = apple, 100\n";
 
 static const char *LEVEL =
     "[Level]\nstage = s.def\n"
@@ -57,7 +58,7 @@ static void Frame(void)
 static int ActiveActors(void)
 {
     int n = 0;
-    for (int i = 9; i <= g_game->player_slots; ++i) if (g_game->players[i]->active) ++n;
+    for (int i = 9; i <= g_game->player_slots; ++i) if (g_game->players[i]->active && Beu_Actor_IsActor(g_game->players[i])) ++n;
     return n;
 }
 
@@ -85,11 +86,13 @@ int main(void)
 
     /* the enemy file: loaded once, with the section [BeatEmUp] read; the pack's folder comes from the level path */
     Stubs_AddFile("beatemup/demo/enemies/thug/thug.def", THUG);
+    Stubs_AddFile("beatemup/demo/items/apple.item", "[Item]\nname = Apple\n[Effect]\nlife = 30\n");
+    Stubs_AddFile("beatemup/demo/props/apple/apple.def", "[Info]\nname = apple\n");
     g_stub_log[0] = 0;
     CHECK(Beu_Run_Start("beatemup/demo/levels/1/level.def") && Beu_Run_Active() && Beu_Actors_Ready());
-    CHECK(g_stub_chars_loaded == 1 && !strcmp(g_stub_char_dir, "beatemup/demo/enemies/thug") && !strcmp(g_stub_char_def, "thug.def"));
+    CHECK(g_stub_chars_loaded == 2 && Beu_World_Ready());   /* the thug, and the apple its drop needs */
     CHECK(strstr(g_stub_log, "1 tipo(s) de inimigo, 2 ator(es) reservados nos slots 19 a 20"));
-    CHECK(g_stub_created == 2);                          /* max 2 at once although the level spawns 3 */
+    CHECK(g_stub_created == 5);                          /* max 2 enemies at once although the level spawns 3, and 3 apple slots */
     CHECK(Beu_Actor_Reserved(19) && Beu_Actor_Reserved(20) && !Beu_Actor_Reserved(18) && !Beu_Actor_Reserved(9));
     CHECK(Beu_Actor_IsActor(g->players[20]) && Beu_Actor_IsActor(g->players[19]) && !Beu_Actor_IsActor(hero));
     CHECK(g->players[20]->team_side == 2 && g->players[20]->ai == 1 && !g->players[20]->active && g->players[20]->index == 20);
@@ -120,7 +123,7 @@ int main(void)
     g->players[20]->life = 0;
     g->players[20]->alive = 0;
     Frame();
-    CHECK(Beu_Actors_Score() == 100 && strstr(g_stub_log, "derrotado; drop \"apple\" (50%)"));
+    CHECK(Beu_Actors_Score() == 100 && g->players[18]->active && g->players[18]->team_side == 0);   /* the drop lies in the world's first slot */
     CHECK(Beu_Actors_NumEnemy(NULL) == 2);              /* a defeated enemy no longer counts */
     CHECK(g->players[20]->active);
     for (int t = 0; t < 100; ++t) Frame();
@@ -140,8 +143,8 @@ int main(void)
     {
         int created_before = g_stub_created;
         Beu_Run_Stop();
-        CHECK(!Beu_Actors_Ready() && !Beu_Actor_Reserved(20) && g_stub_chars_freed == 1);
-        CHECK(g_stub_created == created_before + 2);    /* two placeholders made */
+        CHECK(!Beu_Actors_Ready() && !Beu_Actor_Reserved(20) && g_stub_chars_freed == 2);         /* the thug and the apple */
+        CHECK(g_stub_created == created_before + 5);    /* two enemy slots and three apple slots made helper placeholders again */
         CHECK(g->players[20]->data == NULL && g->players[20]->helper == 1 && g->players[20]->index == 20 && !g->players[20]->active);
     }
 
@@ -150,7 +153,7 @@ int main(void)
     Stubs_InstallPlaceholders(9, 13);
     g_stub_log[0] = 0;
     CHECK(!Beu_Run_Start("beatemup/demo/levels/1/level.def") && strstr(g_stub_log, "so cabem"));
-    CHECK(g_stub_chars_freed == 2);                     /* what was loaded is freed on failure */
+    CHECK(g_stub_chars_freed == 3);                     /* what was loaded is freed on failure */
 
     /* a character that does not load */
     g->player_slots = 20;

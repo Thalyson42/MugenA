@@ -88,6 +88,9 @@
 #define TRIGGER_CONST               0x0B5   /* const(name): index into g_triggerConsts in value */
 #define TRIGGER_STAGEVAR            0x0B6   /* stagevar(name): TRIGGER_STAGEVAR_* in arg */
 #define TRIGGER_TICKSPERSECOND      0x0BE
+#define TRIGGER_WEAPONID            0x1A0   /* beat 'em up mode: what the hero holds (0 outside the mode) */
+#define TRIGGER_WEAPONTYPE          0x1A1
+#define TRIGGER_WEAPONDURABILITY    0x1A2
 #define TRIGGER_ISHELPER            0x0C9
 #define TRIGGER_NUMHELPER           0x0CA
 #define TRIGGER_PARENTDIST          0x0CB

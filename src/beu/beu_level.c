@@ -1,5 +1,6 @@
 #include "beu_level.h"
 #include "beu_enemy.h"
+#include "beu_item.h"
 #include "beu_ini.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -612,44 +613,98 @@ static void CheckFile(const BeuFs *fs, const BeuLevel *lv, const char *pack_dir,
     }
 }
 
-/* An enemy named in a spawn: its .def must exist and its [BeatEmUp] section must read. Each name is checked once. */
-static void CheckEnemy(const BeuFs *fs, const BeuLevel *lv, const char *pack_dir, const char *name, int line,
-                       char seen[][BEU_NAME], int *nseen, int *ok, BeuDiag *diag)
+typedef struct Seen {
+    char enemy[BEU_LVL_SPAWN_NAMES][BEU_NAME];
+    int enemies;
+    char item[BEU_LVL_SPAWN_NAMES][BEU_NAME];
+    int items;
+    char prop[BEU_LVL_SPAWN_NAMES][BEU_NAME];
+    int props;
+} Seen;
+
+static int WasSeen(char list[][BEU_NAME], int *count, const char *name)
+{
+    int i;
+    for (i = 0; i < *count; ++i) if (!Beu_Stricmp(list[i], name)) return 1;
+    if (*count < BEU_LVL_SPAWN_NAMES) snprintf(list[(*count)++], BEU_NAME, "%s", name);
+    return 0;
+}
+
+/* An item named anywhere (level list, drop, giveitem): the .item must read and its prop must exist. Each name is checked once. */
+static void CheckItem(const BeuFs *fs, const BeuLevel *lv, const char *pack_dir, const char *name, int line, Seen *seen, int *ok, BeuDiag *diag)
+{
+    char path[320], prop[320];
+    BeuItemDef def;
+    if (!name[0] || WasSeen(seen->item, &seen->items, name)) return;
+    if (!BeuItem_Resolve(fs, pack_dir, name, path, sizeof path)) {
+        BeuDiag_Add(diag, BEU_ERROR, lv->file, line, "item nao encontrado: \"%s\" (procurei em %s/items/%s.item)", name, pack_dir, name);
+        *ok = 0;
+        return;
+    }
+    if (fs->read && !BeuItem_Load(&def, fs, path, diag)) { *ok = 0; return; }
+    if (fs->read && !BeuItem_ResolveProp(fs, pack_dir, name, &def, prop, sizeof prop)) {
+        BeuDiag_Add(diag, BEU_ERROR, path, 1, "o objeto do item \"%s\" nao foi encontrado (%s)", name, def.prop[0] ? def.prop : "props/<nome>/<nome>.def");
+        *ok = 0;
+    }
+}
+
+/* An enemy named in a spawn: its .def must exist and its [BeatEmUp] section must read; so must the item it drops. Each name is checked once. */
+static void CheckEnemy(const BeuFs *fs, const BeuLevel *lv, const char *pack_dir, const char *name, int line, Seen *seen, int *ok, BeuDiag *diag)
 {
     char path[320];
     BeuEnemyDef def;
-    int i;
-    for (i = 0; i < *nseen; ++i) if (!Beu_Stricmp(seen[i], name)) return;
-    if (*nseen < BEU_LVL_SPAWN_NAMES) snprintf(seen[(*nseen)++], BEU_NAME, "%s", name);
+    if (WasSeen(seen->enemy, &seen->enemies, name)) return;
     if (!Beu_ResolveRef(fs, pack_dir, name, BEU_REF_ENEMY, path, sizeof path)) {
         BeuDiag_Add(diag, BEU_ERROR, lv->file, line, "inimigo nao encontrado: \"%s\" (procurei em %s/enemies/%s/%s.def e chars/%s/%s.def)", name, pack_dir, name, name, name, name);
         *ok = 0;
         return;
     }
     if (fs->read && !BeuEnemy_Load(&def, fs, path, diag)) *ok = 0;
+    else if (fs->read) CheckItem(fs, lv, pack_dir, def.drop_item, line, seen, ok, diag);
+}
+
+/* A prop placed in the level: its .def must exist and read, and so must the item it releases (its own drop or its [BeatEmUp] one). */
+static void CheckProp(const BeuFs *fs, const BeuLevel *lv, const char *pack_dir, const BeuLvlProp *pr, Seen *seen, int *ok, BeuDiag *diag)
+{
+    char path[320];
+    BeuEnemyDef def;
+    if (!Beu_ResolveRef(fs, pack_dir, pr->def, BEU_REF_PROP, path, sizeof path)) {
+        BeuDiag_Add(diag, BEU_ERROR, lv->file, pr->line, "prop nao encontrado: \"%s\" (procurei em %s/props/%s/%s.def e chars/%s/%s.def)", pr->def, pack_dir, pr->def, pr->def, pr->def, pr->def);
+        *ok = 0;
+        return;
+    }
+    CheckItem(fs, lv, pack_dir, pr->drop_item, pr->line, seen, ok, diag);
+    if (WasSeen(seen->prop, &seen->props, pr->def) || !fs->read) return;
+    if (!BeuEnemy_Load(&def, fs, path, diag)) *ok = 0;
+    else CheckItem(fs, lv, pack_dir, def.drop_item, pr->line, seen, ok, diag);
 }
 
 int Beu_Level_Validate(const BeuLevel *lv, const BeuFs *fs, const char *pack_dir, BeuDiag *diag)
 {
-    char seen[BEU_LVL_SPAWN_NAMES][BEU_NAME];
-    int nseen = 0;
+    Seen *seen = (Seen *)calloc(1, sizeof *seen);
     int ok = 1, i, j;
+    if (seen == NULL) return 0;
     CheckFile(fs, lv, pack_dir, "cenario", lv->stage, lv->stage_line, BEU_REF_STAGE, &ok, diag);
     CheckFile(fs, lv, pack_dir, "musica", lv->bgm, lv->bgm_line, BEU_REF_FILE, &ok, diag);
     CheckFile(fs, lv, pack_dir, "cinematica de abertura", lv->intro, lv->intro_line, BEU_REF_FILE, &ok, diag);
     CheckFile(fs, lv, pack_dir, "cinematica final", lv->outro, lv->outro_line, BEU_REF_FILE, &ok, diag);
-    for (i = 0; i < lv->prop_count; ++i) CheckFile(fs, lv, pack_dir, "prop", lv->prop[i].def, lv->prop[i].line, BEU_REF_PLAYER, &ok, diag);
-    for (i = 0; i < lv->wave_count; ++i)
+    for (i = 0; i < lv->prop_count; ++i) CheckProp(fs, lv, pack_dir, &lv->prop[i], seen, &ok, diag);
+    for (i = 0; i < lv->item_count; ++i) CheckItem(fs, lv, pack_dir, lv->item[i].item, lv->item[i].line, seen, &ok, diag);
+    for (i = 0; i < lv->wave_count; ++i) {
         for (j = 0; j < lv->wave[i].spawn_count; ++j)
-            CheckEnemy(fs, lv, pack_dir, lv->wave[i].spawn[j].enemy, lv->wave[i].spawn[j].line, seen, &nseen, &ok, diag);
+            CheckEnemy(fs, lv, pack_dir, lv->wave[i].spawn[j].enemy, lv->wave[i].spawn[j].line, seen, &ok, diag);
+        CheckItem(fs, lv, pack_dir, lv->wave[i].drop_item, lv->wave[i].line, seen, &ok, diag);
+    }
     for (i = 0; i < lv->event_count; ++i) {
         const BeuLvlEvent *ev = &lv->event[i];
         for (j = 0; j < ev->action_count; ++j) {
             const BeuLvlAction *a = &ev->action[j];
-            if (a->kind == BEU_ACT_SPAWN) CheckEnemy(fs, lv, pack_dir, a->text, a->line, seen, &nseen, &ok, diag);
+            if (a->kind == BEU_ACT_SPAWN) CheckEnemy(fs, lv, pack_dir, a->text, a->line, seen, &ok, diag);
+            if (a->kind == BEU_ACT_GIVEITEM) CheckItem(fs, lv, pack_dir, a->text, a->line, seen, &ok, diag);
             if (a->kind == BEU_ACT_CINEMATIC) CheckFile(fs, lv, pack_dir, "cinematica", a->text, a->line, BEU_REF_FILE, &ok, diag);
             else if (a->kind == BEU_ACT_BGM) CheckFile(fs, lv, pack_dir, "musica", a->text, a->line, BEU_REF_FILE, &ok, diag);
         }
     }
+    free(seen);
     return ok;
 }

@@ -1,0 +1,16 @@
+; State file with the beat 'em up weapon triggers and controllers (parsed by the real state parser in cns_tests).
+[Statedef 6000]
+type = S
+physics = S
+
+[State 6000, drop]
+type = WeaponDrop
+trigger1 = WeaponID = 3 && WeaponType = 2
+
+[State 6000, throw]
+type = WeaponThrow
+trigger1 = WeaponDurability < 1 && Anim = 0
+
+[State 6000, break]
+type = WeaponBreak
+trigger1 = Anim = 1

@@ -238,7 +238,7 @@ Eventos valem para a fase toda: uma condição como `SectionTime = 3` seria verd
 | `spawn` | `inimigo, quantidade[, from]` | executa (etapa 3) |
 | `cinematic` | `caminho.def` | só registra no log (etapa 5) |
 | `bgm` | `caminho[, volume]` | só registra no log (etapa 5) |
-| `giveitem` | `item` | só registra no log (etapa 4) |
+| `giveitem` | `item` | executa (etapa 4): todo herói vivo recebe o item na hora |
 | `shake` | `amplitude, quadros` | só registra no log |
 | `palfx` | `quadros, r, g, b` | só registra no log |
 
@@ -295,7 +295,7 @@ score = 100                      ; pontos ao ser derrotado
 aggression = 50                  ; 0 a 100: ataca mais cedo e mais vezes
 attack.range = 30, 12            ; x, z (em unidades de 320 de largura) de onde ele ataca
 token = 1                        ; 1: só ataca com uma ficha de ataque (padrão; 0 em props)
-drop = apple, 25                 ; item e chance (a ser executado na etapa 4)
+drop = apple, 25                 ; item e chance em % (etapa 4); o drop da onda vale no lugar do do inimigo
 lifebar = small                  ; small, boss, none (barra: etapa 5)
 spawn.anim = 5000                ; animação ao chegar (ainda não executada)
 ```
@@ -326,8 +326,99 @@ sempre 4 slots para helpers. Se não couber, a fase não roda e o log diz quanto
 **Derrota.** Com vida 0 o inimigo soma o `score`, fica no chão 90 quadros e sai; o slot volta a ficar livre para o próximo. Um
 inimigo derrotado não conta em `NumEnemy`; os que ainda vão nascer contam, para a seção não terminar antes da hora.
 
-**Ainda não feito na etapa 3:** `spawn.anim`, `door:<id>`, `drop` (a etapa 4), barra de vida (etapa 5), `life_mul` do pacote,
+**Ainda não feito na etapa 3:** `spawn.anim`, `door:<id>`, barra de vida (etapa 5), `life_mul` do pacote,
 perfis de IA, triggers novos para o `.cns`, estado dormente. Inimigos fora da tela continuam rodando.
+
+## Itens, armas e props, etapa 4
+
+### Itens (`items/<nome>.item`)
+
+Um item é um arquivo de texto em `<pacote>/items/<nome>.item`. Ele aponta para um **prop**, que é o que se vê no chão (um
+personagem MUGEN comum, só com a animação 0), e diz o que acontece ao pegar. `beu_validate` confere o arquivo, o prop e os
+valores, com arquivo e linha.
+
+```ini
+[Item]
+name = "Maca"                    ; nome exibido
+prop = props/apple/apple.def     ; aparência (caminho no pacote ou na pasta do jogo); padrão: props/<nome>/<nome>.def
+pickup = walk                    ; walk (encostar, no chão), button (encostar + botão), auto (encostar, até no ar)
+pickup.button = b                ; a, b, c, x, y, z (padrão b); só vale com pickup = button
+pickup.range = 24, 12            ; alcance x, z em unidades de 320 de largura
+sound = 3, 0                     ; grupo, número no fight.snd (opcional)
+lifetime = 600                   ; quadros no chão depois de solto; 0 = fica para sempre (padrão). Pisca no último segundo e meio
+
+[Effect]
+life = +30                       ; soma à vida do herói (nunca abaixo de 1 nem acima do máximo)
+power = 0                        ; soma à barra de poder
+score = 50                       ; pontos
+lives = 1                        ; vidas extras (0 a 9; o fluxo da etapa 5 as gasta)
+
+[Weapon]                         ; só em armas
+type = melee                     ; melee, throwable, ranged
+id = 7                           ; o que o trigger WeaponID devolve (padrão: o número do item na fase)
+statebase = 6000                 ; estado em que o herói entra ao pegar a arma (opcional)
+break.state = 6090               ; estado em que o herói entra quando a arma quebra (opcional)
+durability = 12                  ; golpes que ela aguenta; 0 = nunca quebra (padrão)
+throw.vel = 6, -3, 0             ; velocidade do arremesso (x para a frente, y, z; unidades de 320 por quadro)
+throw.state = 100                ; estado do próprio objeto enquanto voa (o HitDef dele fica aí); opcional
+```
+
+O nome do item é procurado em `<pacote>/items/<nome>.item` (ou `<nome>/<nome>.item`). Itens entram na fase por `[Item n]`, por
+`drop`, por `do = giveitem` e pelo `drop` de inimigos e props. Chave desconhecida é aviso; valor inválido, erro.
+
+**Regra de pegar.** O herói pega o item quando está dentro de `pickup.range` em x **e** em z (ele precisa estar na mesma faixa),
+vivo e fora de um golpe sofrido. `walk` e `button` exigem o herói no chão; `button` também exige o botão ter sido apertado nesse
+quadro; `auto` vale no ar. Um item que voa (arma arremessada) não pode ser pego.
+
+**Itens no mundo.** Cada item é um personagem em um slot reservado (logo abaixo dos slots dos inimigos), **neutro** (`teamside 0`):
+golpe nenhum o atinge e ninguém o empurra. No máximo 24 objetos (itens e props) por fase; cada tipo de item tem os seus itens
+da fase mais 3 reservas (no máximo 6 por tipo). Se um drop encontra o tipo cheio, o mais antigo é reaproveitado.
+
+### Armas
+
+O herói guarda no máximo uma arma. Pegar outra troca: a antiga cai aos pés dele com a durabilidade que tinha, e não pode ser
+pega de volta por ele até ele se afastar. A arma é do herói, então o `.cns` dele decide o que fazer. O motor oferece:
+
+| Trigger | Valor |
+| --- | --- |
+| `WeaponID` | `id` da arma segurada, 0 sem arma (e fora do modo) |
+| `WeaponType` | 0 nenhuma, 1 melee, 2 throwable, 3 ranged |
+| `WeaponDurability` | golpes restantes (0 sem arma ou arma que não quebra) |
+
+| Controlador | O que faz |
+| --- | --- |
+| `WeaponDrop` | larga a arma aos pés do herói |
+| `WeaponThrow` | arremessa a arma para a frente |
+| `WeaponBreak` | a arma some na hora e o herói entra em `break.state` |
+
+Os três controladores não têm parâmetros. O desgaste é automático: cada golpe do herói (ou de um helper dele) que acerta tira 1
+de durabilidade, e ao chegar a 0 a arma quebra e o herói entra em `break.state`. Uma `statebase` e um `break.state` nulos
+(`-1`, o padrão) deixam o `.cns` reagir só pelos triggers.
+
+**Arremesso.** A arma sai à frente do herói. Enquanto voa o objeto é do **time 1**, então o `HitDef` que o autor puser no estado
+`throw.state` do próprio item acerta inimigos. Sem `throw.state` ela faz só um arco simples, sem dano. Quando chega ao chão (ou
+passa de 150 quadros) volta a ser um item neutro, pode ser pega de novo e a durabilidade que restava é mantida.
+
+### Props quebráveis
+
+`[Prop n]` da fase põe um personagem no cenário (`def = barril`, procurado em `<pacote>/props/<nome>/<nome>.def`, depois
+`chars/`). Props são do **time 2**: os golpes dos heróis os atingem como atingem inimigos, a vida vem do `.cns` deles. Não contam em
+`NumEnemy`. O `.def` do prop pode ter `[BeatEmUp]` com `score` e `drop` (o `drop = item, chance` do `[Prop n]` da fase vale no lugar).
+Ao chegar a vida 0 o prop soma o `score`, solta o item (se a chance deixar) e some depois de 60 quadros.
+
+### Drops de inimigos
+
+Ao ser derrotado o inimigo solta o `drop` da **onda** que o criou; sem ele, o `drop` do `[BeatEmUp]` dele. O sorteio usa um gerador
+determinístico (só inteiros). O item aparece onde o inimigo caiu, no chão.
+
+### Limites desta etapa
+
+- Heróis, inimigos e objetos ainda disputam a mesma faixa de slots dos helpers: a soma de atores e objetos precisa caber (a fase
+  avisa quantos cabem; aumente `HelperMax`).
+- Os props são empurrados pelos heróis como qualquer personagem do time 2 (não há massa).
+- `anim.prefix` do plano não foi feito: a troca de animações ao empunhar fica por conta do `.cns` (use `WeaponID`).
+- Nada disso foi testado em um jogo de verdade nem em aparelho; só testes de host e o parser real de estados.
+- Pontos: `Beu_Actors_Score()` (inimigos) e `Beu_World_Score()` (itens e props) estão separados; o HUD e o fluxo (etapa 5) os somam.
 
 ## Código
 
@@ -347,8 +438,10 @@ perfis de IA, triggers novos para o `.cns`, estado dormente. Inimigos fora da te
 | `src/beu/beu_ai.[ch]` | Cérebro do inimigo e fichas de ataque (puro, só inteiros). |
 | `src/beu/beu_pool.[ch]` | Pool: fila de nascimentos, limite de vivos, slots por tipo, sorteio determinístico (estado POD). |
 | `src/beu/beu_actor.[ch]` | Atores no jogo: carrega os inimigos, slots reservados, nascimento, teclas do cérebro, remoção. |
+| `src/beu/beu_item.[ch]` | `.item`, regra de pegar, efeitos, desgaste de arma e contabilidade dos objetos do chão (puro, só inteiros). |
+| `src/beu/beu_world.[ch]` | Itens e props no jogo: slots reservados, pegar, arma do herói, arremesso, props quebráveis, drops, triggers e controladores de arma. |
 | `src/beu/beu_run.[ch]` | Fase rodando no jogo: lê o arquivo pelo motor, alimenta o diretor, limites da câmera e dos heróis, HUD provisório. |
 | `data/MugenA/beu_common.cns` | Estados comuns do modo. |
 | `src/select.h` | `GAME_MODE_BEATEMUP = 9`. Ainda sem título na tela de seleção (a tabela `mode_titles` não o cobre). |
 
-Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`), `tests/beu/test_level.c` (`level_tests`: condições, `level.def` com casos inválidos, diretor) e `tests/simul/test_beu_run.c` e `test_beu_actor.c` (código real de `beu_run.c` e `beu_actor.c` sobre `Player` em memória, com as funções de jogador do motor trocadas por `beu_stubs.c`) e `tests/beu/test_actors.c` (`actor_tests`: seção do inimigo, cérebro, fichas, pool).
+Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`), `tests/beu/test_level.c` (`level_tests`: condições, `level.def` com casos inválidos, diretor) e `tests/simul/test_beu_run.c` e `test_beu_actor.c` (código real de `beu_run.c` e `beu_actor.c` sobre `Player` em memória, com as funções de jogador do motor trocadas por `beu_stubs.c`) e `tests/beu/test_actors.c` (`actor_tests`: seção do inimigo, cérebro, fichas, pool), `tests/beu/test_items.c` (`item_tests`: `.item`, regra de pegar, armas, objetos do chão) e `tests/simul/test_beu_world.c` (`beu_world_tests`: código real de `beu_world.c` sobre `Player` em memória; `test_cns.c` também lê `tests/simul/data/weapon.cns` com os triggers e controladores de arma).

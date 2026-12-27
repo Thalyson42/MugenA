@@ -5,6 +5,9 @@
 #include <string.h>
 
 GameVars *g_game;
+int g_stub_sounds, g_stub_last_sound_group, g_stub_last_sound_no;   /* items, weapons and props */
+int g_stub_changes, g_stub_last_state;
+Player *g_stub_last_changed;
 double g_gameCoord[4] = { 320.0, 240.0, 1.0, 1.0 };
 int g_targetWidth = 320, g_targetHeight = 240;
 
@@ -16,7 +19,7 @@ int g_stub_created, g_stub_freed, g_stub_chars_loaded, g_stub_chars_freed, g_stu
 char g_stub_char_dir[256], g_stub_char_def[256];
 int g_stub_char_fail;
 
-#define MAX_FILES 16
+#define MAX_FILES 40
 static struct { char path[160]; const char *text; } s_files[MAX_FILES];
 static int s_file_count;
 typedef struct VFile { const char *text; size_t pos; } VFile;
@@ -29,6 +32,8 @@ void Stubs_Reset(void)
     g_stub_char_fail = 0;
     s_file_count = 0;
     g_stub_default_text = NULL;
+    g_stub_sounds = g_stub_changes = 0;
+    g_stub_last_changed = NULL;
 }
 
 void Stubs_AddFile(const char *path, const char *text)
@@ -148,4 +153,19 @@ void PlayerInput_Push(InputBuf *in, int code)
     g_stub_pushes++;
     if ((c & 0xF) == 0) return;
     in->keys[c & 0xF] = ~(c >> 4) & 1;       /* as the engine does */
+}
+
+void Sound_PlaySystem(Snd *snd, int group, int channel, int number, double volume)
+{
+    (void)snd; (void)channel; (void)volume;
+    g_stub_sounds++; g_stub_last_sound_group = group; g_stub_last_sound_no = number;
+}
+void Player_SetLife(Player *p, int life) { p->life = life; }
+void Player_SetPower(Player *p, int power) { p->power = power; }
+int Player_ChangeState(int state, Player *p)
+{
+    g_stub_changes++; g_stub_last_state = state; g_stub_last_changed = p;
+    p->state_no = state;
+    p->state_time = 0;
+    return 0;
 }

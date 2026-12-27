@@ -33,6 +33,7 @@
  */
 #include "mugen.h"
 #include "beu/beu.h"
+#include "beu/beu_world.h"
 #include "fight_extras.h"
 
 /* Triggers that compare by themselves (Trigger.op/value), see Trigger_Eval. */
@@ -431,6 +432,9 @@ static const TriggerName trigger_names[] = {
     { "parentdist", NAME_EXACT, 0, TRIGGER_PARENTDIST },
     { "rootdist", NAME_EXACT, 0, TRIGGER_ROOTDIST },
     { "standby", NAME_EXACT, 0, TRIGGER_STANDBY },
+    { "weaponid", NAME_EXACT, 0, TRIGGER_WEAPONID },
+    { "weapontype", NAME_EXACT, 0, TRIGGER_WEAPONTYPE },
+    { "weapondurability", NAME_EXACT, 0, TRIGGER_WEAPONDURABILITY },
     { "gamewidth", NAME_EXACT, 0, TRIGGER_GAMEWIDTH },
     { "gameheight", NAME_EXACT, 0, TRIGGER_GAMEHEIGHT },
     { "screenwidth", NAME_EXACT, 0, TRIGGER_SCREENWIDTH },
@@ -2138,6 +2142,15 @@ void Trigger_Eval(Player *p, const Trigger *t)
         break;
     case TRIGGER_TICKSPERSECOND:
         ival = g_frameRate;
+        break;
+    case TRIGGER_WEAPONID:
+        ival = Beu_World_HeroWeaponId(target);
+        break;
+    case TRIGGER_WEAPONTYPE:
+        ival = Beu_World_HeroWeaponType(target);
+        break;
+    case TRIGGER_WEAPONDURABILITY:
+        ival = Beu_World_HeroWeaponDurability(target);
         break;
     case TRIGGER_ISHELPER:
         ival = helper == 1;

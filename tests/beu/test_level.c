@@ -324,12 +324,18 @@ static int FakeExists(void *user, const char *path)
     return !strcmp(path, "stages/rua.def") || !strcmp(path, "beatemup/demo/music/rua.ogg") || !strcmp(path, "beatemup/demo/cinematics/fim.def")
         || !strcmp(path, "beatemup/demo/props/barrel/barrel.def")
         || !strcmp(path, "beatemup/demo/enemies/thug/thug.def") || !strcmp(path, "beatemup/demo/enemies/boss/boss.def")
-        || !strcmp(path, "chars/knife/knife.def");
+        || !strcmp(path, "chars/knife/knife.def")
+        || !strcmp(path, "beatemup/demo/items/apple.item") || !strcmp(path, "beatemup/demo/items/turkey.item")
+        || !strcmp(path, "beatemup/demo/items/crooked.item") || !strcmp(path, "beatemup/demo/items/orphan.item")
+        || !strcmp(path, "beatemup/demo/props/apple/apple.def") || !strcmp(path, "beatemup/demo/props/turkey/turkey.def");
 }
 
 static int FakeRead(void *user, const char *path, char **data, size_t *len)
 {
     const char *text = strstr(path, "boss") ? "[BeatEmUp]\ntype = boss\nscor = 1\n" : "[Info]\nname = x\n";
+    if (strstr(path, "crooked.item")) text = "[Item]\nname = x\n[Effect]\nlife = many\n";
+    else if (strstr(path, "orphan.item")) text = "[Item]\nprop = props/nowhere/nowhere.def\n";
+    else if (strstr(path, ".item")) text = "[Item]\nname = x\n[Effect]\nlife = 30\n";
     (void)user;
     *data = malloc(strlen(text) + 1);
     strcpy(*data, text);
@@ -355,6 +361,19 @@ static void TestValidate(void)
         const char *t = "[Level]\nstage = stages/rua.def\n[Section 1]\nlock = 1\n[Wave 1.1]\nspawn = ghost, 1\n";
         CHECK(Beu_Level_Parse(lv, t, strlen(t), "g.def", d));
         CHECK(!Beu_Level_Validate(lv, &fs, "beatemup/demo", d) && Has(d, BEU_ERROR, 6, "inimigo nao encontrado: \"ghost\""));
+    }
+    /* items: a drop, a level item and a giveitem that exist pass; a missing one, a broken one and one without its prop do not */
+    BeuDiag_Clear(d);
+    {
+        const char *t = "[Level]\nstage = stages/rua.def\n[Section 1]\nlock = 1\n[Wave 1.1]\nspawn = thug, 1\ndrop = ghostfood, 50\n"
+                        "[Item 1]\nitem = crooked\npos = 1,0,0\n[Item 2]\nitem = orphan\npos = 2,0,0\n[Item 3]\nitem = apple\npos = 3,0,0\n"
+                        "[Prop 1]\ndef = nobarrel\npos = 4,0,0\n[Prop 2]\ndef = props/barrel/barrel.def\npos = 5,0,0\ndrop = turkey, 10\n";
+        CHECK(Beu_Level_Parse(lv, t, strlen(t), "i.def", d));
+        CHECK(!Beu_Level_Validate(lv, &fs, "beatemup/demo", d));
+        CHECK(Has(d, BEU_ERROR, 5, "item nao encontrado: \"ghostfood\""));
+        CHECK(Has(d, BEU_ERROR, 4, "life") && d->item[0].line >= 0);          /* crooked.item line 4: life = many */
+        CHECK(Has(d, BEU_ERROR, 1, "orphan") && Has(d, BEU_ERROR, 17, "prop nao encontrado: \"nobarrel\""));
+        CHECK(d->errors == 4);
     }
     free(lv); free(d);
 }

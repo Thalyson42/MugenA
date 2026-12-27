@@ -3,6 +3,7 @@
 #include "beu_run.h"
 #include "beu_director.h"
 #include "beu_actor.h"
+#include "beu_world.h"
 
 #define RUN_MAX_LOGGED 8
 
@@ -40,7 +41,8 @@ int Beu_Run_Active(void)
 
 void Beu_Run_Stop(void)
 {
-    Beu_Actors_Free();                  /* before the level goes: the actors point into it */
+    Beu_World_Free();                   /* before the level goes, and before the enemies: the world sits below them */
+    Beu_Actors_Free();                  /* the actors point into the level */
     free(s_lv);
     s_lv = NULL;
     memset(&s_dir, 0, sizeof s_dir);
@@ -117,6 +119,11 @@ int Beu_Run_Start(const char *path)
             Beu_Run_Stop();
             return 0;
         }
+        if (!Beu_World_Build(s_lv, pack_dir)) {
+            Log_Printf("BeatEmUp: %s: os itens e props da fase nao puderam ser preparados; a fase nao vai rodar\n", path);
+            Beu_Run_Stop();
+            return 0;
+        }
     }
     memset(&s_out, 0, sizeof s_out);
     s_frozen = 0;
@@ -181,7 +188,7 @@ void Beu_Run_Tick(void)
             if (!have) { in.hero_x_min = in.hero_x_max = x; have = 1; }
             else { if (x < in.hero_x_min) in.hero_x_min = x; if (x > in.hero_x_max) in.hero_x_max = x; }
             ++in.hero_count;
-        } else if (p->team_side == 2 && !Beu_Actor_IsActor(p)) {
+        } else if (p->team_side == 2 && !Beu_Actor_IsActor(p) && !Beu_World_IsObject(p)) {
             ++in.num_enemy;             /* enemies placed by other means count too */
         }
     }
@@ -203,7 +210,7 @@ void Beu_Run_Tick(void)
             switch (a->kind) {
             case BEU_ACT_CINEMATIC: LogOnce("cinematic", a->action->line); break;
             case BEU_ACT_BGM: LogOnce("bgm", a->action->line); break;
-            case BEU_ACT_GIVEITEM: LogOnce("giveitem", a->action->line); break;
+            case BEU_ACT_GIVEITEM: Beu_World_GiveItem(a->action->text); break;
             case BEU_ACT_SHAKE: LogOnce("shake", a->action->line); break;
             case BEU_ACT_PALFX: LogOnce("palfx", a->action->line); break;
             default: break;
@@ -212,6 +219,7 @@ void Beu_Run_Tick(void)
     }
     if (s_message_left > 0) --s_message_left;
     Beu_Actors_Tick();                  /* starts what was requested (this tick's too), removes the defeated */
+    Beu_World_Tick();                   /* items and props: placing, pickups, thrown weapons, broken props */
 }
 
 void Beu_Run_CameraLimits(float *ll, float *rl, float cam_w)

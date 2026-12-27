@@ -4,6 +4,7 @@
 #include "beu_engine.h"
 #include "beu_enemy.h"
 #include "beu_pool.h"
+#include "beu_world.h"
 #include "beu_fs.h"
 
 #define MAX_KINDS BEU_POOL_KINDS
@@ -112,7 +113,7 @@ static void SplitDefPath(const char *path, char *dir, size_t dn, char *def, size
 
 /* ---- slots ---- */
 
-static void SetMask(Player *p, int n)
+void Beu_Actor_SetMask(Player *p, int n)
 {
     int bit = n - 1;
     p->pal_groups[0] = 0;
@@ -123,17 +124,23 @@ static void SetMask(Player *p, int n)
 }
 
 /* A slot as the helper allocator makes it (matchload.c): a player with no character. */
-static void RestoreHelperSlot(int idx)
+void Beu_Actor_RestoreSlot(int idx)
 {
     GameVars *g = g_game;
     Player *p = Player_Create(NULL);
     if (p == NULL) return;
     g->players[idx] = p;
     p->index = idx;
-    SetMask(p, idx);
+    Beu_Actor_SetMask(p, idx);
 }
 
 int Beu_Actors_Ready(void) { return S.built; }
+
+int Beu_Actors_LowSlot(void)
+{
+    GameVars *g = g_game;
+    return S.built && S.hi >= S.lo ? S.lo : g->player_slots + 1;
+}
 
 int Beu_Actor_Reserved(int index)
 {
@@ -163,7 +170,7 @@ void Beu_Actors_Free(void)
             if (p->active) Players_SetActive(idx, 0);
             Player_Free(p);
             g->players[idx] = NULL;
-            RestoreHelperSlot(idx);
+            Beu_Actor_RestoreSlot(idx);
         }
     }
     for (k = 0; k < S.kind_count; ++k) if (S.kind[k].cd != NULL) Char_Free(S.kind[k].cd);
@@ -260,7 +267,7 @@ int Beu_Actors_Build(const BeuLevel *lv, const char *pack_dir, int max_alive)
             if (old != NULL) Player_Free(old);
             g->players[idx] = p;
             p->index = idx;
-            SetMask(p, idx);
+            Beu_Actor_SetMask(p, idx);
             p->team_side = 2;
             p->team_index = 1;
             p->team_member = 0;
@@ -389,8 +396,12 @@ void Beu_Actors_Tick(void)
                 const BeuEnemyDef *def = &S.kind[sl->kind].def;
                 S.score += def->score;
                 BeuAi_Drop(&sl->brain, &S.pool.tokens, s);
-                if (def->drop_item[0])
-                    Log_Printf("BeatEmUp: \"%s\" derrotado; drop \"%s\" (%d%%) ainda nao e executado (etapa 4)\n", S.kind[sl->kind].name, def->drop_item, def->drop_chance);
+                {
+                    /* the wave's drop wins over the enemy's own */
+                    const BeuLvlWave *w = S.lv && sl->wave >= 0 && sl->wave < S.lv->wave_count ? &S.lv->wave[sl->wave] : NULL;
+                    if (w && w->drop_item[0]) Beu_World_Drop(w->drop_item, w->drop_chance, p->pos.x, 0.0, p->pos.z);
+                    else if (def->drop_item[0]) Beu_World_Drop(def->drop_item, def->drop_chance, p->pos.x, 0.0, p->pos.z);
+                }
             }
             sl->dead_ticks++;
             if (sl->dead_ticks >= DEAD_LINGER) {
@@ -467,4 +478,28 @@ int Beu_Actor_Tick(Player *p)
     Hold(&p->input, KEY_CROUCH, (keys & BEU_K_DOWN) != 0);
     Hold(&p->input, KEY_A, (keys & BEU_K_ATTACK) != 0);
     return 1;
+}
+
+/* ---- shared with beu_world.c ---- */
+
+void Beu_EngineFs(BeuFs *fs)
+{
+    memset(fs, 0, sizeof *fs);
+    fs->exists = FsExists;
+    fs->read = FsRead;
+}
+
+void Beu_LogDiag(const BeuDiag *d) { LogDiag(d); }
+
+int Beu_Actors_DropNames(char names[][BEU_NAME], int max)
+{
+    int k, n = 0, i;
+    if (!S.built) return 0;
+    for (k = 0; k < S.kind_count && n < max; ++k) {
+        const char *d = S.kind[k].def.drop_item;
+        if (!d[0]) continue;
+        for (i = 0; i < n; ++i) if (!Beu_Stricmp(names[i], d)) break;
+        if (i == n) snprintf(names[n++], BEU_NAME, "%s", d);
+    }
+    return n;
 }
