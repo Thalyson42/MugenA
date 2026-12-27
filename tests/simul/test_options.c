@@ -9,7 +9,7 @@ static void defaults_and_clamp(void)
 {
     OptionsExt o;
     OptionsExt_SetDefaults(&o);
-    CHECK(o.vs_loading && o.turns_loading && o.shaders && o.vsync);
+    CHECK(o.vs_loading && o.turns_loading && !o.shaders && o.vsync);
     CHECK(!o.audio_ducking && o.msaa == 0 && o.win_rounds == 0);
     o.win_rounds = 99; o.win_rounds_simul = -4; o.win_rounds_turns = 5; o.msaa = 3; o.vsync = 7; o.audio_ducking = -1;
     OptionsExt_Clamp(&o);
@@ -52,7 +52,7 @@ static void texts(void)
     CHECK(!strcmp(OptionsExt_Text(OPT_WIN_ROUNDS_TURNS, 0, t, sizeof t), "Auto"));
     CHECK(!strcmp(OptionsExt_Text(OPT_MSAA, 4, t, sizeof t), "4x"));
     CHECK(!strcmp(OptionsExt_Text(OPT_MSAA, 0, t, sizeof t), "Off"));
-    CHECK(!strcmp(OptionsExt_Text(OPT_SHADERS, 1, t, sizeof t), "On"));
+    CHECK(!strcmp(OptionsExt_Text(OPT_SHADERS, 2, t, sizeof t), "Scale2x"));
     for (int id = 0; id < OPT_COUNT; id++) {
         int l = OptionsExt_Level(id, id == OPT_PANNING_RANGE ? OPT_PANNING_MAX : OPT_WIN_ROUNDS_MAX);
         CHECK(l >= 0 && l <= 20);

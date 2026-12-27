@@ -694,7 +694,7 @@ static void Config_ReadOptionsExt(Ini *ini)
     }
     if (Ini_SelectGroup(ini, "Video") != -1) {
         Ini_GetInt(ini, "MSAA", &o->msaa);
-        Ini_GetInt(ini, "Shaders", &o->shaders);
+        Ini_GetInt(ini, "PixelFilter", &o->shaders);
         Ini_GetInt(ini, "VRetrace", &g_game->vretrace);
     }
     OptionsExt_Clamp(o);
@@ -743,7 +743,7 @@ static void Options_ExtWrite(Ini *ini)
     }
     if (Ini_SelectGroup(ini, "Video") != -1) {
         Options_ExtSet(ini, "MSAA", o->msaa);
-        Options_ExtSet(ini, "Shaders", o->shaders);
+        Options_ExtSet(ini, "PixelFilter", o->shaders);
         Options_ExtSet(ini, "VRetrace", o->vsync);
     }
 }

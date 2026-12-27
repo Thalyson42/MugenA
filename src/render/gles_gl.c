@@ -57,6 +57,7 @@
     X(PFNGLCLEARCOLORPROC, glClearColor) \
     X(PFNGLCLEARPROC, glClear) \
     X(PFNGLENABLEPROC, glEnable) \
+    X(PFNGLISENABLEDPROC, glIsEnabled) \
     X(PFNGLDISABLEPROC, glDisable) \
     X(PFNGLBLENDFUNCPROC, glBlendFunc) \
     X(PFNGLBLENDEQUATIONPROC, glBlendEquation) \
@@ -67,6 +68,12 @@
     X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer) \
     X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D) \
     X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus) \
+    X(PFNGLGENRENDERBUFFERSPROC, glGenRenderbuffers) \
+    X(PFNGLDELETERENDERBUFFERSPROC, glDeleteRenderbuffers) \
+    X(PFNGLBINDRENDERBUFFERPROC, glBindRenderbuffer) \
+    X(PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC, glRenderbufferStorageMultisample) \
+    X(PFNGLFRAMEBUFFERRENDERBUFFERPROC, glFramebufferRenderbuffer) \
+    X(PFNGLBLITFRAMEBUFFERPROC, glBlitFramebuffer) \
     X(PFNGLREADPIXELSPROC, glReadPixels) \
     X(PFNGLCOLORMASKPROC, glColorMask)
 
@@ -87,14 +94,19 @@ static EglQuerySurfaceFn s_eglQuerySurface;
 
 typedef struct Prog {
     GLuint id;
-    GLint tex, pal, mask, add, mul, invert, colorbal, srcmul, color, view;
+    GLint tex, pal, mask, add, mul, invert, colorbal, srcmul, color, view, filter;
 } Prog;
 
 enum { PROG_INDEXED, PROG_RGBA, PROG_SOLID, PROG_COUNT };
 
 static Prog s_prog[PROG_COUNT];
 static GLuint s_vbo;
-static GLuint s_fbo;
+static GLuint s_fbo, s_msFbo, s_msColor;
+static GLuint s_msTexture;
+static int s_msWanted, s_msRequested, s_msW, s_msH, s_msValid, s_msActive;
+static GLint s_msLimit;
+
+void GlesGl_SetSamples(int samples) { s_msWanted = samples; }
 static int s_ready;
 static int s_maxTex = 64;
 static char s_error[256];
@@ -132,10 +144,33 @@ static const char s_fs_head[] =
     "uniform float u_invert;\n"
     "uniform float u_colorbal;\n"
     "uniform float u_srcmul;\n"
-    "uniform vec4 u_color;\n";
+    "uniform vec4 u_color;\n"
+    "uniform vec3 u_filter;\n";
 
 /* PalFX as the software path does it (PalFx_ApplyColor): desaturate, invert, add, multiply. */
 static const char s_fs_sprite[] =
+    "bool same(vec4 a, vec4 b) { return all(equal(a, b)); }\n"
+    "vec4 pixel(vec2 p, vec2 size) { return texture2D(u_tex, (p + 0.5) / size); }\n"
+    "vec4 corner(vec4 c, vec4 up, vec4 down, vec4 left, vec4 right, vec2 q) {\n"
+    "    vec4 v = q.y < 1.0 ? up : down;\n"
+    "    vec4 h = q.x < 1.0 ? left : right;\n"
+    "    return !same(up, down) && !same(left, right) && same(v, h) ? h : c;\n"
+    "}\n"
+    "vec4 scale2(vec2 p, vec2 size) {\n"
+    "    p = clamp(p, vec2(0.0), size * 2.0 - 1.0);\n"
+    "    vec2 i = floor(p * 0.5);\n"
+    "    return corner(pixel(i, size), pixel(i-vec2(0,1), size), pixel(i+vec2(0,1), size),\n"
+    "                  pixel(i-vec2(1,0), size), pixel(i+vec2(1,0), size), mod(p, 2.0));\n"
+    "}\n"
+    "vec4 filtered(vec2 uv, vec3 setting) {\n"
+    "    vec2 size = setting.xy;\n"
+    "    if (setting.z < 2.0) return texture2D(u_tex, uv);\n"
+    "    if (setting.z < 4.0) return scale2(floor(uv * size * 2.0), size);\n"
+    "    vec2 p = floor(uv * size * 4.0);\n"
+    "    vec2 i = floor(p * 0.5);\n"
+    "    return corner(scale2(i, size), scale2(i-vec2(0,1), size), scale2(i+vec2(0,1), size),\n"
+    "                  scale2(i-vec2(1,0), size), scale2(i+vec2(1,0), size), mod(p, 2.0));\n"
+    "}\n"
     "void main() {\n"
     "  vec2 uv = v_tc.xy / v_tc.z;\n"
     "  vec4 c;\n"
@@ -144,7 +179,7 @@ static const char s_fs_sprite[] =
     "  if (u_mask > 0.5 && idx < 0.5) discard;\n"
     "  c = vec4(texture2D(u_pal, vec2((idx + 0.5) / 256.0, 0.5)).rgb, 1.0);\n"
     "#else\n"
-    "  c = texture2D(u_tex, uv);\n"
+    "  c = filtered(uv, u_filter);\n"
     "  if (u_mask > 0.5 && c.a <= 0.0) discard;\n"
     "#endif\n"
     "  float grey = dot(c.rgb, vec3(5.0, 7.0, 4.0) / 16.0);\n"
@@ -293,6 +328,7 @@ static int MakeProgram(Prog *p, const char *define, const char *body)
     p->colorbal = p_glGetUniformLocation(p->id, "u_colorbal");
     p->srcmul = p_glGetUniformLocation(p->id, "u_srcmul");
     p->color = p_glGetUniformLocation(p->id, "u_color");
+    p->filter = p_glGetUniformLocation(p->id, "u_filter");
     p->view = p_glGetUniformLocation(p->id, "u_view");
     return 1;
 }
@@ -367,6 +403,9 @@ int GlesGl_Init(void)
     }
     p_glGenBuffers(1, &s_vbo);
     p_glGenFramebuffers(1, &s_fbo);
+    p_glGetIntegerv(GL_MAX_SAMPLES, &s_msLimit);
+    s_msWanted = s_msRequested = s_msValid = s_msActive = 0;
+    s_msTexture = 0;
     p_glGetIntegerv(GL_MAX_TEXTURE_SIZE, &v);
     if (v > 0) {
         s_maxTex = v;
@@ -405,6 +444,9 @@ void GlesGl_Deinit(void)
     if (s_fbo != 0) {
         p_glDeleteFramebuffers(1, &s_fbo);
     }
+    if (s_msColor) p_glDeleteRenderbuffers(1, &s_msColor);
+    if (s_msFbo) p_glDeleteFramebuffers(1, &s_msFbo);
+    s_msFbo = s_msColor = 0;
     s_vbo = s_fbo = 0;
     s_ready = 0;
 }
@@ -437,6 +479,12 @@ unsigned int GlesGl_TexNew(void)
 void GlesGl_TexDelete(unsigned int id)
 {
     if (id != 0) {
+        if (id == s_msTexture) {
+            if (s_msColor) p_glDeleteRenderbuffers(1, &s_msColor);
+            if (s_msFbo) p_glDeleteFramebuffers(1, &s_msFbo);
+            s_msFbo = s_msColor = s_msTexture = 0;
+            s_msActive = 0;
+        }
         GLuint t = id;
 
         p_glDeleteTextures(1, &t);
@@ -518,8 +566,58 @@ static void ApplyView(void)
     p_glViewport(s_vpX, s_vpY, s_vpW, s_vpH);
 }
 
+/* Keep the multisample color buffer across temporary target switches and resolve before sampling. */
+static void ResolveSamples(void)
+{
+    GLboolean scissor = p_glIsEnabled(GL_SCISSOR_TEST);
+    p_glDisable(GL_SCISSOR_TEST);
+    p_glBindFramebuffer(GL_READ_FRAMEBUFFER, s_msFbo);
+    p_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_fbo);
+    p_glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_msTexture, 0);
+    p_glBlitFramebuffer(0, 0, s_msW, s_msH, 0, 0, s_msW, s_msH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (scissor) p_glEnable(GL_SCISSOR_TEST);
+}
+
+static int BindSamples(GLuint tex, int w, int h)
+{
+    int samples = s_msWanted < s_msLimit ? s_msWanted : s_msLimit;
+    if (tex != s_msTexture || w != s_msW || h != s_msH || samples != s_msRequested) {
+        s_msTexture = tex;
+        s_msW = w;
+        s_msH = h;
+        s_msRequested = samples;
+        s_msValid = 0;
+        if (!s_msFbo) p_glGenFramebuffers(1, &s_msFbo);
+        if (!s_msColor) p_glGenRenderbuffers(1, &s_msColor);
+        if (!s_msColor || !s_msFbo) return 0;
+        p_glBindFramebuffer(GL_FRAMEBUFFER, s_msFbo);
+        p_glBindRenderbuffer(GL_RENDERBUFFER, s_msColor);
+        for (int count = samples; count >= 2; count /= 2) {
+            while (p_glGetError() != GL_NO_ERROR) {}
+            p_glRenderbufferStorageMultisample(GL_RENDERBUFFER, count, GL_RGBA8, w, h);
+            if (p_glGetError() != GL_NO_ERROR) continue;
+            p_glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, s_msColor);
+            if (p_glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                s_msValid = 1;
+                break;
+            }
+        }
+    }
+    if (s_msValid) p_glBindFramebuffer(GL_FRAMEBUFFER, s_msFbo);
+    return s_msValid;
+}
+
 void GlesGl_SetTarget(unsigned int tex, int w, int h)
 {
+    int samples = s_msWanted < s_msLimit ? s_msWanted : s_msLimit;
+    if (s_msActive && (tex != s_msTexture || w != s_msW || h != s_msH || samples != s_msRequested))
+        ResolveSamples();
+    s_msActive = 0;
+    if (s_msWanted == 0 && s_msColor && tex == s_msTexture) {
+        p_glDeleteRenderbuffers(1, &s_msColor);
+        p_glDeleteFramebuffers(1, &s_msFbo);
+        s_msColor = s_msFbo = s_msTexture = 0;
+    }
     s_targetTex = tex;
     s_targetW = w > 0 ? w : 1;
     s_targetH = h > 0 ? h : 1;
@@ -528,6 +626,8 @@ void GlesGl_SetTarget(unsigned int tex, int w, int h)
         if ((s_frames++ & 7) == 0) {   /* the window can rotate right after the start */
             GlesGl_RefreshWindowSize();
         }
+    } else if (s_msWanted >= 2 && s_msLimit >= 2 && BindSamples(tex, s_targetW, s_targetH)) {
+        s_msActive = 1;
     } else {
         p_glBindFramebuffer(GL_FRAMEBUFFER, s_fbo);
         p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
@@ -628,6 +728,7 @@ void GlesGl_DrawSprite(const GlesSprite *s)
     p_glUniform1f(p->invert, s->invert ? 1.0f : 0.0f);
     p_glUniform1f(p->colorbal, s->colorbal);
     p_glUniform1f(p->srcmul, s->srcmul);
+    p_glUniform3f(p->filter, s->source_w, s->source_h, s->pixel_filter);
 
     p_glActiveTexture(GL_TEXTURE1);
     if (s->pal != 0) {
@@ -669,12 +770,15 @@ void GlesGl_DrawSprite(const GlesSprite *s)
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-void GlesGl_Blit(unsigned int tex, float x, float y, float w, float h)
+void GlesGl_Blit(unsigned int tex, float x, float y, float w, float h, int source_w, int source_h, int filter)
 {
     GlesSprite s;
 
     memset(&s, 0, sizeof(s));
     s.tex = tex;
+    s.pixel_filter = filter;
+    s.source_w = source_w;
+    s.source_h = source_h;
     s.v[0] = x;     s.v[1] = y;
     s.v[2] = x + w; s.v[3] = y;
     s.v[4] = x;     s.v[5] = y + h;
@@ -743,7 +847,12 @@ int GlesGl_ReadTarget(int w, int h, unsigned char *out)
         return 0;
     }
     p_glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    if (s_msActive) {
+        ResolveSamples();
+        p_glBindFramebuffer(GL_READ_FRAMEBUFFER, s_fbo);
+    }
     p_glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, out);
+    if (s_msActive) p_glBindFramebuffer(GL_FRAMEBUFFER, s_msFbo);
     return p_glGetError() == GL_NO_ERROR;
 }
 

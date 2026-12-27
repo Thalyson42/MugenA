@@ -1469,6 +1469,9 @@ static void GpuDrawSpriteEx(const GlesSprite *s, int noAlpha)
     pc.mulInv[3] = s->invert ? 1.0f : 0.0f;
     pc.misc[0] = s->colorbal;
     pc.misc[1] = s->srcmul;
+    pc.color[0] = s->source_w;
+    pc.color[1] = s->source_h;
+    pc.color[2] = s->pixel_filter;
 
     GpuEmitScissor();
     GpuBindPipeline(pipe);
@@ -1494,12 +1497,15 @@ static void VkGpu_DrawSprite(const GlesSprite *s)
     GpuDrawSpriteEx(s, 0);
 }
 
-static void VkGpu_Blit(unsigned int tex, float x, float y, float w, float h)
+static void VkGpu_Blit(unsigned int tex, float x, float y, float w, float h, int source_w, int source_h, int filter)
 {
     GlesSprite s;
 
     memset(&s, 0, sizeof(s));
     s.tex = tex;
+    s.pixel_filter = filter;
+    s.source_w = source_w;
+    s.source_h = source_h;
     s.v[0] = x;     s.v[1] = y;
     s.v[2] = x + w; s.v[3] = y;
     s.v[4] = x;     s.v[5] = y + h;

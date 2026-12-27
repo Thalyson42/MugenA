@@ -3,7 +3,7 @@
 #include <string.h>
 #include "options_ext.h"
 
-OptionsExt g_optExt = { 1, 1, 0, 0, 0, 0, 0, 1, 1 };
+OptionsExt g_optExt = { 1, 1, 0, 0, 0, 0, 0, 0, 1 };
 DuckState g_duck = { 1.0, 0 };
 
 void OptionsExt_SetDefaults(OptionsExt *o)
@@ -15,7 +15,7 @@ void OptionsExt_SetDefaults(OptionsExt *o)
     o->win_rounds_turns = 0;
     o->audio_ducking = 0;
     o->msaa = 0;
-    o->shaders = 1;
+    o->shaders = 0;
     o->vsync = 1;
 }
 
@@ -33,7 +33,7 @@ void OptionsExt_Clamp(OptionsExt *o)
     o->win_rounds_turns = clampi(o->win_rounds_turns, 0, OPT_WIN_ROUNDS_MAX);
     o->audio_ducking = o->audio_ducking != 0;
     o->msaa = o->msaa >= 8 ? 8 : o->msaa >= 4 ? 4 : o->msaa >= 2 ? 2 : 0;
-    o->shaders = o->shaders != 0;
+    o->shaders = o->shaders == 2 || o->shaders == 4 ? o->shaders : 0;
     o->vsync = o->vsync != 0;
 }
 
@@ -69,7 +69,7 @@ int OptionsExt_Step(OptionsExt *o, int id, int dir, int *stereo, int *panning)
     case OPT_VS_LOADING: return o->vs_loading = step_toggle(o->vs_loading, dir);
     case OPT_TURNS_LOADING: return o->turns_loading = step_toggle(o->turns_loading, dir);
     case OPT_AUDIO_DUCKING: return o->audio_ducking = step_toggle(o->audio_ducking, dir);
-    case OPT_SHADERS: return o->shaders = step_toggle(o->shaders, dir);
+    case OPT_SHADERS: return o->shaders = 2 * clampi(o->shaders / 2 + dir, 0, 2);
     case OPT_VSYNC: return o->vsync = step_toggle(o->vsync, dir);
     case OPT_STEREO_EFFECTS:
         *stereo = step_toggle(*stereo != 0, dir);
@@ -100,6 +100,9 @@ const char *OptionsExt_Text(int id, int value, char *text, int size)
         if (value == 0) snprintf(text, size, "Auto");
         else snprintf(text, size, "%d", value);
         break;
+    case OPT_SHADERS:
+        snprintf(text, size, "%s", value == 4 ? "Scale4x" : value == 2 ? "Scale2x" : "Off");
+        break;
     case OPT_MSAA:
         if (value == 0) snprintf(text, size, "Off");
         else snprintf(text, size, "%dx", value);
@@ -121,6 +124,7 @@ int OptionsExt_Level(int id, int value)
     case OPT_WIN_ROUNDS_SIMUL:
     case OPT_WIN_ROUNDS_TURNS: return value * 20 / OPT_WIN_ROUNDS_MAX;
     case OPT_PANNING_RANGE: return (value - OPT_PANNING_MIN) * 20 / (OPT_PANNING_MAX - OPT_PANNING_MIN);
+    case OPT_SHADERS: return clampi(value, 0, 4) * 5;
     case OPT_MSAA: return value >= 8 ? 20 : value >= 4 ? 13 : value >= 2 ? 7 : 0;
     default: return value ? 20 : 0;
     }
