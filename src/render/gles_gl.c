@@ -859,7 +859,7 @@ int GlesGl_ReadTarget(int w, int h, unsigned char *out)
 const GlesGpuApi g_glesGpuApi = {
     GlesGl_Init, GlesGl_Deinit, GlesGl_Info, GlesGl_Error, GlesGl_MaxTextureSize, GlesGl_TexNew, GlesGl_TexDelete,
     GlesGl_TexImage, GlesGl_PaletteImage, GlesGl_SetTarget, GlesGl_Scissor, GlesGl_Clear, GlesGl_ClearWindow,
-    GlesGl_RefreshWindowSize, GlesGl_DrawSprite, GlesGl_DrawSolid, GlesGl_Blit, GlesGl_ReadTarget, NULL
+    GlesGl_RefreshWindowSize, GlesGl_DrawSprite, GlesGl_DrawSolid, GlesGl_Blit, GlesGl_ReadTarget, NULL, GlesGl_SetSamples
 };
 
 #else

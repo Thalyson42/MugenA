@@ -183,8 +183,8 @@ static int Gles_TargetBind(void *texture)
 {
     GlTex *tex = texture;
 
-    if (s_gpu == &g_glesGpuApi)
-        GlesGl_SetSamples(g_game && g_renderTarget == g_game->render_target ? g_optExt.msaa : 0);
+    if (s_gpu->SetSamples)
+        s_gpu->SetSamples(g_game && g_renderTarget == g_game->render_target ? g_optExt.msaa : 0);
     s_gpu->SetTarget(tex->id, tex->w, tex->h);
     g_glBoundFramebuffer = 1;
     return 1;

@@ -102,6 +102,7 @@ typedef struct GlesGpuApi {
     void (*Blit)(unsigned int tex, float x, float y, float w, float h, int source_w, int source_h, int filter);
     int (*ReadTarget)(int w, int h, unsigned char *out);
     void (*Swap)(void);
+    void (*SetSamples)(int samples);
 } GlesGpuApi;
 
 extern const GlesGpuApi g_glesGpuApi;
