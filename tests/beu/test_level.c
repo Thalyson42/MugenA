@@ -322,7 +322,19 @@ static int FakeExists(void *user, const char *path)
 {
     (void)user;
     return !strcmp(path, "stages/rua.def") || !strcmp(path, "beatemup/demo/music/rua.ogg") || !strcmp(path, "beatemup/demo/cinematics/fim.def")
-        || !strcmp(path, "beatemup/demo/props/barrel/barrel.def");
+        || !strcmp(path, "beatemup/demo/props/barrel/barrel.def")
+        || !strcmp(path, "beatemup/demo/enemies/thug/thug.def") || !strcmp(path, "beatemup/demo/enemies/boss/boss.def")
+        || !strcmp(path, "chars/knife/knife.def");
+}
+
+static int FakeRead(void *user, const char *path, char **data, size_t *len)
+{
+    const char *text = strstr(path, "boss") ? "[BeatEmUp]\ntype = boss\nscor = 1\n" : "[Info]\nname = x\n";
+    (void)user;
+    *data = malloc(strlen(text) + 1);
+    strcpy(*data, text);
+    *len = strlen(text);
+    return 1;
 }
 
 static void TestValidate(void)
@@ -331,16 +343,45 @@ static void TestValidate(void)
     BeuFs fs;
     memset(&fs, 0, sizeof fs);
     fs.exists = FakeExists;
+    fs.read = FakeRead;
     CHECK(Beu_Level_Parse(lv, LEVEL, strlen(LEVEL), "beatemup/demo/level.def", d));
-    /* the stage, the music, the prop and the first cinematic exist; "music/boss.ogg" (line 43) does not */
+    /* the stage, the music, the prop, the first cinematic, the pack's thug, the boss and chars/knife exist; "music/boss.ogg" (line 43) does not */
     CHECK(!Beu_Level_Validate(lv, &fs, "beatemup/demo", d));
     CHECK(Has(d, BEU_ERROR, 43, "musica nao encontrado") && d->errors == 1);
+    CHECK(Has(d, BEU_WARNING, 3, "score") && d->warnings == 1);           /* the boss's [BeatEmUp] has a misspelled key (line 3 of its file) */
+    /* a name that exists nowhere is an error on the line of its spawn */
+    BeuDiag_Clear(d);
+    {
+        const char *t = "[Level]\nstage = stages/rua.def\n[Section 1]\nlock = 1\n[Wave 1.1]\nspawn = ghost, 1\n";
+        CHECK(Beu_Level_Parse(lv, t, strlen(t), "g.def", d));
+        CHECK(!Beu_Level_Validate(lv, &fs, "beatemup/demo", d) && Has(d, BEU_ERROR, 6, "inimigo nao encontrado: \"ghost\""));
+    }
+    free(lv); free(d);
+}
+
+/* Enemies requested in a tick count as alive when the section is judged in that same tick (the engine only sees them next tick). */
+static void TestSpawnCountsAtOnce(void)
+{
+    BeuLevel *lv = calloc(1, sizeof *lv); BeuDiag *d = calloc(1, sizeof *d);
+    const char *t = "[Level]\nstage = s.def\n[Section 1]\nlock = 1\n[Wave 1.1]\nspawn = thug, 2\n[Section 2]\nlock = 1\nnext = 0\n";
+    BeuDirector dir; BeuDirOut out; World w = { 1, 0, 0, 0, 0 };
+    CHECK(Beu_Level_Parse(lv, t, strlen(t), "s.def", d));
+    BeuDirector_Init(&dir, lv);
+    Tick(&dir, lv, &w, &out);                      /* the engine reports 0 enemies: the 2 just requested are not in the world yet */
+    CHECK(out.spawn_requested == 2 && dir.section == 0 && !out.section_changed && !out.go);
+    w.enemies = 2;
+    Tick(&dir, lv, &w, &out);
+    CHECK(dir.section == 0);
+    w.enemies = 0;
+    Tick(&dir, lv, &w, &out);
+    CHECK(dir.section == 1 && out.section_changed);
     free(lv); free(d);
 }
 
 int main(void)
 {
     TestExpr();
+    TestSpawnCountsAtOnce();
     TestLevelParse();
     TestLevelErrors();
     TestValidate();

@@ -70,7 +70,7 @@ int Beu_Pack_Load(BeuPack *pack, const BeuFs *fs, const char *dir, BeuDiag *diag
 
 /* Resolves a reference to an existing file. kind: BEU_REF_*. Order: the pack folder, then the game folder
  * (chars/ for players, stages/ for stages: BEU_REF_STAGE). Returns 1 and writes the path (relative to the game folder), or 0. */
-enum { BEU_REF_PLAYER = 0, BEU_REF_FILE = 1, BEU_REF_STAGE = 2 };
+enum { BEU_REF_PLAYER = 0, BEU_REF_FILE = 1, BEU_REF_STAGE = 2, BEU_REF_ENEMY = 3 };   /* ENEMY: enemies/<n>/<n>.def of the pack, then chars/ */
 int Beu_ResolveRef(const BeuFs *fs, const char *pack_dir, const char *ref, int kind, char *out, size_t n);
 
 /* A reference that could escape the game folder: absolute, drive letter, backslash tricks or ".." */

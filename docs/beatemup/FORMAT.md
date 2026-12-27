@@ -235,7 +235,7 @@ Eventos valem para a fase toda: uma condição como `SectionTime = 3` seria verd
 | `message` | `quadros, texto` | executa (texto provisório na tela) |
 | `endlevel` | | executa |
 | `gameover` | | marca a fase como perdida (o fluxo vem na etapa 5) |
-| `spawn` | `inimigo, quantidade[, from]` | o diretor pede, o motor só registra no log (etapa 3) |
+| `spawn` | `inimigo, quantidade[, from]` | executa (etapa 3) |
 | `cinematic` | `caminho.def` | só registra no log (etapa 5) |
 | `bgm` | `caminho[, volume]` | só registra no log (etapa 5) |
 | `giveitem` | `item` | só registra no log (etapa 4) |
@@ -279,7 +279,55 @@ um personagem para resolver nomes); o plano original falava em `Expr_Compile`.
 - O fim da fase (`LEVEL CLEAR`) e o `gameover` são expostos (`Beu_Run_LevelDone`, `Beu_Run_GameOver`), mas o ciclo de rounds
   (timer, KO, anúncios) ainda não foi trocado pelo do modo: isso é a etapa 5.
 - `belt` por seção, `start.pos`, props e itens são lidos e validados; ainda não são usados.
-- Os nomes de inimigos em `spawn` só serão conferidos quando existirem inimigos (etapa 3).
+- Os nomes de inimigos em `spawn` passam a ser conferidos na etapa 3 (ver "Inimigos").
+
+## Inimigos, etapa 3
+
+Um inimigo é um personagem MUGEN comum. O nome usado em `spawn = nome, ...` é procurado, nesta ordem, em
+`<pacote>/enemies/<nome>/<nome>.def`, `<pacote>/enemies/<nome>.def`, `chars/<nome>/<nome>.def` e `chars/<nome>.def`. O `.def`
+pode ter uma seção opcional; sem ela valem os padrões.
+
+```ini
+[BeatEmUp]
+type = enemy                     ; enemy (padrão), boss, player, prop
+name = "Chefe"                   ; nome exibido (padrão: o do personagem)
+score = 100                      ; pontos ao ser derrotado
+aggression = 50                  ; 0 a 100: ataca mais cedo e mais vezes
+attack.range = 30, 12            ; x, z (em unidades de 320 de largura) de onde ele ataca
+token = 1                        ; 1: só ataca com uma ficha de ataque (padrão; 0 em props)
+drop = apple, 25                 ; item e chance (a ser executado na etapa 4)
+lifebar = small                  ; small, boss, none (barra: etapa 5)
+spawn.anim = 5000                ; animação ao chegar (ainda não executada)
+```
+
+Chave desconhecida é aviso (com sugestão); valor inválido é erro, com arquivo e linha. `beu_validate` confere todos os
+inimigos citados em `spawn` (ondas e eventos).
+
+**Como o inimigo age.** O cérebro do modo só decide quais teclas ele segura; o `.cmd` e os estados do personagem fazem o resto.
+Ele anda até o herói mais perto (x e z), e quando está dentro de `attack.range` pede uma ficha. Com a ficha, segura o botão
+**A** por 2 quadros, espera voltar a ter controle, recua um pouco e recomeça. Sem ficha, rodeia: mantém uma distância um pouco
+maior e se desloca em z. Só 2 inimigos atacam ao mesmo tempo (as outras fichas ficam livres).
+
+Para o inimigo se mover o personagem precisa dos mesmos comandos do herói: `holdfwd`, `holdback`, `holdup`, `holddown` e um
+`ChangeState` para o estado 6900 no `-1` (ver "Profundidade"), além de um comando de ataque no botão **A**.
+
+**Cima e baixo no modo.** Com o modo ligado, segurar cima ou baixo **não pula nem agacha** mais (o motor fazia isso sozinho, o
+que impediria andar em profundidade). Pular e agachar viram comandos de botão no `.cmd` do personagem.
+
+**Nascimento.** `from` decide o lado: `right` e `left` aparecem 30 unidades fora da borda da tela, `top` cai de cima, `pos:x,y,z`
+usa o ponto dado (unidades do cenário). `door:<id>` ainda não existe e usa `right` (avisa uma vez no log). O ponto (0 a 15) escolhe
+a faixa em z: `0` sorteia dentro da faixa do cenário e `1` a `15` distribuem de `zmin` a `zmax`. Há um pequeno deslocamento
+aleatório (determinístico) para o grupo não nascer empilhado. `delay` na onda é o intervalo, em quadros, entre um e outro.
+
+**Limites.** No máximo `maxenemies` inimigos vivos (padrão 6, de 1 a 16; a regra do pacote só chega na etapa 5) e 28 atores no
+total. Os atores ocupam os slots do topo da faixa de helpers (de `player_slots` para baixo) e `Helper_Create` não os usa; ficam
+sempre 4 slots para helpers. Se não couber, a fase não roda e o log diz quantos cabem (aumente `HelperMax`).
+
+**Derrota.** Com vida 0 o inimigo soma o `score`, fica no chão 90 quadros e sai; o slot volta a ficar livre para o próximo. Um
+inimigo derrotado não conta em `NumEnemy`; os que ainda vão nascer contam, para a seção não terminar antes da hora.
+
+**Ainda não feito na etapa 3:** `spawn.anim`, `door:<id>`, `drop` (a etapa 4), barra de vida (etapa 5), `life_mul` do pacote,
+perfis de IA, triggers novos para o `.cns`, estado dormente. Inimigos fora da tela continuam rodando.
 
 ## Código
 
@@ -295,8 +343,12 @@ um personagem para resolver nomes); o plano original falava em `Expr_Compile`.
 | `src/beu/beu_expr.[ch]` | Condições do `level.def` (avaliador próprio, inteiro e determinístico). |
 | `src/beu/beu_level.[ch]` | `level.def`: leitura, validação com arquivo e linha, conferência dos arquivos citados. |
 | `src/beu/beu_director.[ch]` | Diretor da fase: seções, ondas, eventos, limites da câmera, GO. Estado só com inteiros (pronto para o rollback). |
+| `src/beu/beu_enemy.[ch]` | Seção `[BeatEmUp]` do inimigo e a busca do `.def` pelo nome. |
+| `src/beu/beu_ai.[ch]` | Cérebro do inimigo e fichas de ataque (puro, só inteiros). |
+| `src/beu/beu_pool.[ch]` | Pool: fila de nascimentos, limite de vivos, slots por tipo, sorteio determinístico (estado POD). |
+| `src/beu/beu_actor.[ch]` | Atores no jogo: carrega os inimigos, slots reservados, nascimento, teclas do cérebro, remoção. |
 | `src/beu/beu_run.[ch]` | Fase rodando no jogo: lê o arquivo pelo motor, alimenta o diretor, limites da câmera e dos heróis, HUD provisório. |
 | `data/MugenA/beu_common.cns` | Estados comuns do modo. |
 | `src/select.h` | `GAME_MODE_BEATEMUP = 9`. Ainda sem título na tela de seleção (a tabela `mode_titles` não o cobre). |
 
-Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`), `tests/beu/test_level.c` (`level_tests`: condições, `level.def` com casos inválidos, diretor) e `tests/simul/test_beu_run.c` (código real de `beu_run.c` sobre `Player` em memória).
+Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`), `tests/beu/test_level.c` (`level_tests`: condições, `level.def` com casos inválidos, diretor) e `tests/simul/test_beu_run.c` e `test_beu_actor.c` (código real de `beu_run.c` e `beu_actor.c` sobre `Player` em memória, com as funções de jogador do motor trocadas por `beu_stubs.c`) e `tests/beu/test_actors.c` (`actor_tests`: seção do inimigo, cérebro, fichas, pool).

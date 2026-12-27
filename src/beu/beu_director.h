@@ -57,6 +57,7 @@ typedef struct BeuDirOut {
     int game_over;
     int action_count;
     BeuDirAction action[BEU_DIR_ACTIONS];
+    int spawn_requested;            /* enemies requested this tick (they count as alive when the section is judged) */
     int actions_dropped;            /* requests lost because the list was full (never expected) */
 } BeuDirOut;
 

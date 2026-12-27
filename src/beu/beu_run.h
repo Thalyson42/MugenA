@@ -7,8 +7,8 @@
  *
  * Convention: the heroes are the main (non-helper) characters of team side 1; everything of side 2 counts as an enemy.
  *
- * Etapa 2 covers sections, locks, bounds, GO and the end of the level. Enemy spawns, cinematics, music changes, shake and PalFX
- * come out of the director as requests; this stage logs them once instead of running them (stages 3 and 5).
+ * Etapa 2: sections, locks, bounds, GO, end of the level. Etapa 3: enemy spawns (beu_actor.c). Cinematics, music changes, shake,
+ * PalFX and items come out of the director as requests that are logged once instead of run (stages 4 and 5).
  */
 struct Player;
 
@@ -22,6 +22,9 @@ int Beu_Run_Active(void);
 /* The level the next match loads (set by the mode's menu, etapa 5; "" = none). matchload starts it after the stage is loaded. */
 void Beu_Run_SetPending(const char *path);
 void Beu_Run_StartPending(void);
+
+/* Limit of living enemies at once for the next level (pack rule maxenemies; default 6, 1 to 16). */
+void Beu_Run_SetMaxEnemies(int n);
 
 /* Once per game tick, before the round state machine. */
 void Beu_Run_Tick(void);

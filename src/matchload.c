@@ -19,6 +19,7 @@
 #include "beu/beu.h"
 #include "beu/beu_engine.h"
 #include "beu/beu_run.h"
+#include "beu/beu_actor.h"
 #include "pad_menu.h"
 #include "options_ext.h"
 #include "stage_coverage.h"
@@ -1442,6 +1443,7 @@ void Players_Free(void)
     int i;
 
     Log_Printf("Freeing players\n");
+    Beu_Run_Stop();                     /* beat 'em up: gives the enemy actors' slots back before the helpers are freed */
     g = g_game;
     for (i = 1; i <= g->player_slots; i++) {
         Player *p = g->players[i];

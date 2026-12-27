@@ -38,6 +38,7 @@ static void Push(BeuDirOut *out, int kind, const BeuLvlAction *a, const BeuLvlWa
     x->wave = w;
     x->spawn = sp;
     x->a = n;
+    if (kind == BEU_ACT_SPAWN) out->spawn_requested += n;
 }
 
 static void ApplyAction(BeuDirector *d, const BeuLevel *lv, const BeuLvlAction *a, const BeuExprCtx *ctx, BeuDirOut *out)
@@ -118,13 +119,14 @@ void BeuDirector_Tick(BeuDirector *d, const BeuLevel *lv, const BeuDirIn *in, Be
             if (ev >= 0) FireEvent(d, lv, ev, &c, out);
         }
         c.waves_left = WavesLeft(d, lv);
+        c.num_enemy = in->num_enemy + out->spawn_requested;
     }
 
     /* events with a condition */
     for (i = 0; i < lv->event_count; ++i) {
         const BeuLvlEvent *ev = &lv->event[i];
         if (d->event_fired[i] || !ev->has_when) continue;
-        if (BeuExpr_Eval(&ev->when, &c)) { FireEvent(d, lv, i, &c, out); c.waves_left = WavesLeft(d, lv); }
+        if (BeuExpr_Eval(&ev->when, &c)) { FireEvent(d, lv, i, &c, out); c.waves_left = WavesLeft(d, lv); c.num_enemy = in->num_enemy + out->spawn_requested; }
     }
 
     /* the section ends */
@@ -151,5 +153,5 @@ void BeuDirector_Tick(BeuDirector *d, const BeuLevel *lv, const BeuDirIn *in, Be
         if (!out->has_bound) { out->has_bound = 1; out->bound_x0 = d->cam_floor; out->bound_x1 = 0x3fffffff; }
         else if (out->bound_x0 < d->cam_floor) out->bound_x0 = d->cam_floor < out->bound_x1 ? d->cam_floor : out->bound_x1 - 1;
     }
-    out->go = !d->lock && !d->done && in->num_enemy == 0 && WavesLeft(d, lv) == 0;
+    out->go = !d->lock && !d->done && in->num_enemy + out->spawn_requested == 0 && WavesLeft(d, lv) == 0;
 }

@@ -2,6 +2,7 @@
 #include "beu.h"
 #include "beu_run.h"
 #include "beu_director.h"
+#include "beu_actor.h"
 
 #define RUN_MAX_LOGGED 8
 
@@ -15,6 +16,22 @@ static char s_message[BEU_PATH];
 static int s_message_left;
 static int s_logged;
 static unsigned s_tick;
+static int s_max_enemies = 6;           /* living enemies at once; the pack rule "maxenemies" (etapa 5) sets it */
+
+void Beu_Run_SetMaxEnemies(int n)
+{
+    s_max_enemies = n < 1 ? 1 : (n > 16 ? 16 : n);
+}
+
+/* "beatemup/<pack>/levels/1/level.def" -> "beatemup/<pack>"; without a "/levels/" part, the folder of the file. */
+static void PackDirOf(const char *path, char *out, size_t n)
+{
+    const char *p = NULL, *q = path;
+    while ((q = strstr(q, "/levels/")) != NULL) { p = q; q += 1; }
+    if (p == NULL) p = strrchr(path, '/');
+    if (p == NULL) { snprintf(out, n, "."); return; }
+    snprintf(out, n, "%.*s", (int)(p - path), path);
+}
 
 int Beu_Run_Active(void)
 {
@@ -23,6 +40,7 @@ int Beu_Run_Active(void)
 
 void Beu_Run_Stop(void)
 {
+    Beu_Actors_Free();                  /* before the level goes: the actors point into it */
     free(s_lv);
     s_lv = NULL;
     memset(&s_dir, 0, sizeof s_dir);
@@ -91,6 +109,15 @@ int Beu_Run_Start(const char *path)
     s_factor = g_gameCoord[0] / g->stage.unit;
     if (s_factor <= 0.0) s_factor = 1.0;
     BeuDirector_Init(&s_dir, s_lv);
+    {
+        char pack_dir[BEU_PATH];
+        PackDirOf(path, pack_dir, sizeof pack_dir);
+        if (!Beu_Actors_Build(s_lv, pack_dir, s_max_enemies)) {
+            Log_Printf("BeatEmUp: %s: os inimigos da fase nao puderam ser preparados; a fase nao vai rodar\n", path);
+            Beu_Run_Stop();
+            return 0;
+        }
+    }
     memset(&s_out, 0, sizeof s_out);
     s_frozen = 0;
     s_logged = 0;
@@ -131,6 +158,12 @@ static void LogOnce(const char *what, int line)
     Log_Printf("BeatEmUp: %s:%d: \"%s\" ainda nao e executado (etapas seguintes)\n", s_lv->file, line, what);
 }
 
+static int NamedEnemies(void *user, const char *name)
+{
+    (void)user;
+    return Beu_Actors_NumEnemy(name);
+}
+
 void Beu_Run_Tick(void)
 {
     GameVars *g = g_game;
@@ -148,10 +181,12 @@ void Beu_Run_Tick(void)
             if (!have) { in.hero_x_min = in.hero_x_max = x; have = 1; }
             else { if (x < in.hero_x_min) in.hero_x_min = x; if (x > in.hero_x_max) in.hero_x_max = x; }
             ++in.hero_count;
-        } else if (p->team_side == 2) {
-            ++in.num_enemy;
+        } else if (p->team_side == 2 && !Beu_Actor_IsActor(p)) {
+            ++in.num_enemy;             /* enemies placed by other means count too */
         }
     }
+    in.num_enemy += Beu_Actors_NumEnemy(NULL);     /* the pool's: living and queued */
+    in.named_enemies = NamedEnemies;
     in.camera_x = ToAuthored(g->screen_left);
     BeuDirector_Tick(&s_dir, s_lv, &in, &s_out);
     ++s_tick;
@@ -163,7 +198,7 @@ void Beu_Run_Tick(void)
             snprintf(s_message, sizeof s_message, "%s", a->action->text);
             s_message_left = (int)a->action->d[0];
         } else if (a->kind == BEU_ACT_SPAWN) {
-            LogOnce("spawn", a->action ? a->action->line : (a->wave ? a->wave->line : 0));
+            if (Beu_Actors_Ready()) Beu_Actors_Request(a->wave, a->spawn, a->action);
         } else if (a->action) {
             switch (a->kind) {
             case BEU_ACT_CINEMATIC: LogOnce("cinematic", a->action->line); break;
@@ -176,6 +211,7 @@ void Beu_Run_Tick(void)
         }
     }
     if (s_message_left > 0) --s_message_left;
+    Beu_Actors_Tick();                  /* starts what was requested (this tick's too), removes the defeated */
 }
 
 void Beu_Run_CameraLimits(float *ll, float *rl, float cam_w)

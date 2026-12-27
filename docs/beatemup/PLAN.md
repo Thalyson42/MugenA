@@ -1,7 +1,7 @@
 # Modo Beat 'em Up: plano de implementação
 
 Branch: `beat-em-up`, criada a partir de `feature/smart-fit` (c845d32).
-Estado: etapas 0, 1 e 2 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
+Estado: etapas 0, 1, 2 e 3 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
 validado quando cada etapa for implementada. Referências a arquivos e funções são do repositório hoje.
 
 ## 1. Objetivo e princípios
@@ -284,6 +284,12 @@ Base: `Player.pos.z` e `vel.z` já existem e a física já os integra. O que fal
   - Triggers novos para lógica própria no `.cns`: `NearestHeroDist x/z`, `HeroCount`, `HasToken`, `SectionTime`, `EnemyAlive(id)`.
   - O sorteio usa o gerador determinístico do motor. Nada de `rand()`.
 - **Spawn:** o diretor cria o ator no quadro certo, com animação de entrada opcional, e registra em `drop` e `score`.
+- **Como ficou na etapa 3** (difere do texto acima onde indicado, ver FORMAT.md): os atores moram em slots reservados no topo da
+  faixa de helpers (um gancho em `Helper_Create` os protege), são criados uma vez por tipo e reutilizados (não há `Player_Create`
+  durante a luta); o cérebro não tem perfis nem triggers novos ainda; o estado "dormente" não foi feito (com poucos inimigos
+  vivos o custo do hit loop é pequeno e a medição fica para a etapa 7). A auditoria de índices foi feita em torno do que o
+  modo toca (slots, câmera, pontuação de time no `Players_Free`, `movecamera`, teclas de cima e baixo); não foi uma varredura
+  de todos os arquivos listados acima.
 - **Drops e pontos:** ao morrer, o ator avisa o diretor (hook no estado de KO), que sorteia o drop e soma a pontuação.
 
 ### 4.4 Itens, armas e props — `beu_item`

@@ -11,48 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-GameVars *g_game;
-double g_gameCoord[4] = { 320.0, 240.0, 1.0, 1.0 };
-int g_targetWidth = 320, g_targetHeight = 240;
+#include "beu_stubs.h"
 
 static int g_checks, g_fail;
 #define CHECK(c) do { g_checks++; if (!(c)) { g_fail++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
 #define NEAR(a, b) (fabs((double)(a) - (b)) < 1e-4)
-
-static const char *s_text;
-static size_t s_pos;
-static char s_log[4096];
-void Log_Printf(const char *fmt, ...)
-{
-    char line[512];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(line, sizeof line, fmt, ap);
-    va_end(ap);
-    if (strlen(s_log) + strlen(line) < sizeof s_log) strcat(s_log, line);
-}
-Stream *Stream_OpenFile(const char *path, const char *mode) { (void)mode; if (!strcmp(path, "missing.def")) return NULL; s_pos = 0; return (Stream *)&s_text; }
-int Stream_Seek(Stream *s, long off, int origin) { (void)s; s_pos = origin == SEEK_END ? strlen(s_text) : (size_t)off; return 0; }
-long Stream_Tell(Stream *s) { (void)s; return (long)s_pos; }
-size_t Stream_Read(void *buf, size_t size, size_t count, Stream *s)
-{
-    size_t n = size * count, left = strlen(s_text) - s_pos;
-    (void)s;
-    if (n > left) n = left;
-    memcpy(buf, s_text + s_pos, n);
-    s_pos += n;
-    return n;
-}
-int Stream_Close(Stream *s) { (void)s; return 0; }
-
-static char s_drawn[8][64];
-static int s_drawn_n;
-void Font_DrawText(const char *text, Font *font, int x, int y, int align, int bank, int r, int g, int b)
-{
-    (void)font; (void)x; (void)y; (void)align; (void)bank; (void)r; (void)g; (void)b;
-    if (s_drawn_n < 8) snprintf(s_drawn[s_drawn_n++], sizeof s_drawn[0], "%s", text);
-}
-static int Drew(const char *t) { for (int i = 0; i < s_drawn_n; ++i) if (!strcmp(s_drawn[i], t)) return 1; return 0; }
 
 static CharData cd;
 static Player *mk(int idx, int side, double x)
@@ -73,7 +36,8 @@ static const char *LEVEL =
     "[Level]\nstage = stages/street.def\n"
     "[Section 1]\nlock = 0\nbound = 0, 1000\n"
     "[Section 2]\nlock = 1\nbound = 1000, 1800\n"
-    "[Wave 2.1]\nspawn = thug, 2, 0\n"
+    "[Wave 2.1]\nevent = other\n"
+    "[Event other]\ndo = lock, 1\n"
     "[Event hello]\nwhen = Section = 2 && SectionTime = 3\ndo = message, 30, Cuidado\ndo = cinematic, c.def\n"
     "[Section 3]\nlock = 0\nbound = 1800, 2600\nnext = 0\n";
 
@@ -85,6 +49,7 @@ int main(void)
     Player *h, *e;
     static Font fm, fs;
 
+    Stubs_Reset();
     g_game = (GameVars *)calloc(1, sizeof(GameVars));
     g_game->stage.unit = 640.0;
     g_game->players_first = 1;
@@ -92,7 +57,7 @@ int main(void)
     g_game->font_medium = &fm;
     g_game->font_small = &fs;
     h = mk(1, 1, 100);
-    s_text = LEVEL;
+    g_stub_default_text = LEVEL;
 
     /* mode off: nothing starts, nothing changes */
     Beu_SetActive(0);
@@ -104,22 +69,22 @@ int main(void)
     Beu_Run_ClampHero(h);
     CHECK(h->pos.x == -500);
     Beu_Run_DrawHud();
-    CHECK(s_drawn_n == 0);
+    CHECK(g_stub_drawn_n == 0);
     h->pos.x = 100;
 
     /* a missing file and a file with errors do not run, and the log says where */
     Beu_SetActive(1);
-    CHECK(!Beu_Run_Start("missing.def") && strstr(s_log, "nao foi possivel abrir"));
-    s_log[0] = 0;
-    s_text = "[Level]\nstage = s.def\n[Section 1]\nlock = 1\nnext = 9\n";
+    CHECK(!Beu_Run_Start("missing.def") && strstr(g_stub_log, "nao foi possivel abrir"));
+    g_stub_log[0] = 0;
+    g_stub_default_text = "[Level]\nstage = s.def\n[Section 1]\nlock = 1\nnext = 9\n";
     CHECK(!Beu_Run_Start("bad.def") && !Beu_Run_Active());
-    CHECK(strstr(s_log, "bad.def:5: error: next: a [Section 9] nao existe") && strstr(s_log, "nao vai rodar"));
+    CHECK(strstr(g_stub_log, "bad.def:5: error: next: a [Section 9] nao existe") && strstr(g_stub_log, "nao vai rodar"));
 
     /* a good level */
-    s_text = LEVEL;
-    s_log[0] = 0;
+    g_stub_default_text = LEVEL;
+    g_stub_log[0] = 0;
     CHECK(Beu_Run_Start("level.def") && Beu_Run_Active() && !strcmp(Beu_Run_StagePath(), "stages/street.def"));
-    CHECK(strstr(s_log, "3 secao(oes), 1 onda(s), 1 evento(s)"));
+    CHECK(strstr(g_stub_log, "3 secao(oes), 1 onda(s), 2 evento(s)"));
 
     /* section 1: free; the camera may use game x 0..500 (authored 0..1000 * 0.5) */
     g_game->screen_left = 0; g_game->screen_right = 320;
@@ -152,13 +117,13 @@ int main(void)
     h->pos.x = 100;
 
     /* HUD: GO blinks while nothing blocks the way */
-    s_drawn_n = 0;
+    g_stub_drawn_n = 0;
     Beu_Run_DrawHud();
-    CHECK(Drew("GO >>"));
+    CHECK(Stubs_Drew("GO >>"));
     Tick(20);
-    s_drawn_n = 0;
+    g_stub_drawn_n = 0;
     Beu_Run_DrawHud();
-    CHECK(!Drew("GO >>"));                              /* off phase of the blink */
+    CHECK(!Stubs_Drew("GO >>"));                              /* off phase of the blink */
 
     /* the hero reaches x1 (authored 1000 = game 500): section 2 begins, the camera freezes where it stands */
     h->pos.x = 500;
@@ -175,23 +140,22 @@ int main(void)
     Beu_Run_ClampHero(h);
     CHECK(NEAR(h->pos.x, 1020 - 10));                   /* locked: the hero stays within the screen as it is */
     h->pos.x = 600;
-    s_drawn_n = 0;
+    g_stub_drawn_n = 0;
     Beu_Run_DrawHud();
-    CHECK(!Drew("GO >>"));                              /* locked: no arrow */
+    CHECK(!Stubs_Drew("GO >>"));                              /* locked: no arrow */
 
     /* the wave spawns, an enemy exists: the section cannot end; the event at SectionTime = 3 shows its message */
     e->active = 1; e->pos.x = 550;
-    s_log[0] = 0;
+    g_stub_log[0] = 0;
     Tick(5);
-    CHECK(strstr(s_log, "\"spawn\" ainda nao e executado"));   /* enemies come in stage 3: the request is logged */
-    CHECK(strstr(s_log, "\"cinematic\" ainda nao e executado"));
-    s_drawn_n = 0;
+    CHECK(strstr(g_stub_log, "\"cinematic\" ainda nao e executado"));
+    g_stub_drawn_n = 0;
     Beu_Run_DrawHud();
-    CHECK(Drew("Cuidado"));
+    CHECK(Stubs_Drew("Cuidado"));
     Tick(40);
-    s_drawn_n = 0;
+    g_stub_drawn_n = 0;
     Beu_Run_DrawHud();
-    CHECK(!Drew("Cuidado"));                            /* the message times out */
+    CHECK(!Stubs_Drew("Cuidado"));                            /* the message times out */
     CHECK(!Beu_Run_LevelDone());
 
     /* the enemy dies: section 3 (free), then the hero reaches its x1 and the level ends */
@@ -203,9 +167,9 @@ int main(void)
     h->pos.x = 1300;
     Tick(1);
     CHECK(Beu_Run_LevelDone() && !Beu_Run_GameOver());
-    s_drawn_n = 0;
+    g_stub_drawn_n = 0;
     Beu_Run_DrawHud();
-    CHECK(Drew("LEVEL CLEAR"));
+    CHECK(Stubs_Drew("LEVEL CLEAR"));
 
     /* no pending level: the next match runs without one */
     Beu_Run_SetPending("");

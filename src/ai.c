@@ -6,6 +6,8 @@
  */
 #include <float.h>
 #include "mugen.h"
+#include "beu/beu.h"
+#include "beu/beu_actor.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
 #endif
@@ -364,6 +366,9 @@ void Ai_Tick(Player *p)
     Player *enemy = p->enemy;
     unsigned int code;
 
+    if (Beu_IsActive() && Beu_Actor_Tick(p)) {
+        return;                         /* beat 'em up: enemy actors use the mode's own brain */
+    }
     if (!p->ai || enemy == NULL || !enemy->active) {
         return;
     }

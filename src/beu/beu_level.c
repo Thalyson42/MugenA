@@ -1,4 +1,5 @@
 #include "beu_level.h"
+#include "beu_enemy.h"
 #include "beu_ini.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -611,18 +612,41 @@ static void CheckFile(const BeuFs *fs, const BeuLevel *lv, const char *pack_dir,
     }
 }
 
+/* An enemy named in a spawn: its .def must exist and its [BeatEmUp] section must read. Each name is checked once. */
+static void CheckEnemy(const BeuFs *fs, const BeuLevel *lv, const char *pack_dir, const char *name, int line,
+                       char seen[][BEU_NAME], int *nseen, int *ok, BeuDiag *diag)
+{
+    char path[320];
+    BeuEnemyDef def;
+    int i;
+    for (i = 0; i < *nseen; ++i) if (!Beu_Stricmp(seen[i], name)) return;
+    if (*nseen < BEU_LVL_SPAWN_NAMES) snprintf(seen[(*nseen)++], BEU_NAME, "%s", name);
+    if (!Beu_ResolveRef(fs, pack_dir, name, BEU_REF_ENEMY, path, sizeof path)) {
+        BeuDiag_Add(diag, BEU_ERROR, lv->file, line, "inimigo nao encontrado: \"%s\" (procurei em %s/enemies/%s/%s.def e chars/%s/%s.def)", name, pack_dir, name, name, name, name);
+        *ok = 0;
+        return;
+    }
+    if (fs->read && !BeuEnemy_Load(&def, fs, path, diag)) *ok = 0;
+}
+
 int Beu_Level_Validate(const BeuLevel *lv, const BeuFs *fs, const char *pack_dir, BeuDiag *diag)
 {
+    char seen[BEU_LVL_SPAWN_NAMES][BEU_NAME];
+    int nseen = 0;
     int ok = 1, i, j;
     CheckFile(fs, lv, pack_dir, "cenario", lv->stage, lv->stage_line, BEU_REF_STAGE, &ok, diag);
     CheckFile(fs, lv, pack_dir, "musica", lv->bgm, lv->bgm_line, BEU_REF_FILE, &ok, diag);
     CheckFile(fs, lv, pack_dir, "cinematica de abertura", lv->intro, lv->intro_line, BEU_REF_FILE, &ok, diag);
     CheckFile(fs, lv, pack_dir, "cinematica final", lv->outro, lv->outro_line, BEU_REF_FILE, &ok, diag);
     for (i = 0; i < lv->prop_count; ++i) CheckFile(fs, lv, pack_dir, "prop", lv->prop[i].def, lv->prop[i].line, BEU_REF_PLAYER, &ok, diag);
+    for (i = 0; i < lv->wave_count; ++i)
+        for (j = 0; j < lv->wave[i].spawn_count; ++j)
+            CheckEnemy(fs, lv, pack_dir, lv->wave[i].spawn[j].enemy, lv->wave[i].spawn[j].line, seen, &nseen, &ok, diag);
     for (i = 0; i < lv->event_count; ++i) {
         const BeuLvlEvent *ev = &lv->event[i];
         for (j = 0; j < ev->action_count; ++j) {
             const BeuLvlAction *a = &ev->action[j];
+            if (a->kind == BEU_ACT_SPAWN) CheckEnemy(fs, lv, pack_dir, a->text, a->line, seen, &nseen, &ok, diag);
             if (a->kind == BEU_ACT_CINEMATIC) CheckFile(fs, lv, pack_dir, "cinematica", a->text, a->line, BEU_REF_FILE, &ok, diag);
             else if (a->kind == BEU_ACT_BGM) CheckFile(fs, lv, pack_dir, "musica", a->text, a->line, BEU_REF_FILE, &ok, diag);
         }

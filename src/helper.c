@@ -10,6 +10,8 @@
 #include "mugen.h"
 #include "fight_extras.h"
 #include "helper_record.h"
+#include "beu/beu.h"
+#include "beu/beu_actor.h"
 
 /*
  * 0x00419A50: the Helper controller. Returns the new helper, or NULL when
@@ -30,7 +32,8 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
         return NULL;
     }
     for (i = MUGEN_FIRST_HELPER;; i++) {
-        if (!g->players[i]->active) {
+        /* beat 'em up: the slots kept for enemy actors are not free for helpers, even while an enemy is not on the field */
+        if (!g->players[i]->active && !(Beu_IsActive() && Beu_Actor_Reserved(i))) {
             break;
         }
         if (i + 1 > g->player_slots) {

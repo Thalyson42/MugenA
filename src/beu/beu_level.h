@@ -19,6 +19,7 @@
 #define BEU_LVL_PROPS 64
 #define BEU_LVL_ITEMS 64
 #define BEU_LVL_ID 32
+#define BEU_LVL_SPAWN_NAMES 32      /* distinct enemy names the validator remembers */
 
 enum { BEU_FROM_RIGHT = 0, BEU_FROM_LEFT, BEU_FROM_TOP, BEU_FROM_DOOR, BEU_FROM_POS };
 
@@ -132,7 +133,7 @@ typedef struct BeuLevel {
 int Beu_Level_Parse(BeuLevel *lv, const char *text, size_t len, const char *file, BeuDiag *diag);
 /* Reads `path` through fs and parses it. */
 int Beu_Level_Load(BeuLevel *lv, const BeuFs *fs, const char *path, BeuDiag *diag);
-/* Checks that the files the level names exist (stage, bgm, intro/outro, cinematics, props). `pack_dir` as in Beu_ResolveRef. */
+/* Checks that the files the level names exist (stage, bgm, intro/outro, cinematics, props, enemies and their [BeatEmUp] section). `pack_dir` as in Beu_ResolveRef. */
 int Beu_Level_Validate(const BeuLevel *lv, const BeuFs *fs, const char *pack_dir, BeuDiag *diag);
 
 /* The index of the section with this number, or -1. */

@@ -270,10 +270,11 @@ void Player_UpdateInput(Player *p)
         if (back != 0 && fwd == 0) {
             change = 1;
         }
-        if (p->input.keys[KEY_CROUCH] != 0) {
+        /* beat 'em up: up and down walk in depth (state 6900), they do not jump or crouch; the character does those with buttons */
+        if (p->input.keys[KEY_CROUCH] != 0 && !Beu_IsActive()) {
             change = 11;
         }
-        if (p->input.keys[KEY_JUMP] != 0) {
+        if (p->input.keys[KEY_JUMP] != 0 && !Beu_IsActive()) {
             change = 7;
         }
     }

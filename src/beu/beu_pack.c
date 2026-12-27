@@ -41,6 +41,11 @@ int Beu_ResolveRef(const BeuFs *fs, const char *pack_dir, const char *ref, int k
         snprintf(c[count++], sizeof c[0], "%s/players/%s.def", pack_dir, ref);
         snprintf(c[count++], sizeof c[0], "chars/%s/%s.def", ref, ref);
         snprintf(c[count++], sizeof c[0], "chars/%s.def", ref);
+    } else if (kind == BEU_REF_ENEMY && !EndsWithDef(ref)) {
+        snprintf(c[count++], sizeof c[0], "%s/enemies/%s/%s.def", pack_dir, ref, ref);
+        snprintf(c[count++], sizeof c[0], "%s/enemies/%s.def", pack_dir, ref);
+        snprintf(c[count++], sizeof c[0], "chars/%s/%s.def", ref, ref);
+        snprintf(c[count++], sizeof c[0], "chars/%s.def", ref);
     } else if (kind == BEU_REF_STAGE) {
         snprintf(c[count++], sizeof c[0], "%s/%s", pack_dir, ref);
         snprintf(c[count++], sizeof c[0], "%s/stages/%s", pack_dir, ref);
