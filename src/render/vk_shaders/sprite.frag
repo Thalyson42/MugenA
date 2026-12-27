@@ -41,7 +41,7 @@ void main()
     vec2 uv = v_tc.xy / v_tc.z;
     vec4 c;
     if (INDEXED) {
-        float idx = floor(texture(u_tex, uv).r * 255.0 + 0.5);
+        float idx = floor(filtered(uv, pc.color.xyz).r * 255.0 + 0.5);
         if (pc.addMask.w > 0.5 && idx < 0.5) {
             discard;
         }

@@ -72,7 +72,7 @@ void GlesGl_RefreshWindowSize(void);
 void GlesGl_DrawSprite(const GlesSprite *s);
 void GlesGl_DrawSolid(int prim, const float *xy, int n, float r, float g, float b, int kind, float src, float dst);
 /* Draws a texture over the rectangle x, y, w, h of the target with nearest filtering. */
-void GlesGl_Blit(unsigned int tex, float x, float y, float w, float h, int source_w, int source_h, int filter);
+void GlesGl_Blit(unsigned int tex, float x, float y, float w, float h);
 
 /* RGBA pixels of the whole bound texture target, top row first (the target stores it so). 0 for the window. */
 int GlesGl_ReadTarget(int w, int h, unsigned char *out);
@@ -99,7 +99,7 @@ typedef struct GlesGpuApi {
     void (*RefreshWindowSize)(void);
     void (*DrawSprite)(const GlesSprite *s);
     void (*DrawSolid)(int prim, const float *xy, int n, float r, float g, float b, int kind, float src, float dst);
-    void (*Blit)(unsigned int tex, float x, float y, float w, float h, int source_w, int source_h, int filter);
+    void (*Blit)(unsigned int tex, float x, float y, float w, float h);
     int (*ReadTarget)(int w, int h, unsigned char *out);
     void (*Swap)(void);
     void (*SetSamples)(int samples);

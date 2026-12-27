@@ -176,6 +176,7 @@ static int Gles_TargetCreate(Sprite *spr, int depth, int w, int h)
     tex->w = w;
     tex->h = h;
     tex->size = (unsigned int)(w * h * 4);
+    tex->render_target = 1;
     return Sprite_Init(SPRITE_INIT_OWN, spr, SPRITE_FORMAT_TEXTURE, tex, 0x1C, w, h, depth, 0, 0);
 }
 
@@ -534,7 +535,14 @@ static void MUGEN_CDECL Gles_DrawSprite(SpriteSet *set, int sprite, const DrawPa
         q.tc[9] = (float)(qq * ((c1 + 1.0 - c3x2) * 0.5));   q.tc[10] = 1.0f; q.tc[11] = qq;
     }
     q.repeat_s = special;
-    q.linear = !paletted;       /* RGBA sprites are filtered, indexed ones never (the palette lookup needs exact texels) */
+    /* Sample the original sprite grid, before world scaling and palette effects.
+     * Repeating/projective quads keep their existing sampler at the tile seam. */
+    if (!special && !tex->render_target && tex->w > 0 && tex->h > 0) {
+        q.source_w = tex->w;
+        q.source_h = tex->h;
+        q.pixel_filter = g_optExt.shaders;
+    }
+    q.linear = !paletted && !q.pixel_filter;
     (void)rgba32;
     s_gpu->DrawSprite(&q);
 }
@@ -754,7 +762,7 @@ static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float 
         s_gpu->SetTarget(0, g_videoWidth, g_videoHeight);
         s_gpu->ClearWindow();
         unsigned tex = ((GlTex *)spr->pixels)->id;
-        s_gpu->Blit(tex, x, y, w, h, spr->w, spr->h, g_optExt.shaders);
+        s_gpu->Blit(tex, x, y, w, h);
     }
     /* Keep the window pass open across the blit and the overlay. Rebinding
      * the texture between them makes Vulkan start a new, cleared window pass. */

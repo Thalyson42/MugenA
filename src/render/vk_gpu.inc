@@ -1572,15 +1572,12 @@ static void VkGpu_DrawSprite(const GlesSprite *s)
     GpuDrawSpriteEx(s, 0);
 }
 
-static void VkGpu_Blit(unsigned int tex, float x, float y, float w, float h, int source_w, int source_h, int filter)
+static void VkGpu_Blit(unsigned int tex, float x, float y, float w, float h)
 {
     GlesSprite s;
 
     memset(&s, 0, sizeof(s));
     s.tex = tex;
-    s.pixel_filter = filter;
-    s.source_w = source_w;
-    s.source_h = source_h;
     s.v[0] = x;     s.v[1] = y;
     s.v[2] = x + w; s.v[3] = y;
     s.v[4] = x;     s.v[5] = y + h;

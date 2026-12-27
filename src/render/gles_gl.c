@@ -175,7 +175,7 @@ static const char s_fs_sprite[] =
     "  vec2 uv = v_tc.xy / v_tc.z;\n"
     "  vec4 c;\n"
     "#ifdef INDEXED\n"
-    "  float idx = floor(texture2D(u_tex, uv).r * 255.0 + 0.5);\n"
+    "  float idx = floor(filtered(uv, u_filter).r * 255.0 + 0.5);\n"
     "  if (u_mask > 0.5 && idx < 0.5) discard;\n"
     "  c = vec4(texture2D(u_pal, vec2((idx + 0.5) / 256.0, 0.5)).rgb, 1.0);\n"
     "#else\n"
@@ -770,15 +770,12 @@ void GlesGl_DrawSprite(const GlesSprite *s)
     p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-void GlesGl_Blit(unsigned int tex, float x, float y, float w, float h, int source_w, int source_h, int filter)
+void GlesGl_Blit(unsigned int tex, float x, float y, float w, float h)
 {
     GlesSprite s;
 
     memset(&s, 0, sizeof(s));
     s.tex = tex;
-    s.pixel_filter = filter;
-    s.source_w = source_w;
-    s.source_h = source_h;
     s.v[0] = x;     s.v[1] = y;
     s.v[2] = x + w; s.v[3] = y;
     s.v[4] = x;     s.v[5] = y + h;
