@@ -6,6 +6,8 @@
 #include "beu_pool.h"
 #include "beu_world.h"
 #include "beu_fs.h"
+#include <dirent.h>
+#include <sys/stat.h>
 
 #define MAX_KINDS BEU_POOL_KINDS
 #define KEEP_HELPER_SLOTS 4         /* slots that stay available to helpers */
@@ -36,6 +38,12 @@ static struct {
 } S;
 
 static int s_no_keys[KEY_COUNT];
+static int s_life_mul = 100;            /* percent of the enemies' life (pack rule life.mul) */
+
+void Beu_Actors_SetLifeMul(int percent)
+{
+    s_life_mul = percent < 10 ? 10 : (percent > 1000 ? 1000 : percent);
+}
 
 /* ---- files through the engine ---- */
 
@@ -46,6 +54,26 @@ static int FsExists(void *user, const char *path)
     s = Stream_OpenFile(path, "rb");
     if (s == NULL) return 0;
     Stream_Close(s);
+    return 1;
+}
+
+/* Folders of a folder, found the way the engine opens files (case-insensitive names). Used by the pack scan. */
+static int FsListDirs(void *user, const char *dir, void (*cb)(void *, const char *), void *cb_user)
+{
+    char real[512], full[1024];
+    DIR *d;
+    struct dirent *e;
+    struct stat st;
+    (void)user;
+    Mugen_ResolvePath(dir, real, sizeof real);
+    d = opendir(real[0] ? real : ".");
+    if (d == NULL) return 0;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;
+        snprintf(full, sizeof full, "%s/%s", real, e->d_name);
+        if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) cb(cb_user, e->d_name);
+    }
+    closedir(d);
     return 1;
 }
 
@@ -356,6 +384,11 @@ static void Spawn(const BeuSpawnCmd *c)
     if (p == NULL || g->players[idx] != p) { BeuPool_Release(&S.pool, c->slot); return; }
     if (p->active) Players_SetActive(idx, 0);
     Player_Reset(p);                    /* state 0, full life, in control */
+    if (s_life_mul != 100) {
+        p->life_max = (int)((long long)p->life_max * s_life_mul / 100);
+        if (p->life_max < 1) p->life_max = 1;
+        p->life = p->life_max;
+    }
     p->team_side = 2;
     p->team_index = 1;
     p->ai = 1;
@@ -487,6 +520,7 @@ void Beu_EngineFs(BeuFs *fs)
     memset(fs, 0, sizeof *fs);
     fs->exists = FsExists;
     fs->read = FsRead;
+    fs->list_dirs = FsListDirs;
 }
 
 void Beu_LogDiag(const BeuDiag *d) { LogDiag(d); }

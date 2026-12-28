@@ -1,7 +1,7 @@
 # Modo Beat 'em Up: plano de implementação
 
 Branch: `beat-em-up`, criada a partir de `feature/smart-fit` (c845d32).
-Estado: etapas 0, 1, 2, 3 e 4 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
+Estado: etapas 0, 1, 2, 3, 4 e 5 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
 validado quando cada etapa for implementada. Referências a arquivos e funções são do repositório hoje.
 
 ## 1. Objetivo e princípios
@@ -311,6 +311,8 @@ Base: `Player.pos.z` e `vel.z` já existem e a física já os integra. O que fal
 - **Estados de fluxo novos** em `gameflow.c`: 21 escolher pacote, 22 seleção de herói(s) (reuso de `Charsel_Run` com lista do
   pacote), 23 carregar fase, 24 jogar fase (`Match_Run` em modo BEU), 25 resultado da fase, 26 fim de campanha. Cinemáticas
   usam `Storyboard_PlayFile`.
+  *Como ficou (etapa 5):* o 21 já era o online, então são só dois estados: 22 (pacote e herói, telas próprias) e 23 (prepara a
+  fase e vai ao 11); resultados e continue são telas do próprio modo (`beu_menu.c`), decididas por `beu_flow.c`. Ver FORMAT.md.
 - **Continue e game over:** `continue.c` e `result.c` com textos do modo; vidas e continues vêm de `[Rules]`.
 - **HUD placeholder:** barras de vida dos heróis pelo `[Simul Lifebar]`; barra do inimigo mais recente acertado e barra de chefe
   desenhadas com o mesmo `FightBar` (parâmetros no `hud.def`, padrão no `fight.def`); contador de vidas e pontuação em

@@ -28,7 +28,7 @@ static const char *const title_item_keys[TITLE_ITEM_COUNT] = {
     "arcade", "versus", "teamarcade", "teamversus", "teamcoop", "survival",
     "survivalcoop", "training", "watch",
 #if defined(MUGEN_PLATFORM_ANDROID)
-    "online",
+    "online", "beatemup",
 #endif
     "options", "exit",
 };
@@ -36,7 +36,7 @@ static const char *const title_item_defaults[TITLE_ITEM_COUNT] = {
     "Arcade", "VS Mode", "Team Arcade", "Team Versus", "Team Co-op", "Survival",
     "Survival Co-op", "Training", "Watch",
 #if defined(MUGEN_PLATFORM_ANDROID)
-    "", /* Explicit opt-in: existing motifs have no Online row or wheel artwork. */
+    "", "", /* Explicit opt-in: existing motifs have no Online / Beat Em Up row or wheel artwork. */
 #endif
     "Options", "Exit",
 };

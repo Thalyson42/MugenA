@@ -264,7 +264,7 @@ void QuickVs_SetupTeams(void)
                         break;
                     }
                 }
-                if (k < 5) {
+                if (k < 5 && !Beu_IsActive()) {         /* beat 'em up: the pack's own folders */
                     sprintf(path, "chars/%s", dir);
                     strcpy(dir, path);
                 }
@@ -1946,6 +1946,9 @@ void Round_Reset(void)
     g->round_ticks = 0;
     if (g->team_variant == 3 || g->demo_mode != 0 || g->survival_side != 0) {
         g->round_time = -1;
+    }
+    if (Beu_IsActive()) {
+        g->round_time = -1;             /* beat 'em up: no clock */
     }
     Camera_Reset();
     g->zoom_active = 0.0f;

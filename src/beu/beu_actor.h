@@ -34,6 +34,8 @@ int Beu_Actors_LowSlot(void);
 /* Slot helpers shared with beu_world.c: the palette mask of a slot, and a slot given back to the helper range. */
 void Beu_Actor_SetMask(struct Player *p, int n);
 void Beu_Actor_RestoreSlot(int idx);
+/* Percent of life the enemies spawn with (the pack rule life.mul, 10 to 1000; default 100). */
+void Beu_Actors_SetLifeMul(int percent);
 /* The engine's file access as a BeuFs, and the log of a diagnostics list (both used by beu_world.c). */
 void Beu_EngineFs(BeuFs *fs);
 void Beu_LogDiag(const BeuDiag *d);

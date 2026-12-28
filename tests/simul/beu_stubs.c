@@ -169,3 +169,10 @@ int Player_ChangeState(int state, Player *p)
     p->state_time = 0;
     return 0;
 }
+
+/* the pack scan lists folders through the engine's path resolver; the tests do not scan */
+int Mugen_ResolvePath(const char *path, char *out, size_t size)
+{
+    snprintf(out, size, "%s", path ? path : "");
+    return 1;
+}

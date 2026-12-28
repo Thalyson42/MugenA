@@ -23,7 +23,7 @@ set(BEU_SRC "${ROOT}/src/beu/beu.c" "${ROOT}/src/beu/beu_diag.c" "${ROOT}/src/be
     "${ROOT}/src/beu/beu_engine.c" "${ROOT}/src/beu/beu_pack.c" "${ROOT}/src/beu/beu_expr.c" "${ROOT}/src/beu/beu_level.c"
     "${ROOT}/src/beu/beu_director.c" "${ROOT}/src/beu/beu_run.c"
     "${ROOT}/src/beu/beu_enemy.c" "${ROOT}/src/beu/beu_ai.c" "${ROOT}/src/beu/beu_pool.c" "${ROOT}/src/beu/beu_actor.c"
-    "${ROOT}/src/beu/beu_item.c" "${ROOT}/src/beu/beu_world.c")
+    "${ROOT}/src/beu/beu_item.c" "${ROOT}/src/beu/beu_world.c" "${ROOT}/src/beu/beu_flow.c")
 
 add_executable(beu_engine_tests test_beu_engine.c ${BEU_SRC})
 add_executable(beu_run_tests test_beu_run.c beu_stubs.c ${BEU_SRC})

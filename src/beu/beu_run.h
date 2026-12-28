@@ -31,6 +31,16 @@ void Beu_Run_Tick(void);
 /* The level has ended / a "gameover" action ran. The match flow (etapa 5) consumes these. */
 int Beu_Run_LevelDone(void);
 int Beu_Run_GameOver(void);
+/* How the last level ended, kept until the next one starts (the level is freed with the match, before the flow looks). */
+enum { BEU_RESULT_NONE = 0, BEU_RESULT_WON, BEU_RESULT_LOST };
+int Beu_Run_Result(void);
+int Beu_Run_AttemptScore(void);         /* points earned in that attempt (enemies, props, items) */
+int Beu_Run_AttemptLives(void);         /* extra lives picked up in that attempt */
+/* The campaign's lives and points before this level, for the HUD line. */
+void Beu_Run_SetCampaign(int lives, int score_before);
+/* Round_RunState: decides the round from the level: won (level done), lost (heroes down or "gameover"), or going on.
+ * ko[side] as the engine computed it (1 all down, 0 someone standing, -1 nobody); the mode overrides side 2 and may side 1. */
+void Beu_Run_RoundKo(int ko[3]);
 /* The stage the level asks for ("" when no level runs). */
 const char *Beu_Run_StagePath(void);
 

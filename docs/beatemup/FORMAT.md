@@ -3,11 +3,12 @@
 Este arquivo descreve o que o motor **já lê**. O plano completo está em [PLAN.md](PLAN.md). Cada etapa acrescenta aqui os
 arquivos que passa a ler. Versão do formato: `beuversion = 1`.
 
-Estado: etapas 0 e 1. O `pack.def` é lido e validado e a profundidade (eixo Z) já funciona dentro do motor. `level.def`, inimigos,
-itens e HUD ainda não são interpretados: o validador só confere se os arquivos citados existem.
+Estado: etapas 0 a 5. O jogo lê pacotes, fases, inimigos, itens, armas e props, e tem o fluxo do modo (menu, vidas, continues,
+fim de fase). A HUD ainda é provisória.
 
-**Nada disso foi visto rodando.** Os testes de host cobrem as regras e os ganchos com dados simulados. Ainda não há botão que
-ligue o modo (`Beu_SetActive`): isso entra com o fluxo de menus (etapa 5). Não foi testado em celular nem com a luta completa.
+**Nada disso foi visto rodando.** Os testes de host cobrem as regras e os ganchos com dados simulados. Não foi testado em
+celular nem com a luta completa; o item do título só aparece se o `system.def` tiver `menu.itemname.beatemup` (os três
+`system*.def` que acompanham o jogo já têm).
 
 ## Sintaxe comum
 
@@ -88,8 +89,8 @@ build/beu-tests/beu_validate <pasta do jogo> <pasta do pacote>
 ```
 
 Sai com código 1 se houver erro. Além do `pack.def`, lê cada `level.def` do pacote (ver "Fases") e confere os arquivos que ele cita.
-O jogo ainda não lê pacotes: isso entra na etapa 5 (fluxo e menus), com a leitura de arquivos pelo motor no lugar do `stdio`
-do validador.
+Dentro do jogo, os pacotes são lidos pelo motor (etapa 5), pelas mesmas funções, com a listagem de pastas feita pelo
+resolvedor de caminhos do motor (nomes sem diferença de maiúsculas).
 
 
 ## Profundidade (eixo Z), etapa 1
@@ -420,6 +421,40 @@ determinístico (só inteiros). O item aparece onde o inimigo caiu, no chão.
 - Nada disso foi testado em um jogo de verdade nem em aparelho; só testes de host e o parser real de estados.
 - Pontos: `Beu_Actors_Score()` (inimigos) e `Beu_World_Score()` (itens e props) estão separados; o HUD e o fluxo (etapa 5) os somam.
 
+## Fluxo do modo, etapa 5
+
+No título, o item **Beat Em Up** (chave `menu.itemname.beatemup` em `[Title Info]`; vazio = escondido) leva a:
+
+1. **Pacote:** lista as pastas `beatemup/<nome>/` que têm `pack.def`. Sem nenhuma, a tela explica onde colocar. O pacote
+   escolhido é validado (`Beu_Pack_Validate`); com erros, a primeira mensagem aparece na tela e todas vão para o log do jogo.
+2. **Herói:** os `player` do `pack.def` que forem encontrados. (Por enquanto um herói só; vários jogadores locais vêm na etapa 7.)
+3. **Fases em sequência.** Cada fase é uma partida comum do motor: o herói contra uma cópia de si mesmo que o modo desliga
+   (o motor exige dois times), um round só, sem tela de versus. O cenário vem do `stage` do `level.def`. O fim do round
+   é decidido pela fase: ganha quando o diretor termina a fase, perde quando acaba o `gameover` ou o herói cai.
+   O caminho do herói precisa caber em 63 caracteres (limite da linha de comando do motor).
+
+Regras do `[Rules]` do pacote em ação: `lives`, `continues`, `maxenemies` (no máximo 16 vivos) e `life.mul` (vida dos inimigos).
+`friendlyfire` e `dropin` ainda não agem (etapa 7).
+
+**Campanha** (`beu_flow.c`, puro, testado em `flow_tests`):
+
+- Vencer a fase soma os pontos e as vidas extras pegas; mostra "Level N clear"; depois vem a próxima fase, ou "The end" na última.
+- Herói derrotado perde uma vida e **a fase recomeça do início** (os pontos da tentativa perdida não contam). Não há reaparecer no lugar.
+- Sem vidas: se houver continues, pergunta "Continue?" (gasta um continue e devolve as vidas iniciais); senão, "Game over".
+- Sair pelo menu de pausa abandona a campanha (volta ao título ou ao menu de pacotes).
+
+Estados do fluxo: `22` menu de pacote e herói, `23` prepara a fase e vai ao estado `11` (a partida). O `21` já é o online.
+Não usa o `quick_vs` do motor (ele encerra o jogo ao fim da partida); chama `QuickVs_SetupTeams` direto.
+
+HUD provisória: "LIVES n   SCORE n" no canto inferior esquerdo, além de "GO >>" e "LEVEL CLEAR".
+
+Limites desta etapa, ditos com franqueza:
+
+- Cinemáticas (`cinematic`, `intro`, `outro`), `bgm`, tremor e paleta de eventos ainda só vão para o log.
+- A barra de vida do time 2 (a cópia do herói) pode aparecer na HUD de luta do motor; o "Round 1 / Fight" também.
+- `[Hud]` do pacote ainda não é lido.
+- Só host: a tela de menus, o fluxo no jogo e o item do título nunca rodaram em um aparelho.
+
 ## Código
 
 | Arquivo | Função |
@@ -441,7 +476,9 @@ determinístico (só inteiros). O item aparece onde o inimigo caiu, no chão.
 | `src/beu/beu_item.[ch]` | `.item`, regra de pegar, efeitos, desgaste de arma e contabilidade dos objetos do chão (puro, só inteiros). |
 | `src/beu/beu_world.[ch]` | Itens e props no jogo: slots reservados, pegar, arma do herói, arremesso, props quebráveis, drops, triggers e controladores de arma. |
 | `src/beu/beu_run.[ch]` | Fase rodando no jogo: lê o arquivo pelo motor, alimenta o diretor, limites da câmera e dos heróis, HUD provisório. |
+| `src/beu/beu_flow.[ch]` | Campanha: vidas, continues, pontos, qual fase vem depois (puro, só inteiros). |
+| `src/beu/beu_menu.[ch]` | Telas de pacote/herói/resultados e a ligação com o fluxo do jogo (estados 22 e 23, depois da partida). |
 | `data/MugenA/beu_common.cns` | Estados comuns do modo. |
-| `src/select.h` | `GAME_MODE_BEATEMUP = 9`. Ainda sem título na tela de seleção (a tabela `mode_titles` não o cobre). |
+| `src/select.h`, `src/title.[ch]`, `src/motif.c` | `GAME_MODE_BEATEMUP = 9`; item de título `TITLE_ITEM_BEATEMUP` (só Android, opt-in). |
 
-Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`), `tests/beu/test_level.c` (`level_tests`: condições, `level.def` com casos inválidos, diretor) e `tests/simul/test_beu_run.c` e `test_beu_actor.c` (código real de `beu_run.c` e `beu_actor.c` sobre `Player` em memória, com as funções de jogador do motor trocadas por `beu_stubs.c`) e `tests/beu/test_actors.c` (`actor_tests`: seção do inimigo, cérebro, fichas, pool), `tests/beu/test_items.c` (`item_tests`: `.item`, regra de pegar, armas, objetos do chão) e `tests/simul/test_beu_world.c` (`beu_world_tests`: código real de `beu_world.c` sobre `Player` em memória; `test_cns.c` também lê `tests/simul/data/weapon.cns` com os triggers e controladores de arma).
+Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`), `tests/beu/test_level.c` (`level_tests`: condições, `level.def` com casos inválidos, diretor) e `tests/simul/test_beu_run.c` e `test_beu_actor.c` (código real de `beu_run.c` e `beu_actor.c` sobre `Player` em memória, com as funções de jogador do motor trocadas por `beu_stubs.c`) e `tests/beu/test_actors.c` (`actor_tests`: seção do inimigo, cérebro, fichas, pool), `tests/beu/test_items.c` (`item_tests`: `.item`, regra de pegar, armas, objetos do chão) e `tests/beu/test_flow.c` (`flow_tests`: campanha) e `tests/simul/test_beu_world.c` (`beu_world_tests`: código real de `beu_world.c` sobre `Player` em memória; `test_cns.c` também lê `tests/simul/data/weapon.cns` com os triggers e controladores de arma).

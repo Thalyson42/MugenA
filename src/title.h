@@ -23,6 +23,7 @@ enum {
     TITLE_ITEM_WATCH = 8,
 #if defined(MUGEN_PLATFORM_ANDROID)
     TITLE_ITEM_ONLINE,
+    TITLE_ITEM_BEATEMUP,        /* opt-in: menu.itemname.beatemup */
 #endif
     TITLE_ITEM_OPTIONS,
     TITLE_ITEM_EXIT,

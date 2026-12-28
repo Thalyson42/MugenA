@@ -15,6 +15,7 @@
 #include <SDL.h>
 
 #include "mugen.h"
+#include "beu/beu_menu.h"
 #include "options_ext.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
@@ -637,6 +638,9 @@ int Title_Run(void)
 #if defined(MUGEN_PLATFORM_ANDROID)
     if (mode == TITLE_ITEM_ONLINE) {
         return GAMEFLOW_ONLINE;
+    }
+    if (mode == TITLE_ITEM_BEATEMUP) {
+        return BEU_FLOW_MENU;
     }
 #endif
     return mode != TITLE_ITEM_OPTIONS ? GAMEFLOW_SELECT : GAMEFLOW_OPTIONS;

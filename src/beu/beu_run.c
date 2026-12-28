@@ -17,7 +17,20 @@ static char s_message[BEU_PATH];
 static int s_message_left;
 static int s_logged;
 static unsigned s_tick;
+static int s_result;                    /* BEU_RESULT_*: how the level ended; kept after Beu_Run_Stop until the next start */
+static int s_snap_score, s_snap_lives;  /* what the attempt earned, kept for the flow after the level is freed */
+static int s_hud_lives, s_hud_score;    /* the campaign's lives and points before this level (HUD) */
 static int s_max_enemies = 6;           /* living enemies at once; the pack rule "maxenemies" (etapa 5) sets it */
+
+void Beu_Run_SetCampaign(int lives, int score_before)
+{
+    s_hud_lives = lives;
+    s_hud_score = score_before;
+}
+
+int Beu_Run_Result(void) { return s_result; }
+int Beu_Run_AttemptScore(void) { return s_snap_score; }
+int Beu_Run_AttemptLives(void) { return s_snap_lives; }
 
 void Beu_Run_SetMaxEnemies(int n)
 {
@@ -129,6 +142,8 @@ int Beu_Run_Start(const char *path)
     s_frozen = 0;
     s_logged = 0;
     s_tick = 0;
+    s_result = BEU_RESULT_NONE;
+    s_snap_score = s_snap_lives = 0;
     Log_Printf("BeatEmUp: fase \"%s\" iniciada: %d secao(oes), %d onda(s), %d evento(s)\n", lv->name, lv->section_count, lv->wave_count, lv->event_count);
     return 1;
 }
@@ -183,6 +198,11 @@ void Beu_Run_Tick(void)
     for (i = g->players_first; i <= g->players_last; i++) {
         Player *p = g->players[i];
         if (p == NULL || !p->active || p->helper != 0 || p->alive == 0) continue;
+        if (p->team_side == 2 && p->index >= 1 && p->index <= 8) {
+            /* the opponent the match needs to exist (a copy of the hero, see beu_menu.c): the mode has no team 2 */
+            Players_SetActive(p->index, 0);
+            continue;
+        }
         if (p->team_side == 1) {
             int x = ToAuthored(p->pos.x);
             if (!have) { in.hero_x_min = in.hero_x_max = x; have = 1; }
@@ -193,6 +213,12 @@ void Beu_Run_Tick(void)
         }
     }
     in.num_enemy += Beu_Actors_NumEnemy(NULL);     /* the pool's: living and queued */
+    s_snap_score = Beu_Actors_Score() + Beu_World_Score();
+    s_snap_lives = 0;
+    for (i = g->players_first; i <= g->players_last; i++) {
+        Player *p = g->players[i];
+        if (p != NULL && p->active && p->helper == 0 && p->team_side == 1 && p->index <= 8) s_snap_lives += Beu_World_HeroLives(p);
+    }
     in.named_enemies = NamedEnemies;
     in.camera_x = ToAuthored(g->screen_left);
     BeuDirector_Tick(&s_dir, s_lv, &in, &s_out);
@@ -279,6 +305,18 @@ void Beu_Run_ClampHero(Player *p)
     if (p->pos.x > hi) p->pos.x = hi;
 }
 
+void Beu_Run_RoundKo(int ko[3])
+{
+    if (!Beu_Run_Active()) return;
+    if (s_result == BEU_RESULT_NONE) {
+        if (s_dir.game_over || ko[1] == 1) s_result = BEU_RESULT_LOST;
+        else if (s_dir.done) s_result = BEU_RESULT_WON;
+    }
+    if (s_result == BEU_RESULT_WON) { ko[2] = 1; if (ko[1] == -1) ko[1] = 0; }
+    else if (s_result == BEU_RESULT_LOST) { ko[1] = 1; ko[2] = 0; }
+    else ko[2] = 0;                     /* the level goes on: somebody is always standing on the other side */
+}
+
 void Beu_Run_DrawHud(void)
 {
     GameVars *g = g_game;
@@ -287,6 +325,11 @@ void Beu_Run_DrawHud(void)
         Font_DrawText("GO >>", g->font_medium, g_targetWidth - 40, g_targetHeight / 3, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
     if (s_message_left > 0 && s_message[0])
         Font_DrawText(s_message, g->font_small, g_targetWidth / 2, g_targetHeight / 4, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+    {
+        char line[64];
+        snprintf(line, sizeof line, "LIVES %d   SCORE %d", s_hud_lives, s_hud_score + s_snap_score);
+        Font_DrawText(line, g->font_small, 8, g_targetHeight - 8, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x100);
+    }
     if (s_dir.done)
         Font_DrawText("LEVEL CLEAR", g->font_medium, g_targetWidth / 2, g_targetHeight / 2, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
 }

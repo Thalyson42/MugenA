@@ -168,6 +168,9 @@ int Round_RunState(void)
             }
         }
     }
+    if (Beu_IsActive()) {
+        Beu_Run_RoundKo(ko);            /* beat 'em up: the round ends with the level, not with a team */
+    }
     if (ko[1] != -1 && ko[2] != -1) {
         if (ko[1] != 0) {
             if (ko[2] != 0) {

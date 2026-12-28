@@ -53,7 +53,7 @@ int main(void)
     g_game = (GameVars *)calloc(1, sizeof(GameVars));
     g_game->stage.unit = 640.0;
     g_game->players_first = 1;
-    g_game->players_last = 4;
+    g_game->players_last = 9;
     g_game->font_medium = &fm;
     g_game->font_small = &fs;
     h = mk(1, 1, 100);
@@ -106,7 +106,7 @@ int main(void)
     h->pos.x = 9999;
     Beu_Run_ClampHero(h);
     CHECK(NEAR(h->pos.x, 500 - 10));
-    e = mk(2, 2, 9999);
+    e = mk(9, 2, 9999);
     Beu_Run_ClampHero(e);
     CHECK(e->pos.x == 9999);                            /* enemies are not limited here */
     e->active = 0;
@@ -170,6 +170,19 @@ int main(void)
     g_stub_drawn_n = 0;
     Beu_Run_DrawHud();
     CHECK(Stubs_Drew("LEVEL CLEAR"));
+    CHECK(Stubs_Drew("LIVES 0   SCORE 0"));                         /* the campaign line */
+
+    /* the match's inert opponent (a main slot on team 2) is switched off; the level's result decides the round */
+    {
+        Player *d = mk(2, 2, 0);
+        int ko[3];
+        Tick(1);
+        CHECK(!d->active);
+        ko[0] = 0; ko[1] = -1; ko[2] = -1;
+        CHECK(Beu_Run_Result() == BEU_RESULT_NONE);
+        Beu_Run_RoundKo(ko);
+        CHECK(Beu_Run_Result() == BEU_RESULT_WON && ko[2] == 1 && ko[1] == 0);
+    }
 
     /* no pending level: the next match runs without one */
     Beu_Run_SetPending("");

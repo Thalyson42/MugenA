@@ -16,6 +16,8 @@
 #include "pausemenu.h"
 #if defined(MUGEN_PLATFORM_ANDROID)
 #include "online.h"
+#include "beu/beu.h"
+#include "beu/beu_menu.h"
 #endif
 
 /* ------------------------------------------------------------------ player references */
@@ -88,6 +90,12 @@ void Gameflow_Run(void)
         case GAMEFLOW_ONLINE:
             *state = OnlineMenu_Run();      /* 4 title, 6 online match */
             break;
+        case BEU_FLOW_MENU:
+            *state = Beu_Menu_Run();        /* 4 title, 23 first level */
+            break;
+        case BEU_FLOW_LEVEL:
+            *state = Beu_Menu_StartLevel(); /* 11 match, 22 menu when the level cannot start */
+            break;
 #endif
         case 6:
             *state = Gameflow_SetupMatch();
@@ -134,6 +142,7 @@ void Gameflow_Run(void)
             break;
         case 11:
             *state = Match_Run();
+            if (Beu_IsActive()) *state = Beu_Menu_AfterMatch(*state);  /* beat 'em up: the campaign decides */
             break;
         case 12:
             g = g_game;

@@ -53,6 +53,7 @@ menu.item.spacing = 0,41
 menu.window.margins.y = 32,10
 menu.window.visibleitems = 12
 menu.itemname.online = "Online"
+menu.itemname.beatemup = "Beat Em Up"
 menu.boxcursor.visible = 0
 cursor.move.snd = 1,0
 cursor.done.snd = 1,1
