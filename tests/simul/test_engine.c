@@ -51,14 +51,16 @@ static void reset(void)
 {
     int i;
 
-    for (i = 0; i < 65; i++) {
+    for (i = 0; i < MUGEN_PLAYERS_ARRAY; i++) {
         if (g_game->players[i] != NULL) {
             free(g_game->players[i]);
             g_game->players[i] = NULL;
         }
     }
+    g_game->helper_slots = MUGEN_HELPER_MAX_LIMIT;
+    g_game->player_slots = MUGEN_MAIN_PLAYERS + g_game->helper_slots;
     g_game->players_first = 1;
-    g_game->players_last = 64;
+    g_game->players_last = g_game->player_slots;
 }
 
 /* P1 at 0 against P2 (x=120), P4 (x=100) and P6 (x=40): the nearest is P6; the original keeps the first one found

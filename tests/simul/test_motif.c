@@ -1,5 +1,6 @@
 /* Host integration tests. No SDL window or audio device required. */
 #include "mugen.h"
+#include "online.h"
 #include "online_teams.h"
 #include "online_campaign.h"
 #include "motif_extras.h"
@@ -14,6 +15,7 @@
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 
 static GameVars game;
+int g_onlineQuickVs;
 int g_androidWideWidth, g_targetWidth;
 int g_teamCoopSize = 2;
 GameVars *g_game = &game;
