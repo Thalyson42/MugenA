@@ -6,7 +6,7 @@
 #include "select_extras.h"
 
 enum {
-    MAX_POINTS = 16, LARGE_GRID = 36, STAGE_PANE = 100,
+    MAX_POINTS = 16, STAGE_LAYERS = 32, LARGE_GRID = 36, STAGE_PANE = 100,
     DUAL_GRID = 101, PANE_COUNT = DUAL_GRID + 2 * SELECT_DUAL_SIZE
 };
 typedef struct {
@@ -24,13 +24,19 @@ typedef struct {
     Pose frames[UI_PREVIEW_FRAMES];
 } Motion;
 
+typedef struct {
+    int index, front, masked, tile_x, tile_y, gap_x, gap_y;
+    float x, y, sx, sy;
+} PreviewLayer;
+
 static struct {
     SpriteSet *art, *stage;
     Bg *comic_bg, *active_comic_bg;
     int comic, wide_menu, wide_versus;
     char file[512];
     int selection, options, masks, actors, palette, stages, action, font, grid, cells, shine;
-    int last_stage, stage_group, stage_number;
+    int last_stage, stage_image, stage_count, stage_width, stage_height;
+    PreviewLayer stage_layers[STAGE_LAYERS];
     int online_font;
     int paging;
     Pane panes[PANE_COUNT];
@@ -53,6 +59,8 @@ void MotifUI_ClearStage(void)
     if (ui.stage) SpriteSet_Free(ui.stage);
     ui.stage = NULL;
     ui.last_stage = -1;
+    ui.stage_image = -1;
+    ui.stage_count = 0;
 }
 
 void MotifUI_Unload(void)
@@ -72,6 +80,7 @@ void MotifUI_Free(void)
     memset(&ui, 0, sizeof(ui));
     memset(&g_motifOptions, 0, sizeof(g_motifOptions));
     ui.last_stage = -1;
+    ui.stage_image = -1;
 }
 
 static int read_pane(Ini *ini, int id)
@@ -504,21 +513,12 @@ static int intersections(const Pane *p, float y, float *cuts)
     return count;
 }
 
-static void masked_image(const Pane *p, SpriteSet *set, int index, int flip)
+typedef void (*PaneImage)(void *data, int left, int top, int right, int bottom);
+
+static void masked_pane(const Pane *p, PaneImage draw, void *data)
 {
-    Sprite *sp = sprite(set, index);
-    if (sp->w <= 0 || sp->h <= 0) return;
     float s = (float)g_game->motif_scale;
-    float size = fmaxf((float)p->w / sp->w, (float)p->h / sp->h) * p->zoom;
-    DrawParams dp;
-    DrawParams_Init(&dp);
-    dp.scale_x = (flip ? -size : size) * s;
-    dp.scale_y = size * s;
     float origin = p->x + MotifUI_Inset();
-    dp.x = (origin + p->w * .5f) * s + (sp->x - sp->w * .5f) * dp.scale_x;
-    dp.y = (p->y + p->h * .5f) * s + (sp->y - sp->h * .5f) * dp.scale_y;
-    dp.angle = p->angle;
-    dp.shear_x = p->shear;
     int left = g_clipX1, top = g_clipY1, right = g_clipX2, bottom = g_clipY2;
     int bands = p->vertices ? (int)fminf(64, ceilf(p->h / 3.f)) : 1;
     for (int b = 0; b < bands; b++) {
@@ -536,18 +536,60 @@ static void masked_image(const Pane *p, SpriteSet *set, int index, int flip)
             if (x2 > right) x2 = right;
             if (x2 <= x1) continue;
             Gfx_SetClipRect(x1, y1, x2, y2);
-            Sprite_Draw(set, index, &dp);
+            draw(data, x1, y1, x2, y2);
         }
     }
     Gfx_SetClipRect(left, top, right, bottom);
 }
+
+typedef struct {
+    SpriteSet *set;
+    int index;
+    DrawParams params;
+} PaneSprite;
+
+static void draw_clipped_sprite(void *data, int left, int top, int right, int bottom)
+{
+    PaneSprite *image = data;
+    (void)left; (void)top; (void)right; (void)bottom;
+    Sprite_Draw(image->set, image->index, &image->params);
+}
+
+static void masked_image(const Pane *p, SpriteSet *set, int index, int flip, int fit)
+{
+    Sprite *sp = sprite(set, index);
+    if (sp->w <= 0 || sp->h <= 0) return;
+    float s = (float)g_game->motif_scale;
+    float xscale = (float)p->w / sp->w, yscale = (float)p->h / sp->h;
+    float size = fit ? fminf(xscale, yscale) : fmaxf(xscale, yscale) * p->zoom;
+    PaneSprite image = {.set = set, .index = index};
+    DrawParams *dp = DrawParams_Init(&image.params);
+    dp->scale_x = (flip ? -size : size) * s;
+    dp->scale_y = size * s;
+    float origin = p->x + MotifUI_Inset();
+    dp->x = (origin + p->w * .5f) * s + (sp->x - sp->w * .5f) * dp->scale_x;
+    dp->y = (p->y + p->h * .5f) * s + (sp->y - sp->h * .5f) * dp->scale_y;
+    if (!fit) {
+        dp->angle = p->angle;
+        dp->shear_x = p->shear;
+    }
+    masked_pane(p, draw_clipped_sprite, &image);
+}
+
+static void draw_stage_preview(const Pane *p);
 
 static void draw_pane(int id, SpriteSet *set, int index, int flip, int focus, int ticks)
 {
     Pane *pane = &ui.panes[id];
     int x = pane->x - 14, y = pane->y - 14;
     MotifUI_Art(10, id, x, y);
-    if (index >= 0) masked_image(pane, set, index, flip);
+    if (id == STAGE_PANE) {
+        draw_stage_preview(pane);
+    } else if (index >= 0) {
+        const Sprite *sp = sprite(set, index);
+        int fit = id >= ui.grid && (sp->w < .7f * sp->h || sp->h < .7f * sp->w);
+        masked_image(pane, set, index, flip, fit);
+    }
     draw_art(11, id, x, y, 1, 162);
     if (ui.shine > 0) {
         float s = (float)g_game->motif_scale;
@@ -627,7 +669,12 @@ static void draw_team(CharselState *state, int team, int ticks)
         if (face < 0) face = find(set, 9000, 0);
         draw_pane(id, set, face, team, box->state == CHARSEL_BOX_ACTIVE ? team : -1, ticks);
         const SelectColor *color = Select_GetColor(team, i);
-        if (fighter && ui.actors) actor(p, cell, team, ticks, color->palette);
+        if (fighter && ui.actors) {
+            int palette = color->palette;
+            if (!palette && ui.palette && fighter->char_index >= 0)
+                palette = Select_OnlinePalette(fighter->char_index, 0, 1);
+            actor(p, cell, team, ticks, palette);
+        }
         MotifUI_Text(team ? "P2" : "P1", p->x + p->w * (team ? .88f : .12f), p->name[1], p->w * .23f, p->w * .12f,
                      team + 1);
         if (fighter)
@@ -648,8 +695,7 @@ static void draw_team(CharselState *state, int team, int ticks)
     }
 }
 
-/* Prefer an explicit preview in the stage DEF. Otherwise read the first
- * static background layer. Keep at most the currently shown stage. */
+/* Load just the sprites visible in a still of the stage's background. */
 static void load_stage(int stage)
 {
     MotifUI_ClearStage();
@@ -658,33 +704,173 @@ static void load_stage(int stage)
     Ini *ini = Ini_Open(file);
     if (!ini) return;
     char path[512], dir[512], base[512], sff[240] = {0};
-    int selected[3] = {-1, 0, -1};
+    int selected[2 * (STAGE_LAYERS + 1) + 1];
+    int count = 0, first = 0;
+    float camera_x = 0, camera_y = 0;
+    ui.stage_width = 320;
+    ui.stage_height = 240;
+    if (Ini_SelectGroup(ini, "StageInfo") >= 0)
+        Ini_Scanf(ini, "localcoord", "%i,%i", &ui.stage_width, &ui.stage_height);
+    if (ui.stage_width < 1 || ui.stage_height < 1) {
+        ui.stage_width = 320;
+        ui.stage_height = 240;
+    }
+    if (Ini_SelectGroup(ini, "Camera") >= 0) {
+        Ini_Scanf(ini, "startx", "%f", &camera_x);
+        Ini_Scanf(ini, "starty", "%f", &camera_y);
+    }
     if (Ini_SelectGroup(ini, "BGdef") >= 0) {
         Ini_GetString(ini, "spr", sff, sizeof(sff));
-        if (Ini_Scanf(ini, "preview.spr", "%i,%i", selected, selected + 1) != 2) {
-            selected[0] = -1;
-            ini->group = -1;
-            const char *header;
-            while ((header = Ini_NextGroup(ini))) {
-                if (!Str_StartsWithI(header, "[BG ") && !Str_StartsWithI(header, "[BG]")) continue;
-                if (Ini_Scanf(ini, "spriteno", "%i,%i", selected, selected + 1) == 2) break;
-                selected[0] = -1;
+        if (Ini_Scanf(ini, "preview.spr", "%i,%i", selected, selected + 1) == 2 &&
+            selected[0] >= 0 && selected[1] >= 0) first = 1;
+        ini->group = -1;
+        const char *header;
+        while (count < STAGE_LAYERS && (header = Ini_NextGroup(ini))) {
+            if (!Str_StartsWithI(header, "[BG ") && !Str_StartsWithI(header, "[BG]")) continue;
+            const char *type = Ini_GetValue(ini, "type");
+            if (!type) continue;
+            int animated = _stricmp(type, "anim") == 0;
+            if (!animated && _stricmp(type, "normal") && _stricmp(type, "parallax")) continue;
+            PreviewLayer layer = {.sx = 1, .sy = 1, .masked = animated};
+            float dx = 1, dy = 1;
+            Ini_Scanf(ini, "start", "%f,%f", &layer.x, &layer.y);
+            Ini_Scanf(ini, "delta", "%f,%f", &dx, &dy);
+            Ini_Scanf(ini, "scalestart", "%f,%f", &layer.sx, &layer.sy);
+            Ini_Scanf(ini, "mask", "%i", &layer.masked);
+            Ini_Scanf(ini, "layerno", "%i", &layer.front);
+            Ini_Scanf(ini, "tile", "%i,%i", &layer.tile_x, &layer.tile_y);
+            Ini_Scanf(ini, "tilespacing", "%i,%i", &layer.gap_x, &layer.gap_y);
+            layer.x -= camera_x * dx;
+            layer.y -= camera_y * dy;
+            int group = -1, number = -1;
+            if (animated) {
+                int action, section = ini->group;
+                if (!Ini_GetInt(ini, "actionno", &action)) continue;
+                char name[40];
+                snprintf(name, sizeof(name), "Begin Action %d", action);
+                if (Ini_SelectGroup(ini, name) >= 0) {
+                    int ax, ay;
+                    for (const char *line = Ini_FirstLine(ini); line; line = Ini_NextLine(ini)) {
+                        if (sscanf(line, "%i ,%i ,%i ,%i", &group, &number, &ax, &ay) == 4 &&
+                            group >= 0 && number >= 0) {
+                            layer.x += ax * layer.sx;
+                            layer.y += ay * layer.sy;
+                            break;
+                        }
+                        group = -1;
+                    }
+                }
+                ini->group = section;
+            } else if (Ini_Scanf(ini, "spriteno", "%i,%i", &group, &number) != 2) {
+                continue;
             }
+            if (group < 0 || number < 0 || !isfinite(layer.x) || !isfinite(layer.y) ||
+                !(layer.sx > 0 && layer.sx <= 256) || !(layer.sy > 0 && layer.sy <= 256)) continue;
+            selected[2 * (first + count)] = group;
+            selected[2 * (first + count) + 1] = number;
+            ui.stage_layers[count++] = layer;
         }
     }
     Ini_Free(ini);
     Str_Unquote(sff);
-    if (!sff[0] || selected[0] < 0 || selected[1] < 0) return;
+    if (!sff[0] || !(first + count)) return;
+    selected[2 * (first + count)] = -1;
     Path_Split(file, dir, base);
-    if (strlen(dir) + strlen(sff) + 2 > sizeof(path)) return;
-    Path_Join(sff, dir, path);
     Stream *stream = Stream_OpenFile(sff, "rb");
-    if (!stream) stream = Stream_OpenFile(path, "rb");
+    if (!stream && strlen(dir) + strlen(sff) + 2 <= sizeof(path)) {
+        Path_Join(sff, dir, path);
+        stream = Stream_OpenFile(path, "rb");
+    }
     if (!stream) return;
     ui.stage = Sff_LoadSelected(stream, selected);
     Stream_Close(stream);
-    ui.stage_group = selected[0];
-    ui.stage_number = selected[1];
+    if (first) ui.stage_image = find(ui.stage, selected[0], selected[1]);
+    for (int i = 0; i < count; i++) {
+        int index = find(ui.stage, selected[2 * (first + i)], selected[2 * (first + i) + 1]);
+        if (index < 0) continue;
+        PreviewLayer layer = ui.stage_layers[i];
+        layer.index = index;
+        ui.stage_layers[ui.stage_count++] = layer;
+    }
+}
+
+typedef struct {
+    float x, y, scale;
+} PreviewView;
+
+static void draw_stage_band(void *data, int left, int top, int right, int bottom)
+{
+    const PreviewView *view = data;
+    for (int front = 0; front <= 1; front++) {
+        for (int i = 0; i < ui.stage_count; i++) {
+            const PreviewLayer *layer = &ui.stage_layers[i];
+            if ((layer->front != 0) != front) continue;
+            const Sprite *sp = sprite(ui.stage, layer->index);
+            DrawParams dp;
+            DrawParams_Init(&dp);
+            dp.masked = layer->masked;
+            dp.scale_x = layer->sx * view->scale;
+            dp.scale_y = layer->sy * view->scale;
+            float x = view->x + layer->x * view->scale;
+            float y = view->y + layer->y * view->scale;
+            float x0 = x - sp->x * dp.scale_x, y0 = y - sp->y * dp.scale_y;
+            float width = sp->w * dp.scale_x, height = sp->h * dp.scale_y;
+            float pitch_x = fmaxf(1.f, width + layer->gap_x * dp.scale_x);
+            float pitch_y = fmaxf(1.f, height + layer->gap_y * dp.scale_y);
+            if (layer->tile_x == 1) x -= ceilf((x0 - left) / pitch_x) * pitch_x;
+            if (layer->tile_y == 1) y -= ceilf((y0 - top) / pitch_y) * pitch_y;
+            int span_x = 1 + (int)ceilf((right - left) / pitch_x);
+            int span_y = 1 + (int)ceilf((bottom - top) / pitch_y);
+            int tiles_x = layer->tile_x == 1 ? span_x : (int)fmaxf(1, fminf(span_x, layer->tile_x));
+            int tiles_y = layer->tile_y == 1 ? span_y : (int)fmaxf(1, fminf(span_y, layer->tile_y));
+            for (int row = 0; row < tiles_y; row++) {
+                dp.y = y + row * pitch_y;
+                float sy = dp.y - sp->y * dp.scale_y;
+                if (sy >= bottom || sy + height <= top) continue;
+                for (int col = 0; col < tiles_x; col++) {
+                    dp.x = x + col * pitch_x;
+                    float sx = dp.x - sp->x * dp.scale_x;
+                    if (sx < right && sx + width > left) Sprite_Draw(ui.stage, layer->index, &dp);
+                }
+            }
+        }
+    }
+}
+
+static void draw_stage_preview(const Pane *p)
+{
+    if (!ui.stage) return;
+    if (ui.stage_image >= 0) {
+        masked_image(p, ui.stage, ui.stage_image, 0, 1);
+        return;
+    }
+    /* Keep the native camera height. Wider artwork can extend into the wings
+     * of the panel without magnifying or stretching the center. */
+    if (!ui.stage_count) return;
+    float s = (float)g_game->motif_scale;
+    PreviewView view = {
+        (p->x + MotifUI_Inset() + p->w * .5f) * s,
+        p->y * s,
+        fminf((float)p->w / ui.stage_width, (float)p->h / ui.stage_height) * s
+    };
+    masked_pane(p, draw_stage_band, &view);
+}
+
+static int grid_icon(SpriteSet *set)
+{
+    int icon = find(set, 9000, 0), alternate = find(set, 9000, 100);
+    if (icon >= 0) {
+        const Sprite *sp = sprite(set, icon);
+        if (sp->w > 1 && sp->h > 1 &&
+            (alternate < 0 || (sp->w >= .7f * sp->h && sp->h >= .7f * sp->w))) return icon;
+    }
+    if (alternate >= 0) {
+        const Sprite *sp = sprite(set, alternate);
+        if (sp->w > 1 && sp->h > 1) return alternate;
+    }
+    icon = find(set, 9000, 1);
+    if (icon < 0) icon = find(set, 9000, 101);
+    return icon >= 0 ? icon : find(set, 0, 0);
 }
 
 int MotifUI_SelectionEnabled(void)
@@ -739,8 +925,7 @@ static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, 
         SelectCell *item = &g_selectCells[cell];
         if (item->char_index == SELECT_CELL_EMPTY && !g_selectInfo->show_empty_boxes) continue;
         SpriteSet *set = item->sprites;
-        int icon = find(set, 9000, 0);
-        if (icon < 0) icon = find(set, 9000, 1);
+        int icon = grid_icon(set);
         int flip = dual ? view : slot % g_selectColumns >= g_selectColumns / 2;
         if (dual && marked[view] == CHARSEL_BOX_ACTIVE) focus = -1;
         draw_pane(id, set, icon, flip, focus, ticks);
@@ -778,11 +963,11 @@ void MotifUI_Select(CharselState *state, int ticks, const SelectPages *pages)
     int stage = state->stage;
     if (stage < 0 || stage >= g_game->stage_count) stage = -1;
     if (ui.stages && stage >= 0 && stage != ui.last_stage) load_stage(stage);
-    int index = stage >= 0 ? find(ui.stage, ui.stage_group, ui.stage_number) : -1;
+    if (stage < 0 && ui.last_stage >= 0) MotifUI_ClearStage();
     int shade = find(ui.art, 15, 1);
     if (shade >= 0)
         Sprite_DrawAlpha(ui.art, shade, 0, 0, g_targetWidth / 64.f, g_targetHeight / 64.f, 125, 131);
-    draw_pane(STAGE_PANE, ui.stage, index, 0, 0, ticks);
+    draw_pane(STAGE_PANE, NULL, -1, 0, 0, ticks);
     MotifUI_Art(15, 0, 340, 330);
     Pane *p = &ui.panes[STAGE_PANE];
     MotifUI_Text("STAGE", p->x + p->w * .5f, p->y + 14, 150, 26, 1);

@@ -456,112 +456,118 @@ fail:
     return NULL;
 }
 
-/*
- * 0x00467C70: only the sprites in select (and the palettes they need) of a
- * v1.01 file. Stops once as many sprites as select pairs were loaded; linked
- * sprites are skipped.
- */
+static int Sff1_ReadPalette(Stream *s, long offset, int size, Palette *pal, int flags)
+{
+    unsigned char rgb[769], colors[1024] = {0};
+    if (size < 128) return 0;
+    if (size >= 897 && Stream_Seek(s, offset + size - sizeof(rgb), SEEK_SET) == 0 &&
+        Stream_Read(rgb, 1, sizeof(rgb), s) == sizeof(rgb) && rgb[0] == 12) {
+        for (int i = 0; i < 256; ++i) {
+            memcpy(colors + i * 4, rgb + 1 + i * 3, 3);
+            colors[i * 4 + 3] = i ? 255 : 0;
+        }
+        return Pal_Init(pal, 256, colors, PAL_COPY | (flags ? PAL_NO_TEXTURE : 0));
+    }
+    /* Some PCX files only carry a header palette. Run the legacy decoder for that palette. */
+    unsigned char *buf = malloc(size);
+    if (!buf) return 0;
+    void *pixels = NULL;
+    if (Stream_Seek(s, offset, SEEK_SET) == 0 && Stream_Read(buf, 1, size, s) == (size_t)size) {
+        Stream view = { .type = STREAM_MEMORY, .pos = buf, .begin = buf, .end = buf + size };
+        int w, h, bpp;
+        size_t bytes;
+        pixels = Pcx_Decode(pal, &w, &view, &h, &bpp, &bytes, flags);
+    }
+    int ok = pixels != NULL;
+    free(pixels);
+    free(buf);
+    return ok;
+}
+
+/* Read only requested SFF1 pixels, retaining the original palette chain and
+ * resolving links even when their source is outside the selection. */
 SpriteSet *Sff1_LoadSelected(Stream *s, const Sff1Header *hdr, const int *select)
 {
-    Sff1SubHeader sub;
-    Palette pal;
-    Sprite spr;
-    int w, h, bpp;
-    size_t size;
-    int pal_count = 0;
-    int last_pal = -1;
-    int loaded = 0;
-    int wanted_count = 0;
-    const int *p;
-    long start;
-    unsigned int offset;
-    int i;
-    SpriteSet *set;
-
-    for (p = select; p[0] != SFF_SELECT_END; p += 2) {
-        wanted_count++;
-    }
-    start = Stream_Tell(s);
-    set = calloc(1, sizeof(SpriteSet));
-    if (set == NULL) {
-        g_outOfMemory = 1;
+    typedef struct {
+        Sff1SubHeader sub;
+        unsigned int pixels;
+        int source, palette;
+    } Entry;
+    long start = Stream_Tell(s);
+    unsigned int offset = hdr->first_offset;
+    int wanted = 0, last_palette = -1, loaded = 0;
+    for (const int *p = select; *p != SFF_SELECT_END; p += 2) wanted++;
+    long end = Stream_GetSize(s);
+    if (hdr->image_count < 0 || end < start ||
+        hdr->image_count > (end - start) / (long)sizeof(Sff1SubHeader)) return NULL;
+    Entry *entries = calloc(hdr->image_count, sizeof(*entries));
+    if (!entries && hdr->image_count) return NULL;
+    SpriteSet *set = SpriteSet_Create(wanted, 1);
+    if (!set) {
+        free(entries);
         return NULL;
     }
-    /* The set leaks when these fail. */
-    if (wanted_count > 0) {
-        set->sprites = KeyedArray_Create(wanted_count, sizeof(Sprite));
-        if (set->sprites == NULL) {
-            return NULL;
+    for (int i = 0; i < hdr->image_count && loaded < wanted; i++) {
+        Entry *entry = &entries[i];
+        Sff1SubHeader *sub = &entry->sub;
+        long header = Sff_StreamPos(offset, start);
+        if (header < start || header > end - (long)sizeof(*sub) ||
+            Stream_Seek(s, header, SEEK_SET) != 0 || !Sff1_ReadSubHeader(sub, s)) goto fail;
+        entry->pixels = offset + sizeof(*sub);
+        offset = sub->next_offset;
+        if (sub->size > 0) {
+            if (sub->size < 128 || sub->size > end - Stream_Tell(s)) goto fail;
+            entry->source = i;
+            if ((last_palette < 0 || !sub->same_palette) &&
+                Stream_Seek(s, 65, SEEK_CUR) == 0 && Stream_GetByte(s) == 1)
+                last_palette = i;
+            entry->palette = last_palette;
+        } else {
+            entry->source = sub->link >= 0 && sub->link < i ? entries[sub->link].source : -1;
         }
-    }
-    set->palettes = KeyedArray_Create(1, sizeof(Palette));
-    if (set->palettes == NULL) {
-        return NULL;
-    }
-    offset = hdr->first_offset;
-    if (hdr->image_count > 0) {
-        i = 0;
-        for (;;) {
-            int wanted = 0;
-
-            Stream_Seek(s, Sff_StreamPos(offset, start), SEEK_SET);
-            if (!Sff1_ReadSubHeader(&sub, s)) {
+        const int *p = select;
+        while (*p != SFF_SELECT_END && (p[0] != sub->group || p[1] != sub->number)) p += 2;
+        if (*p == SFF_SELECT_END || entry->source < 0 ||
+            KeyedArray_Find(set->sprites, sub->group, sub->number) >= 0) continue;
+        const Entry *source = &entries[entry->source];
+        int pal_index = source->palette;
+        int need_palette = pal_index >= 0 && !SpriteSet_FindPalette(set, 0, pal_index);
+        int w, h, bpp;
+        size_t size;
+        if (Stream_Seek(s, Sff_StreamPos(source->pixels, start), SEEK_SET) != 0) goto fail;
+        void *pixels = Pcx_Decode(NULL, &w, s, &h, &bpp, &size, 0);
+        if (!pixels) goto fail;
+        Sprite spr;
+        if (!Sprite_Init(SPRITE_INIT_OWN | SPRITE_INIT_DECODE, &spr, SPRITE_FORMAT_RAW,
+                         pixels, size, w, h, bpp, sub->x, sub->y)) goto fail;
+        if (bpp <= 8 && need_palette) {
+            Palette pal;
+            const Entry *palette = &entries[pal_index];
+            if (!Sff1_ReadPalette(s, Sff_StreamPos(palette->pixels, start), palette->sub.size, &pal, 0)) {
+                Sprite_Free(&spr);
                 goto fail;
             }
-            /* Selected and not loaded yet. */
-            for (p = select; p[0] != SFF_SELECT_END; p += 2) {
-                if (sub.group == p[0] && sub.number == p[1]) {
-                    KeyedArray *sprites = set->sprites;
-                    int index = KeyedArray_Find(sprites, p[0], p[1]);
-                    if (index == -1 || sprites->data + index * sprites->elem_size == NULL) {
-                        wanted = 1;
-                        break;
-                    }
-                }
-            }
-            if (sub.size > 0) {
-                Palette *new_pal = NULL;
-                if (last_pal == -1 || !sub.same_palette) {
-                    new_pal = &pal;
-                }
-                if (wanted) {
-                    void *pixels = Pcx_Decode(new_pal, &w, s, &h, &bpp, &size, 0);
-                    if (pixels == NULL) {
-                        goto fail;
-                    }
-                    if (bpp > 8) {
-                        new_pal = NULL;
-                    } else if (new_pal != NULL && !SpriteSet_AddPalette(set, new_pal, 0, pal_count)) {
-                        goto fail;
-                    }
-                    if (!Sprite_Init(SPRITE_INIT_OWN | SPRITE_INIT_DECODE, &spr, SPRITE_FORMAT_RAW, pixels, size,
-                                     w, h, bpp, sub.x, sub.y)) {
-                        goto fail;
-                    }
-                    if (new_pal != NULL) {
-                        SpriteSet_LinkPalette(set, &spr, 0, pal_count);
-                        last_pal = pal_count++;
-                    } else if (sub.same_palette) {
-                        SpriteSet_LinkPalette(set, &spr, 0, last_pal);
-                    }
-                    SpriteSet_AddSprite(set, &spr, sub.group, sub.number);
-                    loaded++;
-                }
-            }
-            if (loaded >= wanted_count) {
-                break;
-            }
-            offset = sub.next_offset;
-            if (++i >= hdr->image_count) {
-                break;
+            if (!SpriteSet_AddPalette(set, &pal, 0, pal_index)) {
+                Pal_Free(&pal);
+                Sprite_Free(&spr);
+                goto fail;
             }
         }
+        if (bpp <= 8 && pal_index >= 0) SpriteSet_LinkPalette(set, &spr, 0, pal_index);
+        if (!SpriteSet_AddSprite(set, &spr, sub->group, sub->number)) {
+            Sprite_Free(&spr);
+            goto fail;
+        }
+        loaded++;
     }
+    free(entries);
     Stream_Seek(s, start, SEEK_SET);
     return set;
 
 fail:
+    free(entries);
     SpriteSet_Free(set);
+    Stream_Seek(s, start, SEEK_SET);
     return NULL;
 }
 
@@ -652,6 +658,21 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
                 SpriteSet_Free(set);
                 return NULL;
             }
+        }
+    }
+
+    if (!load_all) {
+        for (i = 0; i < hdr->sprite_count; i++) {
+            Sff2SpriteNode *node = &sprite_nodes[i];
+            if (node->data_size || node->link >= i) continue;
+            const Sff2SpriteNode *source = &sprite_nodes[node->link];
+            node->data_offset = source->data_offset;
+            node->data_size = source->data_size;
+            node->format = source->format;
+            node->flags = source->flags;
+            node->depth = source->depth;
+            node->w = source->w;
+            node->h = source->h;
         }
     }
 
@@ -792,6 +813,7 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
             }
             Sff2_LinkPalette(set, &spr, node, hdr);
         } else {
+            if (!load_all || node->link >= i) continue;
             KeyedArray *sprites = set->sprites;
             const Sprite *src = (const Sprite *)(sprites->data + node->link * sprites->elem_size);
             if (src == NULL) {
@@ -1077,33 +1099,6 @@ static int Sff_StreamImage(SpriteSet *set, unsigned int i, Sprite *spr, long off
     return 1;
 }
 
-static int Sff1_StreamPalette(Stream *s, long offset, int size, Palette *pal)
-{
-    unsigned char rgb[769], colors[1024] = {0};
-    if (size >= 897 && Stream_Seek(s, offset + size - sizeof(rgb), SEEK_SET) == 0 &&
-        Stream_Read(rgb, 1, sizeof(rgb), s) == sizeof(rgb) && rgb[0] == 12) {
-        for (int i = 0; i < 256; ++i) {
-            memcpy(colors + i * 4, rgb + 1 + i * 3, 3);
-            colors[i * 4 + 3] = i ? 255 : 0;
-        }
-        return Pal_Init(pal, 256, colors, PAL_COPY | PAL_NO_TEXTURE);
-    }
-    /* Some PCX files only carry a header palette. Run the legacy decoder for that palette. */
-    unsigned char *buf = malloc(size);
-    if (!buf) return 0;
-    void *pixels = NULL;
-    if (Stream_Seek(s, offset, SEEK_SET) == 0 && Stream_Read(buf, 1, size, s) == (size_t)size) {
-        Stream view = { .type = STREAM_MEMORY, .pos = buf, .begin = buf, .end = buf + size };
-        int w, h, bpp;
-        size_t bytes;
-        pixels = Pcx_Decode(pal, &w, &view, &h, &bpp, &bytes, 1);
-    }
-    int ok = pixels != NULL;
-    free(pixels);
-    free(buf);
-    return ok;
-}
-
 static int Sff1_Index(Stream *s, const Sff1Header *hdr, SpriteSet *set, long end)
 {
     long offset = hdr->first_offset;
@@ -1126,7 +1121,7 @@ static int Sff1_Index(Stream *s, const Sff1Header *hdr, SpriteSet *set, long end
             if (bpp == 8) {
                 if (!pal_count || !sub.same_palette) {
                     Palette pal;
-                    if (!Sff1_StreamPalette(s, data, sub.size, &pal)) return 0;
+                    if (!Sff1_ReadPalette(s, data, sub.size, &pal, 1)) return 0;
                     if (!SpriteSet_AddPalette(set, &pal, 0, pal_count)) { Pal_Free(&pal); return 0; }
                     ++pal_count;
                 }

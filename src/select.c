@@ -552,7 +552,7 @@ static int Select_LineHasHidden(const char *line)
  */
 int Select_LoadDef(void)
 {
-    static const int sprite_select[] = { 9000, 0, 9000, 1, 9000, 2, -1 };
+    static const int sprite_select[] = { 9000, 0, 9000, 1, 9000, 2, 9000, 100, 9000, 101, 0, 0, -1 };
     char name[0x200];
     char word[0x200];
     char zip[0x200];
@@ -560,7 +560,7 @@ int Select_LoadDef(void)
     char tmp[0x200];
     char dir[0x200];
     char sprite_path[0x200];
-    int select[7 + 2 * UI_PREVIEW_FRAMES];
+    int select[sizeof(sprite_select) / sizeof(sprite_select[0]) + 2 * UI_PREVIEW_FRAMES];
     Stream *zs = NULL;
     GameVars *g;
     const char *line;
