@@ -538,7 +538,10 @@ SpriteSet *Sff1_LoadSelected(Stream *s, const Sff1Header *hdr, const int *select
         void *pixels = Pcx_Decode(NULL, &w, s, &h, &bpp, &size, 0);
         if (!pixels) goto fail;
         Sprite spr;
-        if (!Sprite_Init(SPRITE_INIT_OWN | SPRITE_INIT_DECODE, &spr, SPRITE_FORMAT_RAW,
+        unsigned int flags = SPRITE_INIT_OWN | SPRITE_INIT_DECODE;
+        if (sub->group == 9000 || (sub->group == 0 && sub->number == 0))
+            flags |= SPRITE_INIT_THUMBNAIL;
+        if (!Sprite_Init(flags, &spr, SPRITE_FORMAT_RAW,
                          pixels, size, w, h, bpp, sub->x, sub->y)) goto fail;
         if (bpp <= 8 && need_palette) {
             Palette pal;
@@ -760,6 +763,8 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
 
     for (i = 0; i < hdr->sprite_count; i++) {
         const Sff2SpriteNode *node = &sprite_nodes[i];
+        unsigned int preview = !load_all && (node->group == 9000 || (node->group == 0 && node->number == 0))
+                               ? SPRITE_INIT_THUMBNAIL | SPRITE_INIT_DECODE : 0;
         if (!load_all) {
             const int *p;
             for (p = select;; p += 2) {
@@ -782,7 +787,7 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
                     free(buf);
                     goto fail_sprites;
                 }
-                if (!Sprite_Init(SPRITE_INIT_COPY | SPRITE_INIT_DECODE, &spr, node->format, buf, node->data_size,
+                if (!Sprite_Init(SPRITE_INIT_COPY | SPRITE_INIT_DECODE | preview, &spr, node->format, buf, node->data_size,
                                  (short)node->w, (short)node->h, node->depth, node->x, node->y)) {
                     free(NULL);
                     SpriteSet_Free(set);
@@ -791,7 +796,7 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
                 }
                 free(buf);
             } else {
-                unsigned int flags = (g_gfxFlags & 1) ? SPRITE_INIT_DECODE : 0;
+                unsigned int flags = ((g_gfxFlags & 1) ? SPRITE_INIT_DECODE : 0) | preview;
                 unsigned int at;
                 if (!load_all) {
                     Stream_Seek(s, Sff_StreamPos(node->data_offset + hdr->ldata_offset, start), SEEK_SET);

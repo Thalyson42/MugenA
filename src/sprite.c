@@ -46,6 +46,45 @@ static int Sprite_TextureStep(int size, int max_size)
     return (int)(v / (unsigned int)max_size);
 }
 
+#ifdef MUGEN_PLATFORM_ANDROID
+static void Sprite_ThumbnailBounds(Sprite *spr, const unsigned char *pixels, size_t size, int w, int h, int bpp)
+{
+    int stride = bpp / 8;
+    if ((stride != 1 && stride != 3 && stride != 4) || w < 1 || h < 1 ||
+        (size_t)w * h > size / stride) return;
+    int left = w, top = h, right = 0, bottom = 0;
+    size_t visible = 0;
+    int first_index = -1, distinct = 0;
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++, pixels += stride) {
+            if (stride == 1) {
+                if (!pixels[0]) continue;
+                if (first_index < 0) first_index = pixels[0];
+                else if (first_index != pixels[0]) distinct = 1;
+            } else if ((stride == 4 && pixels[3] < 16) ||
+                       (stride == 3 && !(pixels[0] | pixels[1] | pixels[2]))) {
+                continue;
+            }
+            if (x < left) left = x;
+            if (x >= right) right = x + 1;
+            if (y < top) top = y;
+            bottom = y + 1;
+            visible++;
+        }
+    }
+    size_t area = visible ? (size_t)(right - left) * (bottom - top) : 0;
+    if (visible < 4 || visible < area / 16 ||
+        (stride == 1 && !distinct && visible == (size_t)w * h)) {
+        spr->thumbnail[2] = -1;
+        return;
+    }
+    spr->thumbnail[0] = left;
+    spr->thumbnail[1] = top;
+    spr->thumbnail[2] = right;
+    spr->thumbnail[3] = bottom;
+}
+#endif
+
 /*
  * 0x004650A0: sets up spr from w x h pixels of bpp bits in data (size bytes,
  * stored in format), with x, y as axis. Flags (SPRITE_INIT_*):
@@ -99,6 +138,8 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
     }
     spr->format = format;
 #ifdef MUGEN_PLATFORM_ANDROID
+    if ((flags & SPRITE_INIT_THUMBNAIL) && format == SPRITE_FORMAT_RAW)
+        Sprite_ThumbnailBounds(spr, data, size, w, h, bpp);
     /* Wide scenery and smaller Hires/tiled panels. Analyse once, before
      * software storage or GPU upload loses the original alpha information. */
     if (!(flags & SPRITE_INIT_NO_OPACITY) && format==SPRITE_FORMAT_RAW && w>=128 && h>0)
