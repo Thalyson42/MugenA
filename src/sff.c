@@ -11,6 +11,7 @@
  * (Sprite_Init, Pal_Init, SpriteSet_*); compressed SFF v2 formats are
  * decoded there too.
  */
+#define MUGEN_REAL_PTHREAD
 #include "mugen.h"
 
 #define SFF_LOG_INFO    7
@@ -147,7 +148,7 @@ int Sff2_ReadPaletteNode(Sff2PaletteNode *node, Stream *s)
 /* End-of-file test of the palette marker scan; other stream kinds count as ended. */
 static int Pcx_StreamEnded(Stream *s)
 {
-    if (s->type == STREAM_FILE) {
+    if (s->fp) {
         return feof(s->fp);
     }
     if ((unsigned int)(s->type - STREAM_MEMORY) < 2) {
@@ -889,6 +890,346 @@ SpriteSet *Sff_LoadSelected(Stream *s, const int *select)
     Stream_Seek(s, start, SEEK_SET);
     return set;
 }
+
+#ifdef MUGEN_PLATFORM_ANDROID
+/* Only fighter banks use this index. Stages and screenpacks retain their existing loading paths. */
+#define FIGHTER_SFF_THRESHOLD (8u * 1024 * 1024)
+#define FIGHTER_SPRITE_BUDGET (64u * 1024 * 1024)
+#define FIGHTER_PREFETCH_BUDGET (512u * 1024)
+
+typedef struct SpriteStreamImage {
+    struct SpriteStreamSource *source;
+    struct SpriteStreamImage *older, *newer;
+    long offset;
+    unsigned int length, format;
+    size_t bytes;
+    Sprite cached;
+    int failed;
+} SpriteStreamImage;
+
+typedef struct SpriteStreamSource {
+    Stream *file;
+    unsigned int count;
+    SpriteStreamImage images[];
+} SpriteStreamSource;
+
+static SpriteStreamImage *s_sprite_oldest, *s_sprite_newest;
+static size_t s_sprite_bytes, s_prefetch_bytes = FIGHTER_PREFETCH_BUDGET;
+/* The software renderer can release unused character banks on the precache thread. */
+static pthread_mutex_t s_sprite_cache_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void Sprite_StreamUnlink(SpriteStreamImage *image)
+{
+    if (image->older) image->older->newer = image->newer;
+    else s_sprite_oldest = image->newer;
+    if (image->newer) image->newer->older = image->older;
+    else s_sprite_newest = image->older;
+    image->older = image->newer = NULL;
+}
+
+static void Sprite_StreamKeep(SpriteStreamImage *image)
+{
+    image->older = s_sprite_newest;
+    if (s_sprite_newest) s_sprite_newest->newer = image;
+    else s_sprite_oldest = image;
+    s_sprite_newest = image;
+}
+
+static void Sprite_StreamEvict(SpriteStreamImage *image)
+{
+    Sprite_StreamUnlink(image);
+    s_sprite_bytes -= image->bytes;
+    Sprite_Free(&image->cached);
+    image->bytes = 0;
+}
+
+void Sprite_StreamFree(SpriteStreamSource *source)
+{
+    if (!source) return;
+    pthread_mutex_lock(&s_sprite_cache_mutex);
+    for (unsigned int i = 0; i < source->count; ++i)
+        if (source->images[i].bytes) Sprite_StreamEvict(&source->images[i]);
+    pthread_mutex_unlock(&s_sprite_cache_mutex);
+    Stream_Close(source->file);
+    free(source);
+}
+
+static size_t Sprite_StreamSize(const Sprite *spr)
+{
+    return (size_t)spr->w * spr->h * ((spr->bpp + 7) / 8);
+}
+
+static size_t Sprite_StreamCost(const Sprite *spr)
+{
+    if (!Renderer_Has(RENDERER_CAP_TEXTURES))
+        return Sprite_StreamSize(spr) + (size_t)spr->h * sizeof(int);
+    /* Vulkan backs RGB24 with an RGBA8 image. Budget for that on both mobile renderers. */
+    return (size_t)spr->w * spr->h * (spr->bpp == 8 ? 1 : 4);
+}
+
+static const Sprite *Sprite_StreamFetchLocked(const Sprite *spr)
+{
+    SpriteStreamImage *image = spr->stream_image;
+    if (image->bytes) {
+        Sprite_StreamUnlink(image);
+        Sprite_StreamKeep(image);
+        return &image->cached;
+    }
+    if (image->failed) return NULL;
+    const size_t expected = Sprite_StreamSize(spr);
+    while (s_sprite_oldest && s_sprite_bytes + Sprite_StreamCost(spr) > FIGHTER_SPRITE_BUDGET)
+        Sprite_StreamEvict(s_sprite_oldest);
+    Stream *file = image->source->file;
+    unsigned char *data = calloc(1, (size_t)image->length + 4); /* legacy PNG reader includes its prefix in the length */
+    if (!data) return NULL;
+    int ok = 0, valid = 0;
+    if (Stream_Seek(file, image->offset, SEEK_SET) == 0 && Stream_Read(data, 1, image->length, file) == image->length) {
+        if (image->format == 1) { /* PCX in SFF 1.01 */
+            int w, h, bpp;
+            size_t size;
+            Stream view = { .type = STREAM_MEMORY, .pos = data, .begin = data, .end = data + image->length };
+            void *pixels = Pcx_Decode(NULL, &w, &view, &h, &bpp, &size, 0);
+            if (pixels && size == expected && w == spr->w && h == spr->h && bpp == spr->bpp) {
+                valid = 1;
+                ok = Sprite_Init(SPRITE_INIT_OWN | SPRITE_INIT_NO_OPACITY, &image->cached,
+                                 SPRITE_FORMAT_RAW, pixels, size, w, h, bpp, 0, 0);
+            } else {
+                free(pixels);
+            }
+        } else if (image->format == SPRITE_FORMAT_RAW ||
+                   (image->length >= 4 &&
+                    ((uint32_t)data[0] | (uint32_t)data[1] << 8 | (uint32_t)data[2] << 16 |
+                     (uint32_t)data[3] << 24) == expected)) {
+            valid = 1;
+            ok = Sprite_Init(SPRITE_INIT_OWN | SPRITE_INIT_DECODE | SPRITE_INIT_NO_OPACITY, &image->cached,
+                             image->format, data, image->length, spr->w, spr->h, spr->bpp, 0, 0);
+            data = NULL;
+        }
+    }
+    free(data);
+    if (!ok) {
+        Sprite_Free(&image->cached);
+        /* The renderer can temporarily refuse an upload during a surface change. */
+        image->failed = !valid;
+        if (!valid) Log_Printf("Fighter sprite could not be read at offset %ld.\n", image->offset);
+        return NULL;
+    }
+    image->bytes = Sprite_StreamCost(spr);
+    s_sprite_bytes += image->bytes;
+    Sprite_StreamKeep(image);
+    return &image->cached;
+}
+
+const Sprite *Sprite_StreamFetch(const Sprite *spr)
+{
+    pthread_mutex_lock(&s_sprite_cache_mutex);
+    const Sprite *cached = Sprite_StreamFetchLocked(spr);
+    pthread_mutex_unlock(&s_sprite_cache_mutex);
+    return cached;
+}
+
+void Sprite_StreamBeginFrame(void) { s_prefetch_bytes = FIGHTER_PREFETCH_BUDGET; }
+
+void Sprite_StreamPrefetch(const Sprite *spr)
+{
+    if (!spr || !spr->stream_image) return;
+    size_t bytes = Sprite_StreamCost(spr);
+    if (bytes > s_prefetch_bytes) return;
+    pthread_mutex_lock(&s_sprite_cache_mutex);
+    if (!spr->stream_image->bytes && !spr->stream_image->failed && s_sprite_bytes + bytes <= FIGHTER_SPRITE_BUDGET) {
+        s_prefetch_bytes -= bytes;
+        Sprite_StreamFetchLocked(spr);
+    }
+    pthread_mutex_unlock(&s_sprite_cache_mutex);
+}
+
+static SpriteSet *Sff_StreamSet(Stream *file, unsigned int count, unsigned int palettes)
+{
+    if (!count || count > INT_MAX || palettes > INT_MAX ||
+        count > (size_t)Stream_GetSize(file) / 16 ||
+        count > (SIZE_MAX - sizeof(SpriteStreamSource)) / sizeof(SpriteStreamImage)) return NULL;
+    SpriteStreamSource *source = calloc(1, sizeof(*source) + count * sizeof(SpriteStreamImage));
+    if (!source) return NULL;
+    SpriteSet *set = SpriteSet_Create(count, palettes);
+    if (!set) { free(source); return NULL; }
+    source->count = count;
+    source->file = file;
+    set->stream_source = source;
+    return set;
+}
+
+static int Sff_StreamRange(long offset, unsigned int length, long end)
+{
+    return offset >= 0 && offset <= end && length <= (unsigned long)(end - offset);
+}
+
+static int Sff_StreamImage(SpriteSet *set, unsigned int i, Sprite *spr, long off, unsigned int len,
+                           unsigned int fmt, int w, int h, int depth, int x, int y)
+{
+    if (w <= 0 || h <= 0 || (depth != 8 && depth != 24 && depth != 32)) return 0;
+    size_t pixels = (size_t)w * h * (depth / 8);
+    if (!len || len > FIGHTER_SPRITE_BUDGET || (size_t)w * h * (depth == 8 ? 1 : 4) > FIGHTER_SPRITE_BUDGET ||
+        (fmt == 0 && len < pixels)) return 0;
+    SpriteStreamImage *image = &set->stream_source->images[i];
+    *spr = (Sprite){ .w = w, .h = h, .x = x, .y = y, .bpp = depth, .ncolors = depth == 8 ? 256 : 0,
+                     .scale_x = 1, .scale_y = 1, .pal_index = -1, .stream_image = image };
+    *image = (SpriteStreamImage){ .source = set->stream_source, .offset = off, .length = len, .format = fmt };
+    return 1;
+}
+
+static int Sff1_StreamPalette(Stream *s, long offset, int size, Palette *pal)
+{
+    unsigned char rgb[769], colors[1024] = {0};
+    if (size >= 897 && Stream_Seek(s, offset + size - sizeof(rgb), SEEK_SET) == 0 &&
+        Stream_Read(rgb, 1, sizeof(rgb), s) == sizeof(rgb) && rgb[0] == 12) {
+        for (int i = 0; i < 256; ++i) {
+            memcpy(colors + i * 4, rgb + 1 + i * 3, 3);
+            colors[i * 4 + 3] = i ? 255 : 0;
+        }
+        return Pal_Init(pal, 256, colors, PAL_COPY | PAL_NO_TEXTURE);
+    }
+    /* Some PCX files only carry a header palette. Run the legacy decoder for that palette. */
+    unsigned char *buf = malloc(size);
+    if (!buf) return 0;
+    void *pixels = NULL;
+    if (Stream_Seek(s, offset, SEEK_SET) == 0 && Stream_Read(buf, 1, size, s) == (size_t)size) {
+        Stream view = { .type = STREAM_MEMORY, .pos = buf, .begin = buf, .end = buf + size };
+        int w, h, bpp;
+        size_t bytes;
+        pixels = Pcx_Decode(pal, &w, &view, &h, &bpp, &bytes, 1);
+    }
+    int ok = pixels != NULL;
+    free(pixels);
+    free(buf);
+    return ok;
+}
+
+static int Sff1_Index(Stream *s, const Sff1Header *hdr, SpriteSet *set, long end)
+{
+    long offset = hdr->first_offset;
+    int pal_count = 0;
+    for (int i = 0; i < hdr->image_count; ++i) {
+        Sff1SubHeader sub;
+        Sprite spr;
+        if (!Sff_StreamRange(offset, 32, end) || Stream_Seek(s, offset, SEEK_SET) ||
+            !Sff1_ReadSubHeader(&sub, s) || sub.size < 0) return 0;
+        long data = Stream_Tell(s);
+        if (sub.size) {
+            unsigned char pcx[128];
+            if (sub.size < (int)sizeof(pcx) || !Sff_StreamRange(data, sub.size, end) ||
+                Stream_Read(pcx, 1, sizeof(pcx), s) != sizeof(pcx) || pcx[3] != 8) return 0;
+            int w = (short)(pcx[8] | pcx[9] << 8) - (short)(pcx[4] | pcx[5] << 8) + 1;
+            int h = (short)(pcx[10] | pcx[11] << 8) - (short)(pcx[6] | pcx[7] << 8) + 1;
+            int bpp = pcx[65] * 8;
+            if ((bpp != 8 && bpp != 24) ||
+                !Sff_StreamImage(set, i, &spr, data, sub.size, 1, w, h, bpp, sub.x, sub.y)) return 0;
+            if (bpp == 8) {
+                if (!pal_count || !sub.same_palette) {
+                    Palette pal;
+                    if (!Sff1_StreamPalette(s, data, sub.size, &pal)) return 0;
+                    if (!SpriteSet_AddPalette(set, &pal, 0, pal_count)) { Pal_Free(&pal); return 0; }
+                    ++pal_count;
+                }
+                SpriteSet_LinkPalette(set, &spr, 0, pal_count - 1);
+            } else if (sub.same_palette && pal_count) {
+                SpriteSet_LinkPalette(set, &spr, 0, pal_count - 1);
+            }
+        } else {
+            if (sub.link < 0 || sub.link >= i) return 0;
+            const KeyedArray *sprites = set->sprites;
+            spr = *(const Sprite *)(sprites->data + sub.link * sprites->elem_size);
+            spr.x = sub.x;
+            spr.y = sub.y;
+        }
+        if (!SpriteSet_AddSprite(set, &spr, sub.group, sub.number)) return 0;
+        if (i + 1 < hdr->image_count && sub.next_offset <= (unsigned long)offset) return 0;
+        offset = sub.next_offset;
+    }
+    return 1;
+}
+
+static int Sff2_Index(Stream *s, const Sff2Header *hdr, SpriteSet *set, long end)
+{
+    if (!Sff_StreamRange(hdr->ldata_offset, hdr->ldata_size, end) ||
+        !Sff_StreamRange(hdr->tdata_offset, hdr->tdata_size, end) ||
+        hdr->palette_offset > (unsigned long)end || hdr->palette_count > (end - hdr->palette_offset) / 16 ||
+        hdr->sprite_offset > (unsigned long)end || hdr->sprite_count > (end - hdr->sprite_offset) / 28) return 0;
+    for (unsigned int i = 0; i < hdr->palette_count; ++i) {
+        Sff2PaletteNode node;
+        Palette pal;
+        if (Stream_Seek(s, (long)hdr->palette_offset + i * 16L, SEEK_SET) || !Sff2_ReadPaletteNode(&node, s)) return 0;
+        if (node.data_size) {
+            unsigned char colors[1024];
+            unsigned int bytes = node.ncolors * 4;
+            if (!bytes || bytes > sizeof(colors) || node.data_size < bytes ||
+                !Sff_StreamRange(node.data_offset, node.data_size, hdr->ldata_size) ||
+                Stream_Seek(s, (long)hdr->ldata_offset + node.data_offset, SEEK_SET) ||
+                Stream_Read(colors, 1, bytes, s) != bytes) return 0;
+            if (hdr->version == SFF_VERSION_200)
+                for (unsigned int k = 0; k < node.ncolors; ++k) colors[k * 4 + 3] = k ? 255 : 0;
+            if (!Pal_Init(&pal, node.ncolors, colors, PAL_COPY | PAL_NO_TEXTURE)) return 0;
+        } else {
+            if (node.link >= i) return 0;
+            pal = *(const Palette *)(set->palettes->data + node.link * set->palettes->elem_size);
+            pal.owns = 0;
+        }
+        if (!SpriteSet_AddPalette(set, &pal, node.group, node.number)) { Pal_Free(&pal); return 0; }
+    }
+    for (unsigned int i = 0; i < hdr->sprite_count; ++i) {
+        Sff2SpriteNode node;
+        Sprite spr;
+        if (Stream_Seek(s, (long)hdr->sprite_offset + i * 28L, SEEK_SET) || !Sff2_ReadSpriteNode(&node, s)) return 0;
+        if (node.data_size) {
+            int translated = node.flags & SFF2_SPRITE_TDATA;
+            long base = translated ? hdr->tdata_offset : hdr->ldata_offset;
+            unsigned int limit = translated ? hdr->tdata_size : hdr->ldata_size;
+            if ((node.format != 0 && !((node.format >= 2 && node.format <= 4) ||
+                 (node.format >= 10 && node.format <= 12))) ||
+                !Sff_StreamRange(node.data_offset, node.data_size, limit) ||
+                !Sff_StreamImage(set, i, &spr, base + node.data_offset, node.data_size, node.format,
+                                 node.w, node.h, node.depth, node.x, node.y)) return 0;
+        } else {
+            if (node.link >= i) return 0;
+            spr = *(const Sprite *)(set->sprites->data + node.link * set->sprites->elem_size);
+            spr.x = node.x;
+            spr.y = node.y;
+        }
+        Sff2_LinkPalette(set, &spr, &node, hdr);
+        if (!SpriteSet_AddSprite(set, &spr, node.group, node.number)) return 0;
+    }
+    return 1;
+}
+
+SpriteSet *Sff_LoadCharacter(Stream *s)
+{
+    if (!s) return NULL;
+    long size = Stream_GetSize(s);
+    if (s->fp && size >= FIGHTER_SFF_THRESHOLD) {
+        SffHeader hdr;
+        unsigned int version;
+        if (Sff_ReadHeader(s, &hdr, &version)) {
+            int pcx = version == SFF_VERSION_101;
+            SpriteSet *set = Sff_StreamSet(s, pcx ? hdr.v1.image_count : hdr.v2.sprite_count, pcx ? 1 : hdr.v2.palette_count);
+            if (set) {
+                int ok = pcx ? Sff1_Index(s, &hdr.v1, set, size) :
+                               hdr.v2.compat_version <= SFF_VERSION_201 && Sff2_Index(s, &hdr.v2, set, size);
+                if (ok) {
+                    set->version = version;
+                    Log_Printf("Fighter SFF indexed: %u sprites, %u MiB shared sprite cache.\n",
+                               set->stream_source->count, FIGHTER_SPRITE_BUDGET >> 20);
+                    return set;
+                }
+                set->stream_source->file = NULL;
+                SpriteSet_Free(set);
+            }
+        }
+        Stream_Seek(s, 0, SEEK_SET);
+    }
+    SpriteSet *set = Sff_LoadStream(s);
+    Stream_Close(s);
+    return set;
+}
+#endif
 
 /*
  * 0x00467510: loads a sprite file (.sff, or a .pcx image) and logs its

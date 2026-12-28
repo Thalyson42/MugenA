@@ -12,6 +12,7 @@
  * playing again with the same id reuses its slot and so stops the previous
  * sound. Channels of the slots are SDL_mixer channels (Mix_AllocateChannels).
  */
+#define MUGEN_REAL_PTHREAD
 #include "platform/platform.h"
 #include <SDL.h>
 #include <SDL_mixer.h>
@@ -21,6 +22,12 @@
 extern DECLSPEC int SDLCALL Mix_QuerySpecEx(int *frequency, Uint16 *format, int *channels, int *chunksize);
 
 #include "mugen.h"
+#ifdef MUGEN_STREAM_SOUND
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdatomic.h>
+#include <unistd.h>
+#endif
 
 #define SOUND_VOLUME_SCALE 1.28     /* percent to SDL_mixer volume (MIX_MAX_VOLUME = 128) */
 #define SOUND_PAN_CENTER   0x7F
@@ -36,6 +43,336 @@ static SndEntry *snd_entry(KeyedArray *map, int index)
 {
     return (SndEntry *)((char *)map->data + map->elem_size * index);
 }
+
+#ifdef MUGEN_STREAM_SOUND
+enum {
+    SOUND_BANK_THRESHOLD = 8 * 1024 * 1024,
+    SOUND_CACHE_BUDGET = 16 * 1024 * 1024,
+    SOUND_STREAM_SECONDS = 10,
+    SOUND_RING_SIZE = 64 * 1024,
+    SOUND_READ_BLOCK = 4096
+};
+
+/* SDL2's incremental converter is resolved separately from SDL 1.2 compatibility. */
+typedef struct SoundAudioConverter {
+    void *(*create)(Uint16, Uint8, int, Uint16, Uint8, int);
+    int (*put)(void *, const void *, int);
+    int (*get)(void *, void *, int);
+    int (*flush)(void *);
+    void (*clear)(void *);
+    void (*close)(void *);
+} SoundAudioConverter;
+
+static SoundAudioConverter s_converter;
+static int s_converter_checked;
+static SndEntry *s_sound_oldest, *s_sound_newest;
+static size_t s_sound_bytes;
+static Uint32 s_sound_thread;
+static Snd *s_retired_banks;
+static pthread_mutex_t s_retired_banks_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void Snd_FreeRetired(void)
+{
+    pthread_mutex_lock(&s_retired_banks_mutex);
+    Snd *bank = s_retired_banks;
+    s_retired_banks = NULL;
+    pthread_mutex_unlock(&s_retired_banks_mutex);
+    while (bank) {
+        Snd *next = bank->retired_next;
+        Snd_Free(bank);
+        bank = next;
+    }
+}
+
+typedef struct SoundVoice {
+    SDL_Thread *thread;
+    int fd, loop;
+    unsigned int frame_bytes, first, length;
+    void *converter;
+    atomic_uint read_at, write_at;
+    atomic_int stopped, finished;
+    Uint8 ring[SOUND_RING_SIZE];
+} SoundVoice;
+
+static int Sound_ConverterReady(void)
+{
+    if (!s_converter_checked) {
+        void *lib = dlopen("libSDL2.so", RTLD_NOW | RTLD_NOLOAD);
+        if (lib) {
+            s_converter.create = dlsym(lib, "SDL_NewAudioStream");
+            s_converter.put = dlsym(lib, "SDL_AudioStreamPut");
+            s_converter.get = dlsym(lib, "SDL_AudioStreamGet");
+            s_converter.flush = dlsym(lib, "SDL_AudioStreamFlush");
+            s_converter.clear = dlsym(lib, "SDL_AudioStreamClear");
+            s_converter.close = dlsym(lib, "SDL_FreeAudioStream");
+            dlclose(lib);
+        }
+        s_converter_checked = 1;
+    }
+    return s_converter.create && s_converter.put && s_converter.get &&
+           s_converter.flush && s_converter.clear && s_converter.close;
+}
+
+static int SDLCALL Sound_ReadVoice(void *user, Uint8 *out, int length)
+{
+    SoundVoice *voice = user;
+    unsigned int read = atomic_load_explicit(&voice->read_at, memory_order_relaxed);
+    int finished = atomic_load_explicit(&voice->finished, memory_order_acquire);
+    unsigned int ready = atomic_load_explicit(&voice->write_at, memory_order_acquire) - read;
+    if (!ready) return finished ? -1 : 0;
+    unsigned int offset = read % SOUND_RING_SIZE;
+    unsigned int count = (unsigned int)length < ready ? (unsigned int)length : ready;
+    count -= count % voice->frame_bytes;
+    unsigned int first = count < SOUND_RING_SIZE - offset ? count : SOUND_RING_SIZE - offset;
+    memcpy(out, voice->ring + offset, first);
+    memcpy(out + first, voice->ring, count - first);
+    atomic_store_explicit(&voice->read_at, read + count, memory_order_release);
+    return count;
+}
+
+static int Sound_FileRead(int fd, void *out, unsigned int size, unsigned int start)
+{
+    unsigned int read = 0;
+    while (read < size) {
+        ssize_t done = pread(fd, (Uint8 *)out + read, size - read, (off_t)start + read);
+        if (done < 0 && errno == EINTR) continue;
+        if (done <= 0) return 0;
+        read += done;
+    }
+    return 1;
+}
+
+static int SDLCALL Sound_FillVoice(void *user)
+{
+    SoundVoice *voice = user;
+    unsigned int write = 0, file_pos = 0;
+    int flushed = 0;
+    Uint8 input[SOUND_READ_BLOCK];
+    while (!atomic_load_explicit(&voice->stopped, memory_order_relaxed)) {
+        unsigned int free_bytes = SOUND_RING_SIZE - (write - atomic_load_explicit(&voice->read_at, memory_order_acquire));
+        unsigned int offset = write % SOUND_RING_SIZE;
+        unsigned int count = SOUND_RING_SIZE - offset;
+        if (count > free_bytes) count = free_bytes;
+        if (free_bytes < SOUND_READ_BLOCK) {
+            SDL_Delay(2);
+            continue;
+        }
+        int produced = 0;
+        if (voice->converter) {
+            produced = s_converter.get(voice->converter, voice->ring + offset, count);
+            if (produced < 0) break;
+        }
+        if (!produced) {
+            unsigned int next = voice->length - file_pos;
+            if (!next) {
+                if (voice->converter && !flushed) {
+                    if (s_converter.flush(voice->converter) < 0) break;
+                    flushed = 1;
+                    continue;
+                }
+                if (!voice->loop) break;
+                if (voice->converter) s_converter.clear(voice->converter);
+                flushed = 0;
+                file_pos = 0;
+                continue;
+            }
+            if (next > sizeof(input)) next = sizeof(input);
+            if (!voice->converter && next > count) next = count;
+            Uint8 *dest = voice->converter ? input : voice->ring + offset;
+            if (!Sound_FileRead(voice->fd, dest, next, voice->first + file_pos)) break;
+            file_pos += next;
+            if (voice->converter) {
+                if (s_converter.put(voice->converter, input, next) < 0) break;
+            } else {
+                produced = next;
+            }
+        }
+        write += produced;
+        atomic_store_explicit(&voice->write_at, write, memory_order_release);
+    }
+    atomic_store_explicit(&voice->finished, 1, memory_order_release);
+    return 0;
+}
+
+static void Sound_FreeVoice(SoundVoice *voice)
+{
+    if (!voice) return;
+    atomic_store_explicit(&voice->stopped, 1, memory_order_relaxed);
+    if (voice->thread) SDL_WaitThread(voice->thread, NULL);
+    if (voice->converter) s_converter.close(voice->converter);
+    free(voice);
+}
+
+static SoundVoice *Sound_StartVoice(const SndEntry *entry, int loop)
+{
+    const WavInfo *info = &entry->stream;
+    if (!info->frames) return NULL;
+    SoundVoice *voice = calloc(1, sizeof(*voice));
+    if (!voice) return NULL;
+    atomic_init(&voice->read_at, 0);
+    atomic_init(&voice->write_at, 0);
+    atomic_init(&voice->stopped, 0);
+    atomic_init(&voice->finished, 0);
+    voice->fd = fileno(entry->bank->source->fp);
+    voice->first = info->data_offset;
+    voice->length = info->frames * Wav_FrameSize(info->format.format, info->format.channels);
+    voice->frame_bytes = Wav_FrameSize(g_sndFormat.format, g_sndFormat.channels);
+    voice->loop = loop;
+    const AudioFormat *in = &info->format;
+    if (in->rate != g_sndFormat.rate || in->channels != g_sndFormat.channels || in->format != g_sndFormat.format) {
+        if (Sound_ConverterReady())
+            voice->converter = s_converter.create(in->format == AUDIO_FMT_U8 ? AUDIO_U8 : AUDIO_S16LSB,
+                    in->channels, (int)in->rate, g_sndFormat.format == AUDIO_FMT_U8 ? AUDIO_U8 : AUDIO_S16LSB,
+                    g_sndFormat.channels, (int)g_sndFormat.rate);
+        if (!voice->converter) { Sound_FreeVoice(voice); return NULL; }
+    }
+    voice->thread = SDL_CreateThread(Sound_FillVoice, voice);
+    if (voice->thread && voice->fd >= 0) return voice;
+    Sound_FreeVoice(voice);
+    return NULL;
+}
+
+static void Snd_Unlink(SndEntry *entry)
+{
+    if (entry->older) entry->older->newer = entry->newer;
+    else s_sound_oldest = entry->newer;
+    if (entry->newer) entry->newer->older = entry->older;
+    else s_sound_newest = entry->older;
+    entry->newer = entry->older = NULL;
+}
+
+static void Snd_Touch(SndEntry *entry)
+{
+    entry->older = s_sound_newest;
+    if (s_sound_newest) s_sound_newest->newer = entry;
+    else s_sound_oldest = entry;
+    s_sound_newest = entry;
+}
+
+static void Snd_FreeCached(SndEntry *entry)
+{
+    Snd_Unlink(entry);
+    s_sound_bytes -= entry->chunk->alen;
+    if (!entry->chunk->allocated) free(entry->chunk->abuf);
+    Mix_FreeChunk(entry->chunk);
+    entry->chunk = NULL;
+}
+
+static void Snd_TrimCache(size_t incoming)
+{
+    for (SndEntry *entry = s_sound_oldest; entry && s_sound_bytes + incoming > SOUND_CACHE_BUDGET;) {
+        SndEntry *next = entry->newer;
+        int busy = 0;
+        for (int i = 0; i < g_sndSlotCount && !busy; ++i)
+            busy = g_sndSlots[i].chunk == entry->chunk;
+        if (!busy) Snd_FreeCached(entry);
+        entry = next;
+    }
+}
+
+static Mix_Chunk *Snd_GetChunk(SndEntry *entry)
+{
+    if (!entry->bank) return entry->chunk;
+    if (entry->chunk) {
+        Snd_Unlink(entry);
+    } else {
+        size_t predicted = entry->stream.format.rate
+            ? (size_t)(entry->stream.frames * g_sndFormat.rate / entry->stream.format.rate) *
+              Wav_FrameSize(g_sndFormat.format, g_sndFormat.channels)
+            : entry->wave_size;
+        Snd_TrimCache(predicted);
+        unsigned char *wave = malloc(entry->wave_size);
+        if (!wave) return NULL;
+        int fd = fileno(entry->bank->source->fp);
+        if (Sound_FileRead(fd, wave, entry->wave_size, entry->wave_offset)) {
+            Stream view = { .type = STREAM_MEMORY, .pos = wave, .begin = wave, .end = wave + entry->wave_size };
+            int status;
+            entry->chunk = Snd_DecodeWav(&view, &status);
+        }
+        free(wave);
+        if (!entry->chunk) return NULL;
+        Snd_TrimCache(entry->chunk->alen);
+        s_sound_bytes += entry->chunk->alen;
+    }
+    Snd_Touch(entry);
+    return entry->chunk;
+}
+
+static int Snd_ReadPcm(Stream *s, unsigned int start, unsigned int size, WavInfo *info)
+{
+    unsigned int id, bytes, wave;
+    if (size < 12 || Stream_Seek(s, start, SEEK_SET) ||
+        Stream_ReadU32(s, &id) || id != RIFF_ID_RIFF || Stream_ReadU32(s, &bytes) ||
+        Stream_ReadU32(s, &wave) || wave != RIFF_ID_WAVE) return 0;
+    int fmt = 0;
+    unsigned int offset = 12;
+    while (size - offset >= 8) {
+        if (Stream_ReadU32(s, &id) || Stream_ReadU32(s, &bytes)) return 0;
+        offset += 8;
+        if (bytes > size - offset) return 0;
+        if (id == RIFF_ID_FMT) {
+            if (bytes < 16 || bytes == 17 || Wav_ReadFmt(s, info, bytes) != WAV_OK ||
+                info->format.rate < 4000 || info->format.rate > 384000) return 0;
+            fmt = 1;
+        } else if (id == RIFF_ID_DATA && fmt) {
+            info->data_offset = start + offset;
+            info->data_size = bytes;
+            info->frames = bytes / Wav_FrameSize(info->format.format, info->format.channels);
+            return 1;
+        }
+        offset += bytes;
+        if ((bytes & 1) && offset < size) ++offset;
+        if (Stream_Seek(s, (long)start + offset, SEEK_SET)) return 0;
+    }
+    return 0;
+}
+
+static int Snd_ShouldStream(const SndEntry *entry)
+{
+    return entry->stream.format.rate && entry->stream.frames >= SOUND_STREAM_SECONDS * entry->stream.format.rate;
+}
+
+Snd *Snd_LoadCharacter(Stream *s, int *status)
+{
+    *status = SND_ERR_FAILED;
+    if (!s) return NULL;
+    long size = Stream_GetSize(s);
+    if (!s->fp || size < SOUND_BANK_THRESHOLD) {
+        Snd *snd = Snd_Parse(s, status);
+        Stream_Close(s);
+        return snd;
+    }
+    SndFileHeader hdr;
+    Snd *snd = NULL;
+    if (Stream_Read(&hdr, sizeof(hdr), 1, s) != 1 || memcmp(hdr.signature, SND_SIGNATURE, sizeof(hdr.signature)) ||
+        hdr.count < 0 || hdr.count > size / (long)sizeof(SndSubHeader)) goto fail;
+    snd = Snd_Create(hdr.count);
+    if (!snd) goto fail;
+    snd->source = s;
+    int offset = hdr.first, streams = 0;
+    for (int i = 0; i < hdr.count; ++i) {
+        SndSubHeader sub;
+        if (offset < (int)sizeof(hdr) || offset > size - (long)sizeof(sub) || Stream_Seek(s, offset, SEEK_SET) ||
+            Stream_Read(&sub, sizeof(sub), 1, s) != 1 || sub.size <= 0 ||
+            sub.size > size - offset - (long)sizeof(sub)) goto fail;
+        SndEntry e = { .type = SND_ENTRY_CHUNK, .bank = snd, .wave_offset = offset + sizeof(sub), .wave_size = sub.size };
+        WavInfo pcm;
+        if (Snd_ReadPcm(s, e.wave_offset, e.wave_size, &pcm)) e.stream = pcm;
+        streams += Snd_ShouldStream(&e);
+        if (KeyedArray_Add(snd->map, &e, sub.group, sub.number) == -1) goto fail;
+        if (i + 1 < hdr.count && sub.next < (long)e.wave_offset + e.wave_size) goto fail;
+        offset = sub.next;
+    }
+    Log_Printf("Fighter SND indexed: %d sounds, %d streamed, %d MiB shared sample cache.\n",
+               hdr.count, streams, SOUND_CACHE_BUDGET >> 20);
+    *status = SND_OK;
+    return snd;
+fail:
+    if (snd) Snd_Free(snd);
+    else Stream_Close(s);
+    return NULL;
+}
+#endif
 
 /* Inlined WavReader close: readers only exist for PCM data. */
 static void wav_reader_close(WavReader *r)
@@ -112,6 +449,9 @@ int Sound_Init(int buffer_log2, int channels, int bits, int mix_channels, int sa
     g_sndUnusedVolume = 0x7F;
     g_sndActive = 1;
     g_sndOpen = 1;
+#ifdef MUGEN_STREAM_SOUND
+    s_sound_thread = SDL_ThreadID();
+#endif
     g_sndSlotCount = SOUND_SLOT_COUNT;
     g_sndSlots = calloc(SOUND_SLOT_COUNT, sizeof(SoundSlot));
     if (g_sndSlots == NULL) {
@@ -141,6 +481,9 @@ void Sound_Deinit(void)
     if (g_sndOpen == 0) {
         return;
     }
+#ifdef MUGEN_STREAM_SOUND
+    Sound_Stop(-1);
+#endif
     Mix_CloseAudio();
     if (g_sndResampler != NULL) {
         Resampler *r = g_sndResampler;
@@ -189,7 +532,7 @@ Snd *Snd_Create(int capacity)
  */
 int Snd_Add(Snd *snd, int group, int number, struct Mix_Chunk *chunk)
 {
-    SndEntry e;
+    SndEntry e = {0};
     int added;
 
     e.unused_00 = 1;
@@ -208,7 +551,31 @@ void Snd_Free(Snd *snd)
     if (snd == NULL) {
         return;
     }
+#ifdef MUGEN_STREAM_SOUND
+    /* The precache worker can evict a bank. Keep slot and sample-cache changes on the game thread. */
+    if (snd->source && g_sndOpen && SDL_ThreadID() != s_sound_thread) {
+        pthread_mutex_lock(&s_retired_banks_mutex);
+        snd->retired_next = s_retired_banks;
+        s_retired_banks = snd;
+        pthread_mutex_unlock(&s_retired_banks_mutex);
+        return;
+    }
+    if (snd->source) {
+        for (int i = 0; i < g_sndSlotCount; ++i) {
+            SoundSlot *slot = &g_sndSlots[i];
+            if (slot->entry && slot->entry->bank == snd) {
+                if (slot->channel != -1) Mix_HaltChannel(slot->channel);
+                Sound_FreeVoice(slot->voice);
+                slot->voice = NULL;
+                slot->entry = NULL;
+                slot->chunk = NULL;
+                slot->channel = slot->owner = -1;
+            }
+        }
+    }
+#endif
     map = snd->map;
+    if (!map) { free(snd); return; }
     if (map->count != 0) {
         /* Inlined iteration over the used elements (0x466990 / 0x4669B0). */
         int i = map->first;
@@ -218,11 +585,16 @@ void Snd_Free(Snd *snd)
         e = snd_entry(map, i);
         while (e != NULL) {
             if (e->type == SND_ENTRY_CHUNK && e->chunk != NULL) {
-                Mix_Chunk *chunk = e->chunk;
-                if (chunk->allocated == 0) {
-                    free(chunk->abuf);
+#ifdef MUGEN_STREAM_SOUND
+                if (e->bank) {
+                    Snd_FreeCached(e);
+                } else
+#endif
+                {
+                    Mix_Chunk *chunk = e->chunk;
+                    if (!chunk->allocated) free(chunk->abuf);
+                    Mix_FreeChunk(chunk);
                 }
-                Mix_FreeChunk(chunk);
             }
             i = map->iter;
             if (i >= map->last) {
@@ -242,6 +614,9 @@ void Snd_Free(Snd *snd)
         free(map->slots);
     }
     free(map);
+#ifdef MUGEN_STREAM_SOUND
+    Stream_Close(snd->source);
+#endif
     free(snd);
 }
 
@@ -271,46 +646,47 @@ int Sound_FindFreeSlot(void)
     return -1;
 }
 
-/*
- * 0x0046E990: plays sound group,number of snd on slot at volume percent.
- * Returns the mixer channel, or -1.
- *
- * The volume only reaches Mix_Volume; the slot keeps the 50% set by
- * Sound_PrepareSlot (Sound_RestoreVolumes goes back to it).
- */
+static int Sound_StartSlot(SoundSlot *slot)
+{
+#ifdef MUGEN_STREAM_SOUND
+    if (slot->voice) {
+        Mix_HaltChannel(slot->channel);
+        Sound_FreeVoice(slot->voice);
+        slot->voice = NULL;
+    }
+    if (slot->entry && Snd_ShouldStream(slot->entry)) {
+        slot->voice = Sound_StartVoice(slot->entry, slot->loop);
+        if (slot->voice) {
+            int channel = Mix_PlayChannelStream(slot->channel, Sound_ReadVoice, slot->voice);
+            if (channel != -1) return channel;
+            Sound_FreeVoice(slot->voice);
+            slot->voice = NULL;
+        }
+        slot->chunk = Snd_GetChunk(slot->entry);
+    }
+#endif
+    if (!slot->chunk) return -1;
+    return Mix_PlayChannelTimed(slot->channel, slot->chunk, slot->loop ? -1 : 0, -1);
+}
+
+/* 0x0046E990: plays the requested sound and applies its volume for this play. */
 int Sound_PlayOnSlot(int slot, Snd *snd, int group, int number, double volume)
 {
-    int channel;
-    KeyedArray *map;
-    int index;
-
     if (g_sndActive != 1) {
         return -1;
     }
-    channel = Sound_PrepareSlot(slot, snd, group, number);
+    int channel = Sound_PrepareSlot(slot, snd, group, number);
     if (channel == -1) {
         return -1;
     }
-    map = snd->map;
-    index = KeyedArray_Find(map, group, number);
-    if (index != -1) {
-        SndEntry *e = snd_entry(map, index);
-        if (e != NULL) {
-            if (e->type == SND_ENTRY_CHUNK) {
-                Mix_Volume(channel, g_sndMuted != 0 ? 0 : (int)(volume * SOUND_VOLUME_SCALE));
-            }
-            Mix_PlayChannelTimed(channel, e->chunk, g_sndSlots[slot].loop != 0 ? -1 : 0, -1);
-        }
-    }
-    return channel;
+    Mix_Volume(channel, g_sndMuted ? 0 : (int)(volume * SOUND_VOLUME_SCALE));
+    return Sound_StartSlot(&g_sndSlots[slot]);
 }
 
 /*
  * 0x0046EA50: gives slot the chunk of sound group,number and a mixer
  * channel (halting what it played), at 50% volume, centred and not looped.
  * Returns the channel, or -1.
- *
- * Quirk: the slot's chunk is replaced even when no free channel is found.
  */
 int Sound_PrepareSlot(int slot, Snd *snd, int group, int number)
 {
@@ -332,17 +708,29 @@ int Sound_PrepareSlot(int slot, Snd *snd, int group, int number)
     if (e == NULL) {
         return -1;
     }
-    channel = g_sndSlots[slot].channel;
-    g_sndSlots[slot].chunk = e->chunk;
+    SoundSlot *play = &g_sndSlots[slot];
+    channel = play->channel;
     if (channel == -1) {
         channel = Sound_FindFreeChannel();
         if (channel == -1) {
             return -1;
         }
-        g_sndSlots[slot].channel = channel;
-    } else {
-        Mix_HaltChannel(channel);
     }
+#ifdef MUGEN_STREAM_SOUND
+    int stream = Snd_ShouldStream(e);
+    Mix_Chunk *chunk = stream ? NULL : Snd_GetChunk(e);
+    if (!stream && !chunk) return -1;
+#else
+    Mix_Chunk *chunk = e->chunk;
+#endif
+    if (play->channel != -1) Mix_HaltChannel(channel);
+    play->channel = channel;
+    play->chunk = chunk;
+#ifdef MUGEN_STREAM_SOUND
+    Sound_FreeVoice(play->voice);
+    play->voice = NULL;
+    play->entry = e->bank ? e : NULL;
+#endif
     Sound_SetSlotVolume(slot, 50.0);
     Sound_SetSlotPan(slot, 0);
     /* Inlined Sound_SetSlotLoop(slot, 0). */
@@ -365,7 +753,7 @@ void Sound_PlaySlot(int slot)
         return;
     }
     Mix_Volume(channel, g_sndMuted != 0 ? 0 : g_sndSlots[slot].mix_volume);
-    Mix_PlayChannelTimed(channel, g_sndSlots[slot].chunk, g_sndSlots[slot].loop != 0 ? -1 : 0, -1);
+    Sound_StartSlot(&g_sndSlots[slot]);
 }
 
 /* 0x0046EB80: sets the volume of slot (percent, clamped to 0..100; NaN is kept). */
@@ -444,17 +832,28 @@ void Sound_ReleaseStopped(void)
 {
     int i;
 
+#ifdef MUGEN_STREAM_SOUND
+    Snd_FreeRetired();
+#endif
     if (g_sndActive != 1) {
         return;
     }
     for (i = 0; i < g_sndSlotCount; i++) {
         int channel = g_sndSlots[i].channel;
         if (channel != -1 && g_sndSlots[i].reserved == 0 && Mix_Playing(channel) == 0) {
+#ifdef MUGEN_STREAM_SOUND
+            Sound_FreeVoice(g_sndSlots[i].voice);
+            g_sndSlots[i].voice = NULL;
+            g_sndSlots[i].entry = NULL;
+#endif
             g_sndSlots[i].channel = -1;
             g_sndSlots[i].owner = -1;
             g_sndSlots[i].chunk = NULL;
         }
     }
+#ifdef MUGEN_STREAM_SOUND
+    Snd_TrimCache(0);
+#endif
 }
 
 /*
@@ -509,6 +908,9 @@ void Sound_Stop(int id)
     }
     if (id == -1) {
         Mix_HaltChannel(-1);
+#ifdef MUGEN_STREAM_SOUND
+        Sound_ReleaseStopped();
+#endif
         return;
     }
     slot = Sound_FindSlot(id);
@@ -518,6 +920,9 @@ void Sound_Stop(int id)
         if (s->channel != -1) {
             Mix_HaltChannel(s->channel);
         }
+#ifdef MUGEN_STREAM_SOUND
+        Sound_ReleaseStopped();
+#endif
     }
 }
 

@@ -662,7 +662,7 @@ static int *Options_Value(GameVars *g, int n)
 }
 
 #if defined(MUGEN_PLATFORM_ANDROID)
-/* applies an Extra Config value that acts at once (VSync); MSAA waits for the next video mode */
+/* VSync changes the swap interval. The renderers read the other video options during drawing. */
 static void Options_ExtApply(int id)
 {
     if (id == OPT_VSYNC) {
@@ -780,7 +780,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     {
         static const char *const names[OPT_COUNT] = {
             "Win Rounds", "VS Screen Loading", "Turns Loading", "Win Rounds Simul", "Win Rounds Turns",
-            "Audio Ducking", "Stereo Effects", "Panning Range", "MSAA", "Shaders", "VSync"
+            "Audio Ducking", "Stereo Effects", "Panning Range", "MSAA", "Pixel Filter", "VSync"
         };
         int e;
         for (e = 0; e < OPT_COUNT; e++) st->extra_items[e] = names[e];
@@ -1012,7 +1012,7 @@ static const OptionLink option_tabs[TAB_COUNT][OPTION_ROWS_MAX + 1] = {
      {"Reset joystick", OPTIONS_MENU_INPUT, 3}},
     {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1},
      {"Screen Format", OPTIONS_MENU_VIDEO, 2}, {"MSAA", OPTIONS_MENU_EXTRA, OPT_MSAA},
-     {"Shaders", OPTIONS_MENU_EXTRA, OPT_SHADERS}, {"VSync", OPTIONS_MENU_EXTRA, OPT_VSYNC}},
+     {"Pixel Filter", OPTIONS_MENU_EXTRA, OPT_SHADERS}, {"VSync", OPTIONS_MENU_EXTRA, OPT_VSYNC}},
     {{"Game Folder", OPTIONS_MENU_MAIN, OPTIONS_GAME_FOLDER}, {"About", OPTIONS_MENU_MAIN, OPTIONS_ABOUT},
      {"Default Values", OPTIONS_MENU_MAIN, OPTIONS_DEFAULTS}, {"Return to Main Menu", OPTIONS_MENU_MAIN, OPTIONS_RETURN}}
 };

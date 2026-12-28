@@ -173,12 +173,22 @@ typedef struct SndEntry {
     int type;                   /* 0x04 SND_ENTRY_CHUNK */
     int unused_08;              /* 0x08 0, never read */
     struct Mix_Chunk *chunk;    /* 0x0C abuf is ours to free when !allocated */
+#ifdef MUGEN_PLATFORM_ANDROID
+    struct Snd *bank;
+    unsigned int wave_offset, wave_size;
+    WavInfo stream;
+    struct SndEntry *older, *newer;
+#endif
 } SndEntry;
 MUGEN_ASSERT_SIZE(SndEntry, 0x10);
 
 /* A sound bank: a .snd file, or a single .wav as sound 0,0. */
 typedef struct Snd {
     KeyedArray *map;                 /* 0x00 SndEntry by (group, number) */
+#ifdef MUGEN_PLATFORM_ANDROID
+    Stream *source;
+    struct Snd *retired_next;
+#endif
 } Snd;
 MUGEN_ASSERT_SIZE(Snd, 0x04);
 
@@ -219,9 +229,18 @@ typedef struct SoundSlot {
     int pad_1c;                 /* 0x1C never accessed by the game */
     int pad_20;                 /* 0x20 never accessed by the game */
     int loop;                   /* 0x24 play looped */
+#ifdef MUGEN_PLATFORM_ANDROID
+    SndEntry *entry;
+    struct SoundVoice *voice;
+#endif
 } SoundSlot;
 MUGEN_ASSERT_OFFSET(SoundSlot, volume, 0x10);
 MUGEN_ASSERT_OFFSET(SoundSlot, loop, 0x24);
 MUGEN_ASSERT_SIZE(SoundSlot, 0x28);
+
+#ifdef MUGEN_STREAM_SOUND
+/* Takes ownership, even on failure. */
+Snd *Snd_LoadCharacter(Stream *source, int *status);
+#endif
 
 #endif /* MUGEN_SOUND_H */

@@ -1329,6 +1329,12 @@ int Team_CreatePlayers(int team)
             Error_Printf("Error loading p%i\n", n);
             return 0;
         }
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (c->sff && c->sff->stream_source) {
+            Sprite_StreamPrefetch(SpriteSet_FindSprite(c->sff, 0, 0));
+            Sprite_StreamPrefetch(SpriteSet_FindSprite(c->sff, 0, 1));
+        }
+#endif
         if (n - 1 < 4) {
             int *ticks = &g->load_ticks[n];
             *ticks = (int)Timer_GetTicks() - *ticks;

@@ -22,6 +22,7 @@
 #define GPU_VERTEX_STRIDE 20            /* x, y, s, t, q */
 #define GPU_PIPES 25                    /* 16 sprite + 9 solid */
 #define GPU_PC_SIZE 80
+#define GPU_MS_LEVELS 3
 #define GM_BLOCK_SIZE (32u << 20)
 #define GM_MAX_BLOCKS 40
 #define GM_FREE_MAX 256
@@ -81,7 +82,11 @@ static struct GpuState {
     VkShaderModule vs, fsSprite, fsSolid;
     VkPipelineCache cache;
     VkRenderPass rpLoad, rpClear;       /* RGBA8 targets */
-    VkPipeline pipe[2][GPU_PIPES];      /* [0] targets, [1] the window pass */
+    VkPipeline pipe[2 + GPU_MS_LEVELS][GPU_PIPES]; /* single-sample target, window, multisample targets */
+    VkRenderPass msLoad[GPU_MS_LEVELS], msClear[GPU_MS_LEVELS];
+    GTex msColor;
+    VkImageView msResolveView;
+    int msWanted, msLevel, passMs;
 
     VkCommandBuffer ucb[VKC_FRAMES];
     VkFence uploadFence;
@@ -395,6 +400,10 @@ static void GpuRetireImage(GTex *t)
 {
     GpuDead *d;
 
+    if (t->view && t->view == G.msResolveView) {
+        GpuRetireImage(&G.msColor); /* its framebuffer also references the resolve view */
+        G.msResolveView = VK_NULL_HANDLE;
+    }
     if (t->image == VK_NULL_HANDLE) {
         return;
     }
@@ -503,7 +512,7 @@ static int GpuFrameOpen(void)
     if (!G.ready || V.device == VK_NULL_HANDLE) {
         return 0;
     }
-    if (V.needRecreate || V.swapchain == VK_NULL_HANDLE) {
+    if (SwapchainNeedsRebuild()) {
         if (V.frames >= V.retryAt) {
             int rc = Recreate();
 
@@ -624,7 +633,7 @@ static void GpuImageBarrier(VkCommandBuffer cb, VkImage image, VkImageLayout fro
 
 #define GPU_USE_STAGES (VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT)
 
-static int GpuCreateImage(GTex *t, VkFormat fmt, int w, int h, int target)
+static int GpuCreateImage(GTex *t, VkFormat fmt, int w, int h, int target, VkSampleCountFlagBits samples)
 {
     VkImageCreateInfo ci;
     VkImageViewCreateInfo vi;
@@ -640,10 +649,12 @@ static int GpuCreateImage(GTex *t, VkFormat fmt, int w, int h, int target)
     ci.extent.depth = 1;
     ci.mipLevels = 1;
     ci.arrayLayers = 1;
-    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    ci.samples = samples;
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
     ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (target) {
+    if (samples != VK_SAMPLE_COUNT_1_BIT) {
+        ci.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    } else if (target) {
         ci.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     }
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -731,7 +742,7 @@ static int VkGpu_TexImage(unsigned int id, int kind, int w, int h, const void *p
         GpuRetireImage(t);      /* a new image: the old one may still be read by this frame's commands or by earlier ones */
     }
     if (t->image == VK_NULL_HANDLE) {
-        if (!GpuCreateImage(t, fmt, w, h, wantTarget)) {
+        if (!GpuCreateImage(t, fmt, w, h, wantTarget, VK_SAMPLE_COUNT_1_BIT)) {
             return 0;
         }
         t->w = w;
@@ -918,6 +929,19 @@ static void GpuBlendState(VkPipelineColorBlendAttachmentState *a, int solid, int
  * noAlpha: the alpha channel is not written, the window keeps alpha 1); 16..24 solid = 16 + topology * 3 + kind
  * (topology: 0 triangle strip, 1 line list, 2 line strip).
  */
+static VkSampleCountFlagBits GpuMsCount(int level)
+{
+    return (VkSampleCountFlagBits)(2u << level);
+}
+
+static int GpuMsLevel(int requested)
+{
+    for (int level = GPU_MS_LEVELS - 1; level >= 0; --level)
+        if ((int)GpuMsCount(level) <= requested &&
+            (V.props.limits.framebufferColorSampleCounts & GpuMsCount(level))) return level;
+    return -1;
+}
+
 static VkPipeline GpuPipeline(int window, int idx)
 {
     VkPipelineShaderStageCreateInfo stages[2];
@@ -939,8 +963,10 @@ static VkPipeline GpuPipeline(int window, int idx)
     VkPipeline p = VK_NULL_HANDLE;
     VkResult r;
 
-    if (G.pipe[window][idx] != VK_NULL_HANDLE) {
-        return G.pipe[window][idx];
+    int level = window ? -1 : G.passMs;
+    int variant = level >= 0 ? 2 + level : window;
+    if (G.pipe[variant][idx] != VK_NULL_HANDLE) {
+        return G.pipe[variant][idx];
     }
     memset(stages, 0, sizeof(stages));
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -1007,7 +1033,7 @@ static VkPipeline GpuPipeline(int window, int idx)
     rs.lineWidth = 1.0f;
     memset(&ms, 0, sizeof(ms));
     ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    ms.rasterizationSamples = level >= 0 ? GpuMsCount(level) : VK_SAMPLE_COUNT_1_BIT;
     memset(&cb, 0, sizeof(cb));
     cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     cb.attachmentCount = 1;
@@ -1028,13 +1054,13 @@ static VkPipeline GpuPipeline(int window, int idx)
     gi.pColorBlendState = &cb;
     gi.pDynamicState = &ds;
     gi.layout = G.layout;
-    gi.renderPass = window ? V.renderPass : G.rpLoad;
+    gi.renderPass = window ? V.renderPass : level >= 0 ? G.msLoad[level] : G.rpLoad;
     r = vkCreateGraphicsPipelines(V.device, G.cache, 1, &gi, NULL, &p);
     if (r != VK_SUCCESS) {
         FailVk("vkCreateGraphicsPipelines (gpu)", r);
         return VK_NULL_HANDLE;
     }
-    G.pipe[window][idx] = p;
+    G.pipe[variant][idx] = p;
     G.stPipes++;
     return p;
 }
@@ -1111,6 +1137,44 @@ static void GpuSetViewport(void)
     vkCmdSetViewport(G.rcb, 0, 1, &vp);
 }
 
+static int GpuMakeRenderPass(int clear, VkSampleCountFlagBits samples, VkRenderPass *out);
+
+/* The multisampled attachment survives temporary target switches. Start a new sample count
+ * at a clear, where the previous single-sample contents need not be reconstructed. */
+static int GpuPrepareMsTarget(GTex *t, int clear)
+{
+    int same = t->view == G.msResolveView;
+    if (!clear) return same ? G.msLevel : -1;
+    int level = GpuMsLevel(G.msWanted);
+    if (same && level == G.msLevel) return level;
+    if (level < 0 && !same) return -1;
+    GpuRetireImage(&G.msColor);
+    G.msResolveView = VK_NULL_HANDLE;
+    if (level < 0) return -1;
+    VkSampleCountFlagBits count = GpuMsCount(level);
+    if ((!G.msLoad[level] && !GpuMakeRenderPass(0, count, &G.msLoad[level])) ||
+        (!G.msClear[level] && !GpuMakeRenderPass(1, count, &G.msClear[level])) ||
+        !GpuCreateImage(&G.msColor, VK_FORMAT_R8G8B8A8_UNORM, t->w, t->h, 1, count)) return -1;
+
+    VkImageView views[] = {G.msColor.view, t->view};
+    VkFramebufferCreateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = G.msLoad[level],
+        .attachmentCount = 2, .pAttachments = views, .width = (uint32_t)t->w,
+        .height = (uint32_t)t->h, .layers = 1
+    };
+    VkResult r = vkCreateFramebuffer(V.device, &info, NULL, &G.msColor.fb);
+    if (r != VK_SUCCESS) {
+        G.msColor.fb = VK_NULL_HANDLE;
+        GpuRetireImage(&G.msColor);
+        FailVk("vkCreateFramebuffer (MSAA)", r);
+        return -1;
+    }
+    G.msResolveView = t->view;
+    G.msLevel = level;
+    Log_Printf("vulkan: render target MSAA %dx. ", (int)count);
+    return level;
+}
+
 /* Begins the pass of the current target (CLEAR with the colour when clear is not NULL). Window: the swapchain pass, which
  * always clears black. Sets G.passSkip when it cannot be begun (no swapchain, a texture without image). */
 static void GpuBeginPass(const float *clear)
@@ -1125,6 +1189,7 @@ static void GpuBeginPass(const float *clear)
     memset(&rpi, 0, sizeof(rpi));
     memset(&cv, 0, sizeof(cv));
     rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    G.passMs = -1;
     if (G.tgtKind == GT_WINDOW) {
         long long fit;
 
@@ -1163,7 +1228,8 @@ static void GpuBeginPass(const float *clear)
             G.passSkip = 1;
             return;
         }
-        if (t->fb == VK_NULL_HANDLE) {
+        G.passMs = GpuPrepareMsTarget(t, clear != NULL);
+        if (G.passMs < 0 && t->fb == VK_NULL_HANDLE) {
             memset(&fi, 0, sizeof(fi));
             fi.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
             fi.renderPass = G.rpLoad;
@@ -1184,8 +1250,13 @@ static void GpuBeginPass(const float *clear)
         G.fbH = G.vpH = t->h;
         G.vpX = G.vpY = 0;
         t->lastUse = G.seq;
-        rpi.renderPass = clear != NULL ? G.rpClear : G.rpLoad;
-        rpi.framebuffer = t->fb;
+        if (G.passMs >= 0) {
+            rpi.renderPass = clear ? G.msClear[G.passMs] : G.msLoad[G.passMs];
+            rpi.framebuffer = G.msColor.fb;
+        } else {
+            rpi.renderPass = clear ? G.rpClear : G.rpLoad;
+            rpi.framebuffer = t->fb;
+        }
         rpi.renderArea.extent.width = (uint32_t)t->w;
         rpi.renderArea.extent.height = (uint32_t)t->h;
         if (clear != NULL) {
@@ -1273,6 +1344,8 @@ static void GpuEmitScissor(void)
     vkCmdSetScissor(G.rcb, 0, 1, &sc);
 }
 
+static void VkGpu_SetSamples(int samples) { G.msWanted = samples; }
+
 static void VkGpu_SetTarget(unsigned int tex, int w, int h)
 {
     G.tgtKind = tex == 0 ? GT_WINDOW : GT_TEX;
@@ -1312,6 +1385,8 @@ static void VkGpu_Clear(float r, float g, float b)
     if (G.passKind != GT_NONE && (G.passKind != G.tgtKind || G.passTex != G.tgtTex)) {
         GpuEndPass();
     }
+    if (G.passKind == GT_TEX && GpuMsLevel(G.msWanted) != G.passMs)
+        GpuEndPass();
     if (G.passKind == GT_NONE) {
         GpuBeginPass(c);        /* the pass itself clears */
     } else if (!G.passSkip) {
@@ -1469,6 +1544,9 @@ static void GpuDrawSpriteEx(const GlesSprite *s, int noAlpha)
     pc.mulInv[3] = s->invert ? 1.0f : 0.0f;
     pc.misc[0] = s->colorbal;
     pc.misc[1] = s->srcmul;
+    pc.color[0] = s->source_w;
+    pc.color[1] = s->source_h;
+    pc.color[2] = s->pixel_filter;
 
     GpuEmitScissor();
     GpuBindPipeline(pipe);
@@ -1774,30 +1852,41 @@ static void VkGpu_Swap(void)
 
 /* ---- init / teardown ---- */
 
-static int GpuMakeRenderPass(int clear, VkRenderPass *out)
+static int GpuMakeRenderPass(int clear, VkSampleCountFlagBits samples, VkRenderPass *out)
 {
-    VkAttachmentDescription att;
-    VkAttachmentReference ref;
+    VkAttachmentDescription att[2];
+    VkAttachmentReference ref, resolve;
     VkSubpassDescription sub;
     VkSubpassDependency dep[2];
     VkRenderPassCreateInfo ci;
     VkResult r;
 
-    memset(&att, 0, sizeof(att));
-    att.format = VK_FORMAT_R8G8B8A8_UNORM;
-    att.samples = VK_SAMPLE_COUNT_1_BIT;
-    att.loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
-    att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    att.initialLayout = clear ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    att.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    memset(att, 0, sizeof(att));
+    int multisample = samples != VK_SAMPLE_COUNT_1_BIT;
+    att[0].format = VK_FORMAT_R8G8B8A8_UNORM;
+    att[0].samples = samples;
+    att[0].loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+    att[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    att[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    att[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    att[0].initialLayout = clear ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    att[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    if (multisample) {
+        att[1] = att[0];
+        att[1].samples = VK_SAMPLE_COUNT_1_BIT;
+        att[1].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        att[0].initialLayout = clear ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        att[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    }
+    resolve.attachment = 1;
+    resolve.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     ref.attachment = 0;
     ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     memset(&sub, 0, sizeof(sub));
     sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     sub.colorAttachmentCount = 1;
     sub.pColorAttachments = &ref;
+    sub.pResolveAttachments = multisample ? &resolve : NULL;
     memset(dep, 0, sizeof(dep));
     /* earlier reads of the target (fragment shader) and writes finish before this pass writes */
     dep[0].srcSubpass = VK_SUBPASS_EXTERNAL;
@@ -1811,13 +1900,13 @@ static int GpuMakeRenderPass(int clear, VkRenderPass *out)
     dep[1].srcSubpass = 0;
     dep[1].dstSubpass = VK_SUBPASS_EXTERNAL;
     dep[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dep[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+    dep[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     dep[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    dep[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+    dep[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
     memset(&ci, 0, sizeof(ci));
     ci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-    ci.attachmentCount = 1;
-    ci.pAttachments = &att;
+    ci.attachmentCount = multisample ? 2 : 1;
+    ci.pAttachments = att;
     ci.subpassCount = 1;
     ci.pSubpasses = &sub;
     ci.dependencyCount = 2;
@@ -1914,7 +2003,7 @@ static int GpuInitObjects(void)
     if (r != VK_SUCCESS) {
         G.cache = VK_NULL_HANDLE;        /* optional */
     }
-    if (!GpuMakeRenderPass(0, &G.rpLoad) || !GpuMakeRenderPass(1, &G.rpClear)) {
+    if (!GpuMakeRenderPass(0, VK_SAMPLE_COUNT_1_BIT, &G.rpLoad) || !GpuMakeRenderPass(1, VK_SAMPLE_COUNT_1_BIT, &G.rpClear)) {
         return 0;
     }
     memset(&cai, 0, sizeof(cai));
@@ -1961,6 +2050,7 @@ static void GpuTeardown(void)
         return;
     }
     /* the caller has waited for the device to be idle */
+    GpuRetireImage(&G.msColor);
     for (i = 0; i < G.ndead; i++) {
         GpuDestroyDead(&G.dead[i]);
     }
@@ -1978,7 +2068,7 @@ static void GpuTeardown(void)
             GpuDestroyDead(&d);
         }
     }
-    for (k = 0; k < 2; k++) {
+    for (k = 0; k < 2 + GPU_MS_LEVELS; k++) {
         for (i = 0; i < GPU_PIPES; i++) {
             if (G.pipe[k][i] != VK_NULL_HANDLE) {
                 vkDestroyPipeline(V.device, G.pipe[k][i], NULL);
@@ -1996,6 +2086,10 @@ static void GpuTeardown(void)
     }
     if (G.uploadFence != VK_NULL_HANDLE) {
         vkDestroyFence(V.device, G.uploadFence, NULL);
+    }
+    for (k = 0; k < GPU_MS_LEVELS; ++k) {
+        if (G.msLoad[k]) vkDestroyRenderPass(V.device, G.msLoad[k], NULL);
+        if (G.msClear[k]) vkDestroyRenderPass(V.device, G.msClear[k], NULL);
     }
     if (G.rpLoad != VK_NULL_HANDLE) {
         vkDestroyRenderPass(V.device, G.rpLoad, NULL);
@@ -2074,5 +2168,5 @@ static int VkGpu_MaxTextureSize(void)
 const GlesGpuApi g_vkGpuApi = {
     VkGpu_Init, VkGpu_Deinit, VkGpu_Info, VkGpu_Error, VkGpu_MaxTextureSize, VkGpu_TexNew, VkGpu_TexDelete,
     VkGpu_TexImage, VkGpu_PaletteImage, VkGpu_SetTarget, VkGpu_Scissor, VkGpu_Clear, VkGpu_ClearWindow,
-    VkGpu_RefreshWindowSize, VkGpu_DrawSprite, VkGpu_DrawSolid, VkGpu_Blit, VkGpu_ReadTarget, VkGpu_Swap
+    VkGpu_RefreshWindowSize, VkGpu_DrawSprite, VkGpu_DrawSolid, VkGpu_Blit, VkGpu_ReadTarget, VkGpu_Swap, VkGpu_SetSamples
 };

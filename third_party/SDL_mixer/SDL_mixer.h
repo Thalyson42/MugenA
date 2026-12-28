@@ -538,6 +538,9 @@ extern DECLSPEC int SDLCALL Mix_GroupNewer(int tag);
 #define Mix_PlayChannel(channel,chunk,loops) Mix_PlayChannelTimed(channel,chunk,loops,-1)
 /* The same as above, but the sound is played at most 'ticks' milliseconds */
 extern DECLSPEC int SDLCALL Mix_PlayChannelTimed(int channel, Mix_Chunk *chunk, int loops, int ticks);
+/* Read mixer-format frames without blocking. Zero means temporary underrun, -1 means EOF. */
+typedef int (SDLCALL *Mix_StreamRead)(void *user, Uint8 *out, int len);
+extern DECLSPEC int SDLCALL Mix_PlayChannelStream(int channel, Mix_StreamRead read, void *user);
 extern DECLSPEC int SDLCALL Mix_PlayMusic(Mix_Music *music, int loops);
 
 /* Fade in music or a channel over "ms" milliseconds, same semantics as the "Play" functions */

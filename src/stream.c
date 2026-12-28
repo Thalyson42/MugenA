@@ -3,16 +3,20 @@
  * (original module 0x466A30-0x467500). Errors are reported in g_streamError.
  */
 #include "mugen.h"
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
 
 static int Stream_IsMemory(const Stream *s)
 {
-    return (unsigned int)(s->type - STREAM_MEMORY) < 2;
+    return !s->fp && (unsigned int)(s->type - STREAM_MEMORY) < 2;
 }
 
 /* 0x00466A30 */
 int Stream_GetByte(Stream *s)
 {
-    if (s->type == STREAM_FILE) {
+    if (s->fp != NULL) {
         return fgetc(s->fp);
     }
     if (Stream_IsMemory(s)) {
@@ -30,7 +34,7 @@ char *Stream_Gets(Stream *s, char *buf, int size)
     char *dst = buf;
     int left;
 
-    if (s->type == STREAM_FILE) {
+    if (s->fp != NULL) {
         char *r = fgets(buf, size, s->fp);
         if (r == NULL) {
             g_streamError = ferror(s->fp) ? STREAM_ERR_READ : STREAM_ERR_EOF;
@@ -65,7 +69,7 @@ char *Stream_Gets(Stream *s, char *buf, int size)
 /* 0x00466B20: fread() semantics. */
 size_t Stream_Read(void *buf, size_t size, size_t count, Stream *s)
 {
-    if (s->type == STREAM_FILE) {
+    if (s->fp != NULL) {
         size_t n = fread(buf, size, count, s->fp);
         if (n < count) {
             g_streamError = ferror(s->fp) ? STREAM_ERR_READ : STREAM_ERR_EOF;
@@ -93,7 +97,7 @@ size_t Stream_Read(void *buf, size_t size, size_t count, Stream *s)
 /* 0x00466BF0: feof() semantics; streams of an unknown type are always at the end. */
 int Stream_Eof(Stream *s)
 {
-    if (s->type == STREAM_FILE) {
+    if (s->fp != NULL) {
         return feof(s->fp);
     }
     if (Stream_IsMemory(s)) {
@@ -137,7 +141,42 @@ Stream *Stream_OpenMemory(void *data, int size)
     return s;
 }
 
-/* 0x00466CE0: inflates the zip entry name into a new buffer. */
+#ifdef __ANDROID__
+/* Large ZIP entries need random access without keeping an inflated copy in RAM. */
+static FILE *Stream_ZipSpool(unzFile zip, unsigned long size)
+{
+    typedef const char *(*StoragePath)(void);
+    void *lib = dlopen("libSDL2.so", RTLD_NOW | RTLD_NOLOAD);
+    StoragePath storage = lib ? (StoragePath)dlsym(lib, "SDL_AndroidGetInternalStoragePath") : NULL;
+    const char *dir = storage ? storage() : NULL;
+    char path[1024];
+    int length = dir ? snprintf(path, sizeof(path), "%s/mugen-asset-XXXXXX", dir) : -1;
+    if (lib) dlclose(lib);
+    int fd = length > 0 && length < (int)sizeof(path) ? mkstemp(path) : -1;
+    if (fd < 0) return NULL;
+    unlink(path);
+    FILE *file = fdopen(fd, "w+b");
+    if (!file) {
+        close(fd);
+        return NULL;
+    }
+    unsigned char block[32768];
+    while (size) {
+        unsigned int want = size < sizeof(block) ? (unsigned int)size : sizeof(block);
+        int got = unzReadCurrentFile(zip, block, want);
+        if (got <= 0 || fwrite(block, 1, got, file) != (size_t)got) {
+            fclose(file);
+            return NULL;
+        }
+        size -= (unsigned int)got;
+    }
+    if (fseek(file, 0, SEEK_SET) == 0) return file;
+    fclose(file);
+    return NULL;
+}
+#endif
+
+/* 0x00466CE0: opens the inflated ZIP entry for seeking. */
 int Stream_ZipLoad(Stream *s, const char *name)
 {
     unz_file_info info;
@@ -147,20 +186,44 @@ int Stream_ZipLoad(Stream *s, const char *name)
         return 0;
     }
     if (unzLocateFile(s->zip, name, 0) == UNZ_OK &&
-        unzOpenCurrentFile(s->zip) == UNZ_OK &&
-        unzGetCurrentFileInfo(s->zip, &info, NULL, 0, NULL, 0, NULL, 0) == UNZ_OK) {
-        unsigned char *buf = Mem_Calloc(1, info.uncompressed_size);
-        s->pos = buf;
-        s->begin = buf;
-        s->owns_buf = 1;
-        s->end = buf + info.uncompressed_size;
-        while (!unzeof(s->zip)) {
-            if (unzReadCurrentFile(s->zip, s->begin, info.uncompressed_size) < 0) {
+        unzGetCurrentFileInfo(s->zip, &info, NULL, 0, NULL, 0, NULL, 0) == UNZ_OK &&
+        unzOpenCurrentFile(s->zip) == UNZ_OK) {
+#ifdef __ANDROID__
+        if (info.uncompressed_size >= 8u * 1024 * 1024) {
+            s->fp = Stream_ZipSpool(s->zip, info.uncompressed_size);
+            int checked = unzCloseCurrentFile(s->zip);
+            if (s->fp && checked == UNZ_OK) {
+                s->eof = 0;
+                return 1;
+            }
+            if (s->fp) fclose(s->fp);
+            s->fp = NULL;
+            g_streamError = STREAM_ERR_ZIP;
+            return 0;
+        }
+#endif
+        unsigned char *buf = Mem_Calloc(1, info.uncompressed_size ? info.uncompressed_size : 1);
+        if (!buf) {
+            unzCloseCurrentFile(s->zip);
+            g_streamError = STREAM_ERR_NOMEM;
+            return 0;
+        }
+        for (unsigned long pos = 0; pos < info.uncompressed_size;) {
+            unsigned long left = info.uncompressed_size - pos;
+            unsigned int want = left < 32768 ? (unsigned int)left : 32768;
+            int got = unzReadCurrentFile(s->zip, buf + pos, want);
+            if (got <= 0) {
+                free(buf);
                 unzCloseCurrentFile(s->zip);
                 g_streamError = STREAM_ERR_ZIP;
                 return 0;
             }
+            pos += (unsigned int)got;
         }
+        s->pos = buf;
+        s->begin = buf;
+        s->owns_buf = 1;
+        s->end = buf + info.uncompressed_size;
         s->eof = 0;
         return 1;
     }
@@ -190,6 +253,11 @@ void Stream_FreeBuffer(Stream *s)
 /* 0x00466DB0: returns 1 when the zip entry closed cleanly (CRC ok). */
 int Stream_ZipUnload(Stream *s)
 {
+    if (s->fp) {
+        int ok = fclose(s->fp) == 0;
+        s->fp = NULL;
+        return ok;
+    }
     int ok = unzCloseCurrentFile(s->zip) == UNZ_OK;
 
     Stream_FreeBuffer(s);
@@ -212,6 +280,7 @@ Stream *Stream_OpenZip(const char *zip_path, const char *name)
     } else if (Stream_ZipLoad(s, name)) {
         return s;
     }
+    if (s->zip) unzClose(s->zip);
     free(s);
     return NULL;
 }
@@ -245,7 +314,7 @@ int Stream_Seek(Stream *s, long offset, int origin)
     unsigned char *base;
     unsigned char *target;
 
-    if (s->type == STREAM_FILE) {
+    if (s->fp != NULL) {
         int r = fseek(s->fp, offset, origin);
         if (r != 0) {
             g_streamError = STREAM_ERR_SEEK;
@@ -279,7 +348,7 @@ int Stream_Seek(Stream *s, long offset, int origin)
 /* 0x00466FF0 */
 long Stream_Tell(Stream *s)
 {
-    if (s->type == STREAM_FILE) {
+    if (s->fp != NULL) {
         return ftell(s->fp);
     }
     if (Stream_IsMemory(s)) {
@@ -441,7 +510,7 @@ SDL_RWops *Stream_ToSDLRWops(Stream *s)
 {
     unsigned char *pos, *begin;
 
-    if (s->type == STREAM_FILE) {
+    if (s->fp != NULL) {
         return SDL_RWFromFP(s->fp, 0);
     }
     if (s->type != STREAM_MEMORY) {

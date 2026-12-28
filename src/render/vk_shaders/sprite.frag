@@ -13,18 +13,41 @@ layout(push_constant) uniform PC {
 } pc;
 layout(location = 0) in vec3 v_tc;
 layout(location = 0) out vec4 o_color;
+bool same(vec4 a, vec4 b) { return all(equal(a, b)); }
+vec4 pixel(vec2 p, vec2 size) { return texture(u_tex, (p + 0.5) / size); }
+vec4 corner(vec4 c, vec4 up, vec4 down, vec4 left, vec4 right, vec2 q) {
+    vec4 v = q.y < 1.0 ? up : down;
+    vec4 h = q.x < 1.0 ? left : right;
+    return !same(up, down) && !same(left, right) && same(v, h) ? h : c;
+}
+vec4 scale2(vec2 p, vec2 size) {
+    p = clamp(p, vec2(0.0), size * 2.0 - 1.0);
+    vec2 i = floor(p * 0.5);
+    return corner(pixel(i, size), pixel(i-vec2(0,1), size), pixel(i+vec2(0,1), size),
+                  pixel(i-vec2(1,0), size), pixel(i+vec2(1,0), size), mod(p, 2.0));
+}
+vec4 filtered(vec2 uv, vec3 setting) {
+    vec2 size = setting.xy;
+    if (setting.z < 2.0) return texture(u_tex, uv);
+    if (setting.z < 4.0) return scale2(floor(uv * size * 2.0), size);
+    vec2 p = floor(uv * size * 4.0);
+    vec2 i = floor(p * 0.5);
+    return corner(scale2(i, size), scale2(i-vec2(0,1), size), scale2(i+vec2(0,1), size),
+                  scale2(i-vec2(1,0), size), scale2(i+vec2(1,0), size), mod(p, 2.0));
+}
+
 void main()
 {
     vec2 uv = v_tc.xy / v_tc.z;
     vec4 c;
     if (INDEXED) {
-        float idx = floor(texture(u_tex, uv).r * 255.0 + 0.5);
+        float idx = floor(filtered(uv, pc.color.xyz).r * 255.0 + 0.5);
         if (pc.addMask.w > 0.5 && idx < 0.5) {
             discard;
         }
         c = vec4(texture(u_pal, vec2((idx + 0.5) / 256.0, 0.5)).rgb, 1.0);
     } else {
-        c = texture(u_tex, uv);
+        c = filtered(uv, pc.color.xyz);
         if (pc.addMask.w > 0.5 && c.a <= 0.0) {
             discard;
         }

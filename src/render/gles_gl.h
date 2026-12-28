@@ -26,6 +26,8 @@ typedef struct GlesSprite {
     float v[8];                 /* x, y of the 4 corners */
     float tc[12];               /* s, t, q of the 4 corners (texture2DProj) */
     int repeat_s;               /* wrap S: repeat (stretched quads) instead of clamp */
+    int pixel_filter;
+    int source_w, source_h;
     int linear;                 /* linear filtering instead of nearest */
     int mask;                   /* index 0 (or alpha 0) is transparent */
     float add[3];               /* PalFX: /255 */
@@ -60,6 +62,7 @@ int GlesGl_PaletteImage(unsigned int id, const void *rgba256);
  * Selects where to draw: texture tex (0: the window) of logical size w x h. For the window, w x h is the game size and
  * the view is letterboxed into the real window. Resets the scissor to the whole target.
  */
+void GlesGl_SetSamples(int samples);
 void GlesGl_SetTarget(unsigned int tex, int w, int h);
 void GlesGl_Scissor(int x1, int y1, int x2, int y2, int whole_target);   /* exclusive far edges */
 void GlesGl_Clear(float r, float g, float b);                            /* the whole target, no scissor */
@@ -99,6 +102,7 @@ typedef struct GlesGpuApi {
     void (*Blit)(unsigned int tex, float x, float y, float w, float h);
     int (*ReadTarget)(int w, int h, unsigned char *out);
     void (*Swap)(void);
+    void (*SetSamples)(int samples);
 } GlesGpuApi;
 
 extern const GlesGpuApi g_glesGpuApi;

@@ -843,9 +843,18 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
 
     /* sprites */
     if (Ini_GetString(def, "sprite", buf, sizeof(buf)) != 1 || buf[0] == '\0') {
-        return NULL;
+        goto asset_error;
     }
     Log_Printf("  Loading sff %s...", buf);
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (is_zip) {
+        c->sff = Sff_LoadCharacter(Stream_OpenZip(dir, buf));
+    } else {
+        Path_Join(buf, dir, path);
+        c->sff = File_GetType(path) == FILETYPE_PCX ? Sff_Load(path) :
+                 Sff_LoadCharacter(Stream_OpenFile(path, "rb"));
+    }
+#else
     if (is_zip) {
         Stream_ZipUnload(zs);
         Stream_ZipLoad(zs, buf);
@@ -855,26 +864,27 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
         Path_Join(buf, dir, path);
         c->sff = Sff_Load(path);
     }
+#endif
     if (c->sff == NULL) {
         Error_Printf("Can't load %s\n", buf);
-        return NULL;
+        goto asset_error;
     }
     Log_Printf("OK\n");
 
     /* animations; collision boxes are scaled from the character's localcoord */
     if (Ini_GetString(def, "anim", buf, sizeof(buf)) != 1 || buf[0] == '\0') {
-        return NULL;
+        goto asset_error;
     }
     Log_Printf("  Loading anim %s...", buf);
     zs = Char_OpenFile(is_zip, zs, dir, buf, path, "rt");
     if (zs == NULL) {
         Error_Printf("Could not open file: %s\n", buf);
-        return NULL;
+        goto asset_error;
     }
     ini = Ini_Parse(zs, mode);
     if (ini == NULL) {
         Error_Printf("Error reading in file: %s\n", buf);
-        return NULL;
+        goto asset_error;
     }
     {
         double q = g_gameCoord[0] / c->localcoord[0];
@@ -882,13 +892,13 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
         g_clsnScaleY = (float)(q * c->consts.yscale);
     }
     c->anim = Anim_Parse(ini);
-    if (c->anim == NULL) {
-        /* g_clsnScaleX/Y stay set */
-        Char_ReportError(buf, ini, debug);
-        return NULL;
-    }
     g_clsnScaleY = 1.0f;
     g_clsnScaleX = 1.0f;
+    if (c->anim == NULL) {
+        Char_ReportError(buf, ini, debug);
+        Ini_Free(ini);
+        goto asset_error;
+    }
     Ini_Free(ini);
     if (!is_zip) {
         Stream_Close(zs);
@@ -901,13 +911,22 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
         status = 0;
         if (Ini_GetString(def, "sound", buf, sizeof(buf)) == 1 && buf[0] != '\0') {
             Log_Printf("  Loading snd %s...", buf);
+#ifdef MUGEN_STREAM_SOUND
+            if (!is_zip) Path_Join(buf, dir, path);
+            c->snd = Snd_LoadCharacter(is_zip ? Stream_OpenZip(dir, buf) : Stream_OpenFile(path, "rb"), &status);
+            if (!c->snd) {
+                Error_Printf("Can't load %s\n", buf);
+                goto asset_error;
+            }
+            if (status == SND_ERR_IGNORED) Log_Printf("SND file loaded with errors: %s\n", buf);
+#else
             if (is_zip) {
                 Stream_ZipUnload(zs);
                 Stream_ZipLoad(zs, buf);
                 c->snd = Snd_Parse(zs, &status);
                 if (c->snd == NULL) {
                     Error_Printf("Can't load %s\n", buf);
-                    return NULL;
+                    goto asset_error;
                 }
                 if (status == 2) {
                     Log_Printf("SND file loaded with errors: %s\n", buf);
@@ -921,12 +940,13 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
                 ss = Stream_OpenFile(path, "rb");
                 if (ss == NULL) {
                     Error_Printf("Could not open file: %s\n", buf);
-                    return NULL;
+                    goto asset_error;
                 }
                 c->snd = Snd_Parse(ss, &status);
                 if (c->snd == NULL) {
                     Error_Printf("Can't load %s\n", buf);
-                    return NULL;
+                    Stream_Close(ss);
+                    goto asset_error;
                 }
                 if (status == 2) {
                     Log_Printf("SND file loaded with errors: %s\n", buf);
@@ -937,6 +957,7 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
                 Stream_Close(ss);
                 zs = NULL;
             }
+#endif
             Log_Printf("OK\n");
         }
     }
@@ -954,21 +975,22 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
         zs = Char_OpenFile(is_zip, zs, dir, buf, path, "rb");
         if (zs == NULL) {
             Error_Printf("Can't open %s\n", buf);
-            return NULL;
+            goto asset_error;
         }
         if (!Pal_ReadAct(zs, colors)) {
             Error_Printf("Can't load %s\n", buf);
-            return NULL;
+            goto asset_error;
         }
         if (!is_zip) {
             Stream_Close(zs);
             zs = NULL;
         }
         if (!Pal_Init(&pal, 0x100, colors, PAL_COPY)) {
-            return NULL;
+            goto asset_error;
         }
         if (!SpriteSet_AddPalette(c->sff, &pal, 1, i)) {
-            return NULL;
+            Pal_Free(&pal);
+            goto asset_error;
         }
         Log_Printf("(1,%i)", i);
     }
@@ -1016,6 +1038,11 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
     Ini_Free(def);
     Stream_Seek(s, tell, SEEK_SET);
     return c;
+asset_error:
+    if (zs && zs != s) Stream_Close(zs);
+    Ini_Free(def);
+    Char_Free(c);
+    return NULL;
 }
 
 /* ------------------------------------------------------------------ constants */

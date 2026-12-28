@@ -25,6 +25,13 @@
 int g_glesFull;
 
 static GlTex *s_sysTex[2];
+enum { STREAM_PALETTES = 32 };
+static struct {
+    GlTex *texture;
+    int count;
+    unsigned char colors[256 * 4];
+} s_streamPalettes[STREAM_PALETTES];
+static unsigned int s_nextStreamPalette;
 
 /* The GPU layer under this renderer: gles_gl.c (g_rendererGles) or vk_core.c (g_rendererVulkan, P8 V8.3/D-056). */
 static const GlesGpuApi *s_gpu = &g_glesGpuApi;
@@ -121,6 +128,26 @@ static unsigned int Gles_TexBytes(const void *tex)
     return ((const GlTex *)tex)->size;
 }
 
+static GlTex *Gles_StreamPalette(const Palette *pal)
+{
+    if (!pal->data || pal->count <= 0 || pal->count > 256) return NULL;
+    size_t size = (size_t)pal->count * 4;
+    for (int i = 0; i < STREAM_PALETTES; ++i)
+        if (s_streamPalettes[i].count == pal->count && !memcmp(s_streamPalettes[i].colors, pal->data, size))
+            return s_streamPalettes[i].texture;
+    unsigned int i = s_nextStreamPalette++ % STREAM_PALETTES;
+    s_streamPalettes[i].count = 0;
+    GlTex *tex = s_streamPalettes[i].texture;
+    if (!tex) s_streamPalettes[i].texture = tex = Gles_TexCreate();
+    if (!tex) return NULL;
+    unsigned char *colors = s_streamPalettes[i].colors;
+    memcpy(colors, pal->data, size);
+    memset(colors + size, 0, sizeof(s_streamPalettes[i].colors) - size);
+    if (!Gles_TexUploadPalette(tex, colors)) return NULL;
+    s_streamPalettes[i].count = pal->count;
+    return tex;
+}
+
 /* ---- render targets and clip ---- */
 
 static void Gles_ClipChanged(void)
@@ -149,6 +176,7 @@ static int Gles_TargetCreate(Sprite *spr, int depth, int w, int h)
     tex->w = w;
     tex->h = h;
     tex->size = (unsigned int)(w * h * 4);
+    tex->render_target = 1;
     return Sprite_Init(SPRITE_INIT_OWN, spr, SPRITE_FORMAT_TEXTURE, tex, 0x1C, w, h, depth, 0, 0);
 }
 
@@ -156,6 +184,8 @@ static int Gles_TargetBind(void *texture)
 {
     GlTex *tex = texture;
 
+    if (s_gpu->SetSamples)
+        s_gpu->SetSamples(g_game && g_renderTarget == g_game->render_target ? g_optExt.msaa : 0);
     s_gpu->SetTarget(tex->id, tex->w, tex->h);
     g_glBoundFramebuffer = 1;
     return 1;
@@ -222,6 +252,9 @@ static void Gles_Deinit(void)
             s_sysTex[i] = NULL;
         }
     }
+    for (i = 0; i < STREAM_PALETTES; ++i) Gles_TexFree(s_streamPalettes[i].texture);
+    memset(s_streamPalettes, 0, sizeof(s_streamPalettes));
+    s_nextStreamPalette = 0;
     s_gpu->Deinit();
 }
 
@@ -346,7 +379,11 @@ static void MUGEN_CDECL Gles_DrawSprite(SpriteSet *set, int sprite, const DrawPa
     }
     w = spr->w;
     h = spr->h;
-    if (spr->format == SPRITE_FORMAT_TEXTURE) {
+    if (spr->stream_image) {
+        const Sprite *cached = Sprite_StreamFetch(spr);
+        if (!cached) return;
+        tex = cached->pixels;
+    } else if (spr->format == SPRITE_FORMAT_TEXTURE) {
         tex = spr->pixels;
     } else {
         void *pixels = Sprite_GetPixels(set, sprite);
@@ -357,10 +394,15 @@ static void MUGEN_CDECL Gles_DrawSprite(SpriteSet *set, int sprite, const DrawPa
     }
     memset(&q, 0, sizeof(q));
     if (paletted) {
-        Palette *pal = SpriteSet_GetPaletteConverted(set, spr->pal_index);
+        Palette *pal = spr->stream_image ? SpriteSet_GetPalette(set, spr->pal_index) :
+                       SpriteSet_GetPaletteConverted(set, spr->pal_index);
 
+        if (!pal) return;
         if (pal->is_texture == 1) {
             pal_tex = pal->data;
+        } else if (spr->stream_image) {
+            pal_tex = Gles_StreamPalette(pal);
+            if (!pal_tex) return;
         } else {
             int n = pal->count;
             const void *colors = pal->is_texture == 0 ? pal->data : NULL;
@@ -493,7 +535,14 @@ static void MUGEN_CDECL Gles_DrawSprite(SpriteSet *set, int sprite, const DrawPa
         q.tc[9] = (float)(qq * ((c1 + 1.0 - c3x2) * 0.5));   q.tc[10] = 1.0f; q.tc[11] = qq;
     }
     q.repeat_s = special;
-    q.linear = !paletted;       /* RGBA sprites are filtered, indexed ones never (the palette lookup needs exact texels) */
+    /* Sample the original sprite grid, before world scaling and palette effects.
+     * Repeating/projective quads keep their existing sampler at the tile seam. */
+    if (!special && !tex->render_target && tex->w > 0 && tex->h > 0) {
+        q.source_w = tex->w;
+        q.source_h = tex->h;
+        q.pixel_filter = g_optExt.shaders;
+    }
+    q.linear = !paletted && !q.pixel_filter;
     (void)rgba32;
     s_gpu->DrawSprite(&q);
 }
@@ -690,32 +739,6 @@ static void Gles_Swap(void)
  * g_gfxPresent: clears the real window, draws the screen buffer (a texture target) over the game-size view (letterboxed
  * by the GL layer), lets g_gfxPrePresent draw over it, then flips.
  */
-/* Sample narrow strips away from HUD text. Only the margins pay for the
- * blur, with no readback or extra render target on either GPU backend. */
-static void Gles_Edge(unsigned tex, float x, float y, float w, float h, int vertical, int far_edge)
-{
-    if (w <= 0 || h <= 0) return;
-    GlesSprite q = {
-        .tex = tex, .linear = 1, .v = {x,y, x+w,y, x,y+h, x+w,y+h},
-        .mul = {.35f,.42f,.55f}, .colorbal = .65f, .srcmul = 1.f/9,
-        .blend = GLES_BLEND_CONST, .blend_dst = 1
-    };
-    for (int j = -1; j <= 1; ++j) {
-        for (int i = -1; i <= 1; ++i) {
-            for (int k = 0; k < 4; ++k) {
-                int along = vertical ? k/2 : k%2;
-                int across = vertical ? k%2 : k/2;
-                float u = (far_edge ? .98f : .08f) - .06f * across;
-                float v = .16f + .68f * along;
-                q.tc[k*3] = (vertical ? u : v) + i * .013f;
-                q.tc[k*3+1] = (vertical ? v : u) + j * .016f;
-                q.tc[k*3+2] = 1;
-            }
-            s_gpu->DrawSprite(&q);
-        }
-    }
-}
-
 static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
 {
     SpriteSet *target = g_renderTarget;
@@ -739,12 +762,6 @@ static void MUGEN_CDECL Gles_Present(SpriteSet *set, int sprite, float x, float 
         s_gpu->SetTarget(0, g_videoWidth, g_videoHeight);
         s_gpu->ClearWindow();
         unsigned tex = ((GlTex *)spr->pixels)->id;
-        if (g_optExt.shaders && (g_onlineQuickVs || g_androidAdaptScreen == FORMAT_SMART || g_androidAdaptScreen == FORMAT_19_5_9 || g_androidAdaptScreen == FORMAT_16_9)) {
-            Gles_Edge(tex, 0, 0, x, h, 1, 0);
-            Gles_Edge(tex, x+w, 0, g_videoWidth-x-w, h, 1, 1);
-            Gles_Edge(tex, 0, 0, w, y, 0, 0);
-            Gles_Edge(tex, 0, y+h, w, g_videoHeight-y-h, 0, 1);
-        }
         s_gpu->Blit(tex, x, y, w, h);
     }
     /* Keep the window pass open across the blit and the overlay. Rebinding
