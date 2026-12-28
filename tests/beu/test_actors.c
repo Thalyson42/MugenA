@@ -28,6 +28,17 @@ static void TestEnemyDef(void)
     CHECK(e.type == BEU_TYPE_BOSS && !strcmp(e.display, "Chefe") && e.score == 500 && e.aggression == 80 && e.range_x == 50 && e.range_z == 20);
     CHECK(e.token == 0 && !strcmp(e.drop_item, "turkey") && e.drop_chance == 60 && e.spawn_anim == 5000 && e.lifebar == BEU_LIFEBAR_BOSS);
 
+    CHECK(e.attack_btn == 0 && e.grab_btn == 1 && e.grab_chance == 0);     /* defaults of the boss above: attack a, grab b, no grabs */
+    const char *btn = "[BeatEmUp]\nattack = X\ngrab = c, 40\n";
+    BeuDiag_Clear(d);
+    CHECK(BeuEnemy_Parse(&e, btn, strlen(btn), "b.def", d) && d->errors == 0 && e.attack_btn == 3 && e.grab_btn == 2 && e.grab_chance == 40);
+    const char *btn2 = "[BeatEmUp]\nattack = q\ngrab = b, 150\n";
+    BeuDiag_Clear(d);
+    CHECK(!BeuEnemy_Parse(&e, btn2, strlen(btn2), "b2.def", d) && Has(d, BEU_ERROR, 2, "attack") && Has(d, BEU_ERROR, 3, "grab"));
+    const char *btn3 = "[BeatEmUp]\ngrab = z\n";
+    BeuDiag_Clear(d);
+    CHECK(BeuEnemy_Parse(&e, btn3, strlen(btn3), "b3.def", d) && e.grab_btn == 5 && e.grab_chance == 100);   /* the chance defaults to always */
+
     const char *bad = "[BeatEmUp]\ntype = monster\naggression = 101\nattack.range = 5\ndrop = apple, 120\nlifebar = huge\nscor = 3\n";
     BeuDiag_Clear(d);
     CHECK(!BeuEnemy_Parse(&e, bad, strlen(bad), "bad.def", d));
@@ -78,6 +89,42 @@ static void TestBrain(void)
         if (pressed && !BeuTokens_Held(&t, 5) && released_at < 0) released_at = tick;
     }
     CHECK(pressed >= 2 && released_at > 0);
+
+    /* grabs: with a chance, from close by only; the attack key is not pressed then */
+    {
+        int grabs, attacks, far_grabs;
+        unsigned r = 11;
+        BeuTokens_Init(&t, 1);
+        BeuAi_Init(&b);
+        grabs = attacks = 0;
+        for (int tick = 0; tick < 300; ++tick) {
+            View(&v, 195, 0, 200, 0); v.grab_chance = 100;      /* 5 away: inside two thirds of the range (20) */
+            v.can_act = !(b.mode == BEU_AI_ATTACK && b.timer < 10);
+            BeuAi_Think(&b, &t, 5, &v, &r, &o);
+            if (o.keys & BEU_K_GRAB) ++grabs;
+            if (o.keys & BEU_K_ATTACK) ++attacks;
+        }
+        CHECK(grabs >= 2 && attacks == 0);
+        BeuAi_Init(&b);
+        far_grabs = attacks = 0;
+        for (int tick = 0; tick < 300; ++tick) {
+            View(&v, 175, 0, 200, 0); v.grab_chance = 100;      /* 25 away: in attack range, too far to grab */
+            v.can_act = !(b.mode == BEU_AI_ATTACK && b.timer < 10);
+            BeuAi_Think(&b, &t, 5, &v, &r, &o);
+            if (o.keys & BEU_K_GRAB) ++far_grabs;
+            if (o.keys & BEU_K_ATTACK) ++attacks;
+        }
+        CHECK(far_grabs == 0 && attacks >= 2);
+        BeuAi_Init(&b);
+        grabs = 0;
+        for (int tick = 0; tick < 300; ++tick) {
+            View(&v, 195, 0, 200, 0);                           /* chance 0: never */
+            v.can_act = !(b.mode == BEU_AI_ATTACK && b.timer < 10);
+            BeuAi_Think(&b, &t, 5, &v, &r, &o);
+            if (o.keys & BEU_K_GRAB) ++grabs;
+        }
+        CHECK(grabs == 0);
+    }
 
     /* two attack tokens, four enemies in range: never more than two attack at once, and everybody attacks eventually */
     {

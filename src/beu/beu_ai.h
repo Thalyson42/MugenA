@@ -16,7 +16,7 @@
 #define BEU_AI_MAX_HEROES 4
 
 /* Keys the brain asks for. Directions are absolute (screen): right is +x, up walks away from the camera (-z). */
-enum { BEU_K_RIGHT = 1, BEU_K_LEFT = 2, BEU_K_UP = 4, BEU_K_DOWN = 8, BEU_K_ATTACK = 16 };
+enum { BEU_K_RIGHT = 1, BEU_K_LEFT = 2, BEU_K_UP = 4, BEU_K_DOWN = 8, BEU_K_ATTACK = 16, BEU_K_GRAB = 32 };
 
 enum { BEU_AI_APPROACH = 0, BEU_AI_CIRCLE, BEU_AI_ATTACK, BEU_AI_RECOVER };
 
@@ -29,6 +29,7 @@ typedef struct BeuAiBrain {
     int strafe_dir;                 /* -1, 0, +1 in z */
     int strafe_left;                /* ticks left on the current strafe decision */
     int has_token;
+    int grab;                       /* the attack being made is a grab */
 } BeuAiBrain;
 
 typedef struct BeuTokens {
@@ -44,6 +45,7 @@ typedef struct BeuAiView {
     int range_x, range_z;           /* attack range */
     int aggression;                 /* 0..100 */
     int uses_token;
+    int grab_chance;                /* 0..100: percent of attacks that are grabs (0 = never) */
 } BeuAiView;
 
 typedef struct BeuAiOut {

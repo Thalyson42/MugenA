@@ -23,6 +23,9 @@ typedef struct BeuEnemyDef {
     int drop_chance;                /* 0..100 */
     int lifebar;                    /* BEU_LIFEBAR_* */
     int spawn_anim;                 /* animation played on arrival, -1 = none */
+    int attack_btn;                 /* button of its normal attack: 0..5 = a, b, c, x, y, z (default a) */
+    int grab_btn;                   /* button of its grab, same numbering (default b) */
+    int grab_chance;                /* 0..100: percent of its attacks that are grabs (default 0) */
 } BeuEnemyDef;
 
 void BeuEnemy_Default(BeuEnemyDef *e);

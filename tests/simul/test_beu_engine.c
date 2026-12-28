@@ -137,6 +137,22 @@ int main(void)
     b->pos.z = 10.5;              CHECK(!Beu_PushZOk(a, b));
     CHECK(Beu_ProjProjZOk(0, 10) && !Beu_ProjProjZOk(0, 11));
 
+    /* a grab (throw attribute) needs the bodies in the same lane as well: half depth 5 each, so up to 10 apart */
+    a->pos.z = 10;
+    b->pos.z = 14; CHECK(Beu_ThrowZOk(a, b));              /* in the attack range (8..16) and the lanes overlap */
+    b->pos.z = 16; CHECK(Beu_ThrowZOk(a, b));
+    b->pos.z = 20.5; CHECK(!Beu_HitZOk(a, b) && !Beu_ThrowZOk(a, b));
+    {
+        Player *w = mk(3, 1, 100, 0);
+        w->data = &cd;
+        w->pos.z = 0;
+        b->pos.z = 11;                                     /* the target is 11 lanes away: out of the bodies' reach */
+        CHECK(!Beu_PushZOk(w, b) && !Beu_ThrowZOk(w, b));
+    }
+    Beu_SetActive(0);
+    CHECK(Beu_ThrowZOk(a, b));                             /* the mode off: nothing is checked */
+    Beu_SetActive(1);
+
     /* draw order, far to near; ties by index */
     Player *p3 = mk(3, 1, 0, 5), *p4 = mk(4, 2, 0, -5);
     a->pos.z = 5; b->pos.z = 20;

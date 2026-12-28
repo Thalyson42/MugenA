@@ -1898,6 +1898,7 @@ static int run_bindtotarget(Player *p, StateCtrl *sc)
     off = oy;
     p->pos.y = Player_FromLocalCoord(p, y) + off + t->pos.y;
     e->bind_y = Ftol(-(Player_FromLocalCoord(p, y) + off));
+    if (Beu_IsActive()) p->pos.z = t->pos.z;        /* beat 'em up: it joins the target's lane */
     return 0;
 }
 
@@ -1984,6 +1985,13 @@ static int run_targets(Player *p, StateCtrl *sc)
                     t->vel.y = Player_FromLocalCoord(p, y);
                 } else {
                     t->vel.y = Player_FromLocalCoord(p, y) + t->vel.y;
+                }
+            }
+            if (Beu_IsActive()) {                   /* beat 'em up: the depth component */
+                float z = Expr_EvalFloat(p, &sc->arg[5]);
+                if (z != -FLT_MAX) {
+                    if (sc->type == SCTRL_TARGETVELSET) t->vel.z = Player_FromLocalCoord(p, z);
+                    else t->vel.z = Player_FromLocalCoord(p, z) + t->vel.z;
                 }
             }
             break;

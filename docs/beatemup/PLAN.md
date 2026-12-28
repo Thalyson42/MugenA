@@ -1,7 +1,7 @@
 # Modo Beat 'em Up: plano de implementação
 
 Branch: `beat-em-up`, criada a partir de `feature/smart-fit` (c845d32).
-Estado: etapas 0, 1, 2, 3, 4 e 5 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
+Estado: etapas 0, 1, 2, 3, 4, 5 e 6 implementadas (ver [FORMAT.md](FORMAT.md)); o resto é plano. Tudo abaixo vem da leitura do código atual e deve ser
 validado quando cada etapa for implementada. Referências a arquivos e funções são do repositório hoje.
 
 ## 1. Objetivo e princípios

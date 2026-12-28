@@ -36,6 +36,8 @@ int Beu_HitZAt(const struct Player *att, double tz);
 /* A projectile of `owner` at depth pz can reach tgt. */
 int Beu_ProjZOk(const struct Player *owner, double pz, const struct Player *tgt);
 /* Two bodies are close enough in depth to push each other. */
+/* A grab (a HitDef with a throw attribute): the usual attack range and also overlapping bodies in depth. */
+int Beu_ThrowZOk(const struct Player *att, const struct Player *tgt);
 int Beu_PushZOk(const struct Player *a, const struct Player *b);
 /* Two projectiles (depths za, zb) can collide. */
 int Beu_ProjProjZOk(double za, double zb);

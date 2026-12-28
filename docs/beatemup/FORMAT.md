@@ -3,7 +3,7 @@
 Este arquivo descreve o que o motor **já lê**. O plano completo está em [PLAN.md](PLAN.md). Cada etapa acrescenta aqui os
 arquivos que passa a ler. Versão do formato: `beuversion = 1`.
 
-Estado: etapas 0 a 5. O jogo lê pacotes, fases, inimigos, itens, armas e props, e tem o fluxo do modo (menu, vidas, continues,
+Estado: etapas 0 a 6. O jogo lê pacotes, fases, inimigos, itens, armas e props, e tem o fluxo do modo (menu, vidas, continues,
 fim de fase). A HUD ainda é provisória.
 
 **Nada disso foi visto rodando.** Os testes de host cobrem as regras e os ganchos com dados simulados. Não foi testado em
@@ -152,7 +152,7 @@ Fora do modo nada disso muda: `z` continua sendo ignorado nos controladores e re
 ### Estados comuns do modo: `data/MugenA/beu_common.cns`
 
 Carregado só no modo, depois dos estados do personagem e antes do `common1.cns`: o que o personagem define vence, e o arquivo vence
-o `common1.cns`. Números 6900 a 6999 são reservados. Hoje há o estado **6900** (andar em 8 direções, usando
+o `common1.cns`. Números 6900 a 6999 são reservados. Há os estados **6950 a 6952** (vítima de agarrão, ver "Agarrões") e o **6900** (andar em 8 direções, usando
 `holdfwd/holdback/holdup/holddown` do `.cmd`). O personagem entra nele a partir do estado -1; o trecho está no comentário do arquivo.
 Sem `walk.up/down` o personagem anda em profundidade a 60% da velocidade para frente.
 
@@ -297,7 +297,9 @@ aggression = 50                  ; 0 a 100: ataca mais cedo e mais vezes
 attack.range = 30, 12            ; x, z (em unidades de 320 de largura) de onde ele ataca
 token = 1                        ; 1: só ataca com uma ficha de ataque (padrão; 0 em props)
 drop = apple, 25                 ; item e chance em % (etapa 4); o drop da onda vale no lugar do do inimigo
-lifebar = small                  ; small, boss, none (barra: etapa 5)
+lifebar = small                  ; small, boss, none (ver "Chefes", etapa 6)
+attack = a                       ; botão do ataque normal (etapa 6)
+grab = b, 30                     ; botão e chance (%) do agarrão do inimigo (etapa 6)
 spawn.anim = 5000                ; animação ao chegar (ainda não executada)
 ```
 
@@ -420,6 +422,100 @@ determinístico (só inteiros). O item aparece onde o inimigo caiu, no chão.
 - `anim.prefix` do plano não foi feito: a troca de animações ao empunhar fica por conta do `.cns` (use `WeaponID`).
 - Nada disso foi testado em um jogo de verdade nem em aparelho; só testes de host e o parser real de estados.
 - Pontos: `Beu_Actors_Score()` (inimigos) e `Beu_World_Score()` (itens e props) estão separados; o HUD e o fluxo (etapa 5) os somam.
+
+## Agarrões e chefes, etapa 6
+
+### Agarrões (throws)
+
+Um agarrão é um agarrão comum do MUGEN: um `HitDef` com atributo de throw (`attr = S, NT`, `p1stateno`, `p2stateno`, ...), mais
+`TargetBind`, `TargetLifeAdd`, `TargetState` e `TargetVelSet` nos estados de quem agarra. O que o modo muda:
+
+- **Mesma faixa.** Um golpe comum acerta quem está na profundidade do ataque (`attack.z.width`). Um agarrão exige isso **e** que os
+  corpos se sobreponham em z (`|z1 - z2| <= bodydepth * 2`): não se agarra quem está em outra faixa.
+- **Preso fica na faixa de quem prende.** Enquanto o `TargetBind` vale, o alvo assume o z de quem agarra (e a velocidade, z incluído).
+  `BindToTarget` faz o inverso: quem se prende vai para o z do alvo.
+- **`TargetVelSet` e `TargetVelAdd` aceitam `z =`** (no modo), para arremessar o alvo também em profundidade.
+- Um agarrão entre dois heróis ou dois inimigos segue as regras de time do `HitDef` (`affectteam`), como sempre.
+
+**Estados da vítima** em `beu_common.cns` (6950 a 6952), para quem não quer escrever os seus. Usam as animações de dano que todo
+personagem MUGEN já tem (5000, 5030 ou 5020, 5170) e caem em 5000 se faltarem:
+
+| Estado | Para quê |
+| --- | --- |
+| `6950` preso | `p2stateno = 6950` no `HitDef` do agarrão. Sem controle; se ninguém solta, sai sozinho depois de 180 quadros. Vida 0 vai para 5150. |
+| `6951` arremessado | `TargetState = 6951` e `TargetVelSet x, y, z`. No ar, com a gravidade do personagem; pousa em 6952. |
+| `6952` caído | Fica deitado 40 quadros e levanta (5120); sem vida, 5150. |
+
+Receita mínima de quem agarra (os números de estado e de animação são do autor):
+
+```ini
+[Statedef 800]                       ; agarrar
+type = S
+movetype = A
+physics = S
+anim = 800
+[State 800, grab]
+type = HitDef
+trigger1 = Time = 0
+attr = S, NT
+hitflag = M
+p2stateno = 6950
+p2getp1state = 0
+p1stateno = 801
+guard.dist = 0
+[State 801, hold]
+type = TargetBind
+trigger1 = 1
+pos = 22, 0
+[State 801, hit]
+type = TargetLifeAdd
+trigger1 = AnimElem = 3
+value = -40
+[State 801, throw]
+type = TargetState
+trigger1 = AnimElem = 5
+value = 6951
+[State 801, throw vel]
+type = TargetVelSet
+trigger1 = AnimElem = 5
+x = 7
+y = -6
+z = 0
+```
+
+### Inimigos que agarram
+
+No `[BeatEmUp]` do inimigo:
+
+```ini
+attack = a                      ; botão do ataque normal: a, b, c, x, y ou z (padrão a)
+grab = b, 30                    ; botão do agarrão e chance (padrão: nenhum agarrão; a chance, quando só o botão é dado, é 100)
+```
+
+Ao decidir atacar, o cérebro faz um agarrão com a `chance` % **se** estiver a menos de dois terços do alcance em x (`attack.range`);
+senão faz o ataque normal. O inimigo segura o botão por 2 quadros; o `.cmd` e os estados do personagem fazem o resto (o agarrão do
+inimigo é um throw comum e precisa de um comando nesse botão).
+
+### Chefes
+
+Um chefe é um inimigo com `type = boss`: o `lifebar` dele passa a ser `boss` e o `token` continua 1 (use `token = 0` se ele
+deve atacar sem esperar ficha). As fases do chefe ficam no `.cns` dele (`Life < metade` e semelhantes), como em qualquer personagem.
+Para marcar o fim da fase, use um evento com `NumEnemy(nome) = 0` e `endlevel`/`cinematic`, como antes.
+
+**Barras de vida** (provisórias, desenhadas pelo modo, no alto da tela, centralizadas):
+
+- `lifebar = boss`: barra larga e vermelha com o nome, enquanto o chefe está em campo.
+- `lifebar = small` (padrão dos inimigos): barra pequena laranja do **último inimigo acertado**, por 3 segundos.
+- `lifebar = none`: sem barra.
+- O nome é o `name` do `[BeatEmUp]`, ou o `displayname` do personagem.
+
+Limites desta etapa:
+
+- Não há "estado de chefe" no motor: nada de fase de vida embutida, intro de chefe ou música de chefe (o `bgm` ainda só vai ao log).
+- A barra de vida do herói continua a da luta do motor.
+- Agarrões de herói dependem do `.cmd` e dos estados do próprio personagem; não há botão de agarrar nos estados comuns.
+- Nada disso rodou em jogo: só testes de host (regras de z, cérebro, leitura do `.def`, barras e botões do inimigo) e a leitura dos
+  estados de `beu_common.cns` pelo parser real.
 
 ## Fluxo do modo, etapa 5
 

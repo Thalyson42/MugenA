@@ -142,6 +142,12 @@ int Beu_PushZOk(const Player *a, const Player *b)
     return BeuDepth_BodiesOverlap(a->pos.z, b->pos.z, d, d);
 }
 
+int Beu_ThrowZOk(const Player *att, const Player *tgt)
+{
+    if (!Beu_IsActive()) return 1;
+    return Beu_HitZOk(att, tgt) && Beu_PushZOk(att, tgt);   /* a grab needs the bodies in the same lane */
+}
+
 int Beu_ProjProjZOk(double za, double zb)
 {
     double d = Beu_Depth()->body_depth;

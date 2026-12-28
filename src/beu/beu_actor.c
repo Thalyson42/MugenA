@@ -35,6 +35,9 @@ static struct {
     int score;
     int logged_door;
     const BeuLevel *lv;
+    int tick;
+    int last_life[BEU_POOL_SLOTS];  /* life at the previous tick, to notice who was hit */
+    int hit_slot, hit_tick;         /* the enemy hit most recently (-1 none) and when */
 } S;
 
 static int s_no_keys[KEY_COUNT];
@@ -308,6 +311,7 @@ int Beu_Actors_Build(const BeuLevel *lv, const char *pack_dir, int max_alive)
         }
     }
     S.built = 1;
+    S.hit_slot = -1;
     Log_Printf("BeatEmUp: %d tipo(s) de inimigo, %d ator(es) reservados nos slots %d a %d\n", S.kind_count, S.pool.slot_count, S.lo, S.hi);
     return 1;
 too_many:
@@ -409,6 +413,7 @@ static void Spawn(const BeuSpawnCmd *c)
     if (best >= 0) p->facing = g->players[best]->pos.x >= p->pos.x ? 1 : -1;
     else p->facing = p->pos.x > (g->screen_left + g->screen_right) * 0.5 ? -1 : 1;
     Players_SetActive(idx, 1);
+    S.last_life[c->slot] = p->life;
 }
 
 /* ---- per tick ---- */
@@ -420,10 +425,13 @@ void Beu_Actors_Tick(void)
     BeuPoolOut out;
     int s, i;
     if (!S.built || S.pool.slot_count == 0) return;
+    S.tick++;
     for (s = 0; s < S.pool.slot_count; ++s) {
         BeuPoolSlot *sl = &S.pool.slot[s];
         Player *p = S.pl[s];
         if (sl->state != BEU_SLOT_ALIVE || p == NULL) continue;
+        if (p->life < S.last_life[s]) { S.hit_slot = s; S.hit_tick = S.tick; }
+        S.last_life[s] = p->life;
         if (IsDown(p)) {
             if (sl->dead_ticks == 0) {
                 const BeuEnemyDef *def = &S.kind[sl->kind].def;
@@ -461,6 +469,31 @@ int Beu_Actors_NumEnemy(const char *name)
 
 int Beu_Actors_Score(void) { return S.score; }
 
+#define BAR_SHOW_TICKS 180
+
+int Beu_Actors_Bars(BeuBar *out, int max)
+{
+    int s, n = 0;
+    if (!S.built) return 0;
+    for (s = 0; s < S.pool.slot_count && n < max; ++s) {
+        const BeuPoolSlot *sl = &S.pool.slot[s];
+        const Player *p = S.pl[s];
+        const BeuEnemyDef *def;
+        int boss;
+        if (sl->state != BEU_SLOT_ALIVE || p == NULL || !p->active) continue;
+        def = &S.kind[sl->kind].def;
+        boss = def->lifebar == BEU_LIFEBAR_BOSS;
+        if (def->lifebar == BEU_LIFEBAR_NONE) continue;
+        if (!boss && !(S.hit_slot == s && S.tick - S.hit_tick < BAR_SHOW_TICKS)) continue;
+        snprintf(out[n].name, sizeof out[n].name, "%s", def->display[0] ? def->display : p->data->displayname);
+        out[n].life = p->life < 0 ? 0 : p->life;
+        out[n].max = p->life_max < 1 ? 1 : p->life_max;
+        out[n].boss = boss;
+        ++n;
+    }
+    return n;
+}
+
 /* ---- the brain feeding the input ---- */
 
 static void Hold(InputBuf *in, int key, int want)
@@ -484,7 +517,7 @@ int Beu_Actor_Tick(Player *p)
     p->movecamera_x = 0;
     p->movecamera_y = 0;
     if (!p->active || S.pool.slot[s].state != BEU_SLOT_ALIVE) return 1;
-    if (IsDown(p)) { Hold(&p->input, KEY_RIGHT, 0); Hold(&p->input, KEY_LEFT, 0); Hold(&p->input, KEY_JUMP, 0); Hold(&p->input, KEY_CROUCH, 0); Hold(&p->input, KEY_A, 0); return 1; }
+    if (IsDown(p)) { Hold(&p->input, KEY_RIGHT, 0); Hold(&p->input, KEY_LEFT, 0); Hold(&p->input, KEY_JUMP, 0); Hold(&p->input, KEY_CROUCH, 0); Hold(&p->input, KEY_A, 0); Hold(&p->input, KEY_B, 0); Hold(&p->input, KEY_C, 0); Hold(&p->input, KEY_X, 0); Hold(&p->input, KEY_Y, 0); Hold(&p->input, KEY_Z, 0); return 1; }
     kd = &S.kind[S.pool.slot[s].kind];
     memset(&v, 0, sizeof v);
     v.x = (int)p->pos.x;
@@ -501,6 +534,7 @@ int Beu_Actor_Tick(Player *p)
     v.range_z = (int)(kd->def.range_z * Scale());
     v.aggression = kd->def.aggression;
     v.uses_token = kd->def.token;
+    v.grab_chance = kd->def.grab_chance;
     BeuAi_Think(&S.pool.slot[s].brain, &S.pool.tokens, s, &v, &S.pool.rng, &o);
     keys = o.keys;
     /* the buffer holds directions relative to the facing: RIGHT = forward, LEFT = back */
@@ -509,7 +543,15 @@ int Beu_Actor_Tick(Player *p)
     Hold(&p->input, KEY_LEFT, (keys & (BEU_K_RIGHT | BEU_K_LEFT) & ~fwd) != 0);
     Hold(&p->input, KEY_JUMP, (keys & BEU_K_UP) != 0);        /* up = away from the camera */
     Hold(&p->input, KEY_CROUCH, (keys & BEU_K_DOWN) != 0);
-    Hold(&p->input, KEY_A, (keys & BEU_K_ATTACK) != 0);
+    {
+        /* the attack and grab keys are buttons of the author's choosing; each one is held or released, never left over */
+        static const int button[6] = { KEY_A, KEY_B, KEY_C, KEY_X, KEY_Y, KEY_Z };
+        int b;
+        for (b = 0; b < 6; ++b) {
+            int want = (b == kd->def.attack_btn && (keys & BEU_K_ATTACK) != 0) || (b == kd->def.grab_btn && (keys & BEU_K_GRAB) != 0);
+            Hold(&p->input, button[b], want);
+        }
+    }
     return 1;
 }
 

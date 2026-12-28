@@ -21,7 +21,7 @@ static CharData cd;
 
 static const char *THUG =
     "[Info]\nname = \"Thug\"\n[Files]\ncmd = thug.cmd\n"
-    "[BeatEmUp]\ntype = enemy\nscore = 100\naggression = 100\nattack.range = 30, 12\ndrop = apple, 100\n";
+    "[BeatEmUp]\ntype = enemy\nname = \"Thug\"\nscore = 100\naggression = 100\nattack.range = 30, 12\ndrop = apple, 100\n";
 
 static const char *LEVEL =
     "[Level]\nstage = s.def\n"
@@ -119,6 +119,16 @@ int main(void)
     CHECK(Beu_Actors_NumEnemy(NULL) == 3);
     CHECK(g->players[19]->pos.x > 320 && g->players[20]->pos.x > 320);   /* both from wave 1.1, on the right; wave 1.2's (left) waits for a slot */
 
+    /* the enemy hit last gets a small bar; a boss bar is only for bosses */
+    g->players[19]->life = 400;
+    Frame();
+    {
+        BeuBar bar[4];
+        int n = Beu_Actors_Bars(bar, 4);
+        CHECK(n == 1 && !bar[0].boss && bar[0].life == 400 && bar[0].max == 1000 && !strcmp(bar[0].name, "Thug"));
+    }
+    g->players[19]->life = 1000;
+
     /* the hero reaches one: kill it. Its score counts, it lies on the floor, then leaves and its slot is reused */
     g->players[20]->life = 0;
     g->players[20]->alive = 0;
@@ -166,6 +176,45 @@ int main(void)
     /* a level that spawns nothing needs no actors */
     g_stub_default_text = "[Level]\nstage = s.def\n[Section 1]\nbound = 0, 100\n";
     CHECK(Beu_Run_Start("other.def") && Beu_Actors_Ready() && Beu_Actors_NumEnemy(NULL) == 0 && !Beu_Actor_Reserved(20));
+    Beu_Run_Stop();
+
+    /* a boss: its own bar from the moment it is there, its own buttons for attack and grab */
+    Stubs_AddFile("beatemup/demo/enemies/chief/chief.def",
+                  "[Info]\nname = Chief\n[Files]\ncmd = chief.cmd\n[BeatEmUp]\ntype = boss\nname = \"Big Boss\"\nattack = x\ngrab = c, 100\n"
+                  "token = 0\naggression = 100\nattack.range = 30, 12\n");
+    g_stub_default_text = "[Level]\nstage = s.def\n[Section 1]\nlock = 1\n[Wave 1.1]\nspawn = chief, 1, 1\nfrom = right\n"
+                          "[Section 2]\nlock = 0\nbound = 0, 1000\nnext = 0\n";
+    CHECK(Beu_Run_Start("beatemup/demo/levels/boss.def") && Beu_Actors_Ready());
+    Frame();
+    {
+        BeuBar bar[4];
+        Player *boss = NULL;
+        int i, n, grabs = 0, attacks = 0;
+        for (i = 9; i <= 20; ++i) if (g->players[i]->active && Beu_Actor_IsActor(g->players[i])) boss = g->players[i];
+        CHECK(boss != NULL);
+        n = Beu_Actors_Bars(bar, 4);
+        CHECK(n == 1 && bar[0].boss && !strcmp(bar[0].name, "Big Boss") && bar[0].life == 1000 && bar[0].max == 1000);
+        boss->life = 250;
+        n = Beu_Actors_Bars(bar, 4);
+        CHECK(n == 1 && bar[0].life == 250);
+        g_stub_rects = 0;
+        Beu_Run_DrawHud();
+        CHECK(g_stub_rects >= 2);                       /* the bar's frame and its fill */
+        boss->life = 1000;
+        hero->pos.x = boss->pos.x - 12;                 /* next to it: a grab is allowed */
+        hero->pos.z = boss->pos.z;
+        for (i = 0; i < 400; ++i) {
+            Frame();
+            hero->pos.x = boss->pos.x - 12;
+            if (boss->input.keys[KEY_C]) ++grabs;
+            if (boss->input.keys[KEY_X]) ++attacks;
+            CHECK(!boss->input.keys[KEY_A] && !boss->input.keys[KEY_B]);
+        }
+        CHECK(grabs > 0 && attacks == 0);               /* grab chance 100: the grab button, never the attack button */
+        boss->life = 0; boss->alive = 0;
+        Frame();
+        CHECK(Beu_Actors_Bars(bar, 4) == 1);            /* still lying there */
+    }
     Beu_Run_Stop();
 
     Beu_SetActive(0);

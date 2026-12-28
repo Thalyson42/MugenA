@@ -73,3 +73,82 @@ type = ChangeState
 trigger1 = command != "holdfwd" && command != "holdback" && command != "holdup" && command != "holddown"
 value = 0
 ctrl = 1
+
+;---------------------------------------------------------------------------
+; Grabs: states for whoever is grabbed (6950-6952). The grabber's own states make the grab: a HitDef with a throw
+; attribute (hitflag and attr = S, NT or similar) and p2stateno = 6950, then TargetBind to hold the victim in front,
+; TargetLifeAdd for damage and, at the end, TargetState = 6951 with TargetVelSet (x, y, z) to throw it.
+; In the mode a grab only connects when both bodies are in the same lane (z), and a held victim keeps the grabber's z.
+; These states use the character's own get-hit animations (5000, 5030 or 5020, 5170) and fall back to 5000.
+;---------------------------------------------------------------------------
+
+; 6950: held. The victim is helpless while the grabber binds it. If nobody lets go, it gets out by itself after
+; 180 ticks, so a grab that was never released cannot lock the game.
+[Statedef 6950]
+type = S
+movetype = H
+physics = N
+ctrl = 0
+velset = 0, 0
+
+[State 6950, anim]
+type = ChangeAnim
+trigger1 = Time = 0
+value = ifelse(SelfAnimExist(5000), 5000, 0)
+
+[State 6950, ko]
+type = ChangeState
+trigger1 = Life <= 0
+value = 5150
+
+[State 6950, release]
+type = ChangeState
+trigger1 = Time >= 180
+value = 0
+ctrl = 1
+
+; 6951: thrown. In the air with the speed the grabber gave (TargetVelSet); lands in 6952.
+[Statedef 6951]
+type = A
+movetype = H
+physics = A
+ctrl = 0
+
+[State 6951, anim]
+type = ChangeAnim
+trigger1 = Time = 0
+value = ifelse(SelfAnimExist(5030), 5030, ifelse(SelfAnimExist(5020), 5020, 5000))
+
+[State 6951, land]
+type = ChangeState
+trigger1 = Vel Y > 0
+trigger1 = Pos Y >= 0
+value = 6952
+
+; 6952: on the ground after a throw. Lies a moment, then gets up (5120) or stays down when out of life (5150).
+[Statedef 6952]
+type = L
+movetype = H
+physics = N
+ctrl = 0
+velset = 0, 0
+
+[State 6952, ground]
+type = PosSet
+trigger1 = Time = 0
+y = 0
+
+[State 6952, anim]
+type = ChangeAnim
+trigger1 = Time = 0
+value = ifelse(SelfAnimExist(5170), 5170, 5000)
+
+[State 6952, ko]
+type = ChangeState
+trigger1 = Life <= 0
+value = 5150
+
+[State 6952, get up]
+type = ChangeState
+trigger1 = Time >= 40
+value = 5120

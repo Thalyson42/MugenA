@@ -29,6 +29,14 @@ int Beu_Actors_NumEnemy(const char *name);
 /* Points earned so far. */
 int Beu_Actors_Score(void);
 
+/* The life bars to draw: every living boss (lifebar = boss) and, for a few seconds, the enemy hit last (lifebar = small). */
+typedef struct BeuBar {
+    char name[BEU_NAME];
+    int life, max;
+    int boss;
+} BeuBar;
+int Beu_Actors_Bars(BeuBar *out, int max);
+
 /* The lowest player index the enemies took; player_slots + 1 when there are none. The world objects (beu_world.c) go below it. */
 int Beu_Actors_LowSlot(void);
 /* Slot helpers shared with beu_world.c: the palette mask of a slot, and a slot given back to the helper range. */

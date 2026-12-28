@@ -14,6 +14,19 @@ void BeuEnemy_Default(BeuEnemyDef *e)
     e->token = 1;
     e->lifebar = BEU_LIFEBAR_SMALL;
     e->spawn_anim = -1;
+    e->attack_btn = 0;
+    e->grab_btn = 1;
+    e->grab_chance = 0;
+}
+
+/* "a".."c", "x".."z" (any case) -> 0..5, or -1 */
+static int ButtonIndex(const char *s)
+{
+    static const char names[] = "abcxyz";
+    const char *f;
+    if (!s[0] || s[1]) return -1;
+    f = strchr(names, s[0] | 0x20);
+    return f && *f ? (int)(f - names) : -1;
 }
 
 static int ReadInt(BeuIni *ini, int g, const char *key, int lo, int hi, int *dst, const char *file, BeuDiag *diag)
@@ -31,7 +44,7 @@ static int ReadInt(BeuIni *ini, int g, const char *key, int lo, int hi, int *dst
 
 int BeuEnemy_Parse(BeuEnemyDef *e, const char *text, size_t len, const char *file, BeuDiag *diag)
 {
-    static const char *const known[] = { "type", "name", "score", "ai", "aggression", "attack.range", "token", "drop", "lifebar", "spawn.anim", NULL };
+    static const char *const known[] = { "type", "name", "score", "ai", "aggression", "attack.range", "token", "drop", "lifebar", "spawn.anim", "attack", "grab", NULL };
     static const char *const types[] = { "enemy", "boss", "player", "prop", NULL };
     static const char *const bars[] = { "small", "boss", "none", NULL };
     BeuIni ini;
@@ -64,6 +77,22 @@ int BeuEnemy_Parse(BeuEnemyDef *e, const char *text, size_t len, const char *fil
         if (n != 2 || !Beu_ParseInt(part[0], &x) || !Beu_ParseInt(part[1], &z) || x < 1 || x > 400 || z < 0 || z > 200)
             BeuDiag_Add(diag, BEU_ERROR, file, en->line, "attack.range: use \"x, z\" (x de 1 a 400, z de 0 a 200), achei \"%s\"", en->value);
         else { e->range_x = x; e->range_z = z; }
+    }
+    if ((en = BeuIni_Get(&ini, g, "attack")) != NULL) {
+        int b = ButtonIndex(en->value);
+        if (b < 0) BeuDiag_Add(diag, BEU_ERROR, file, en->line, "attack: use um botao (a, b, c, x, y ou z), achei \"%s\"", en->value);
+        else e->attack_btn = b;
+    }
+    if ((en = BeuIni_Get(&ini, g, "grab")) != NULL) {
+        char buf[32];
+        char *part[3];
+        int n, b = -1, chance = 100;
+        snprintf(buf, sizeof buf, "%s", en->value);
+        n = Beu_SplitList(buf, part, 3);
+        if (n >= 1 && n <= 2) b = ButtonIndex(part[0]);
+        if (b < 0 || (n == 2 && (!Beu_ParseInt(part[1], &chance) || chance < 0 || chance > 100)))
+            BeuDiag_Add(diag, BEU_ERROR, file, en->line, "grab: use \"botao, chance\" (botao a, b, c, x, y ou z; chance de 0 a 100), achei \"%s\"", en->value);
+        else { e->grab_btn = b; e->grab_chance = chance; }
     }
     if ((en = BeuIni_Get(&ini, g, "drop")) != NULL) {
         char buf[BEU_PATH];

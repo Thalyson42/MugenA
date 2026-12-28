@@ -50,7 +50,7 @@ static CharData *NewOwner(int version)
 
 static int Load(const char *path, int active, StateDefs **out)
 {
-    CharData *owner = NewOwner(g_game->compat_version[1] + 1);        /* a 1.1 character */
+    CharData *owner = NewOwner(0x01010000);        /* a 1.1 character (the triggers of 1.0 and 1.1 are accepted) */
     Ini *ini;
     Beu_SetActive(active);
     ini = Ini_OpenMode(path, 0);
@@ -73,7 +73,10 @@ int main(int argc, char **argv)
     if (d != NULL) {
         CHECK(KeyedArray_Find(d->list, 6900, 0) != -1);
         CHECK(KeyedArray_Find(d->list, 6901, 0) == -1);
-        CHECK(d->list->count == 1);
+        CHECK(KeyedArray_Find(d->list, 6950, 0) != -1);     /* the grab victim states */
+        CHECK(KeyedArray_Find(d->list, 6951, 0) != -1);
+        CHECK(KeyedArray_Find(d->list, 6952, 0) != -1);
+        CHECK(d->list->count == 4);
     }
     d = NULL;
     /* the weapon triggers and controllers (they are plain 1.1 syntax: they parse with the mode off too) */

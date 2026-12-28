@@ -126,7 +126,12 @@ void BeuAi_Think(BeuAiBrain *b, BeuTokens *tokens, int slot, const BeuAiView *v,
             int want = 1;
             if (v->uses_token) want = BeuTokens_Take(tokens, slot);
             b->has_token = want;
-            if (want && BeuRand(rng, 100) < 30 + aggr * 70 / 100) { SetMode(b, BEU_AI_ATTACK); break; }
+            if (want && BeuRand(rng, 100) < 30 + aggr * 70 / 100) {
+                /* a grab only from close by: inside two thirds of the attack range in x */
+                b->grab = v->grab_chance > 0 && Abs(dx) <= v->range_x * 2 / 3 && BeuRand(rng, 100) < v->grab_chance;
+                SetMode(b, BEU_AI_ATTACK);
+                break;
+            }
             if (!want) { SetMode(b, BEU_AI_CIRCLE); break; }
             /* has the token but chose to wait a moment */
             b->cooldown = 6 + BeuRand(rng, 20);
@@ -152,7 +157,7 @@ void BeuAi_Think(BeuAiBrain *b, BeuTokens *tokens, int slot, const BeuAiView *v,
         break;
     case BEU_AI_ATTACK:
         /* press the attack key for two ticks, then wait for the character to be able to act again */
-        if (b->timer <= 2) out->keys = BEU_K_ATTACK;
+        if (b->timer <= 2) out->keys = b->grab ? BEU_K_GRAB : BEU_K_ATTACK;
         else if (v->can_act && b->timer > 8) {
             BeuAi_Drop(b, tokens, slot);
             b->cooldown = 90 - aggr * 60 / 100 + BeuRand(rng, 30);

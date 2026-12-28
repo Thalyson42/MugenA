@@ -317,6 +317,29 @@ void Beu_Run_RoundKo(int ko[3])
     else ko[2] = 0;                     /* the level goes on: somebody is always standing on the other side */
 }
 
+/* Placeholder bars for the enemies (docs/beatemup/FORMAT.md, "Chefes"): bosses on top, the last enemy hit under them. */
+static void DrawBars(void)
+{
+    BeuBar bar[8];
+    int n = Beu_Actors_Bars(bar, 8), i, pass, y = 8;
+    GameVars *g = g_game;
+    for (pass = 1; pass >= 0; --pass) {         /* bosses first, then the last enemy hit */
+        for (i = 0; i < n; ++i) {
+            int w, h, x0, fill, top;
+            if (bar[i].boss != pass) continue;
+            w = pass ? g_targetWidth / 2 : g_targetWidth / 4;
+            h = pass ? 7 : 4;
+            x0 = (g_targetWidth - w) / 2;
+            fill = (int)((long long)(w - 2) * bar[i].life / bar[i].max);
+            top = y + 10;
+            y += pass ? 24 : 20;
+            Font_DrawText(bar[i].name, g->font_small, g_targetWidth / 2, top - 2, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+            g_gfxFillRect(x0, top, x0 + w - 1, top + h - 1, Video_MapRGB(0, 0, 0));
+            if (fill > 0) g_gfxFillRect(x0 + 1, top + 1, x0 + fill, top + h - 2, pass ? Video_MapRGB(220, 40, 40) : Video_MapRGB(240, 170, 40));
+        }
+    }
+}
+
 void Beu_Run_DrawHud(void)
 {
     GameVars *g = g_game;
@@ -325,6 +348,7 @@ void Beu_Run_DrawHud(void)
         Font_DrawText("GO >>", g->font_medium, g_targetWidth - 40, g_targetHeight / 3, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
     if (s_message_left > 0 && s_message[0])
         Font_DrawText(s_message, g->font_small, g_targetWidth / 2, g_targetHeight / 4, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);
+    DrawBars();
     {
         char line[64];
         snprintf(line, sizeof line, "LIVES %d   SCORE %d", s_hud_lives, s_hud_score + s_snap_score);

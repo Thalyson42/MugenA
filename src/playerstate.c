@@ -758,6 +758,7 @@ offsets:
             if (tp->movetype == MOVETYPE_HIT && t->bind_time != 0) {
                 tp->pos.x = (double)(p->facing * t->bind_x) + p->pos.x;
                 tp->pos.y = (double)t->bind_y + p->pos.y;
+                if (Beu_IsActive()) tp->pos.z = p->pos.z;      /* beat 'em up: whoever is held stays in the holder's lane */
                 tp->vel = p->vel;
                 tp->gethit_yoff = 0.0f;
                 tp->gethit_xoff = 0.0f;
@@ -1244,8 +1245,8 @@ int Player_CanHit(Player *att, Player *tgt)
     if (!Clsn_Collide(flip_a, flip_t, clsn_a, clsn_t, dx, dy)) {
         return 0;
     }
-    if (Beu_IsActive() && !Beu_HitZOk(att, tgt)) {
-        return 0;               /* beat 'em up: the target is outside the attack's depth (attack.z.width) */
+    if (Beu_IsActive() && !((hd->attr & HITATTR_THROWS) != 0 ? Beu_ThrowZOk(att, tgt) : Beu_HitZOk(att, tgt))) {
+        return 0;               /* beat 'em up: the target is outside the attack's depth (attack.z.width; grabs: same lane) */
     }
     if (att->nojugglecheck == 0) {
         if (entry != NULL && hd->juggle != -1 && (int)((unsigned int)entry->juggle - (unsigned int)hd->juggle) < 0) {

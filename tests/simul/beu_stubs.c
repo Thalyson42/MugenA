@@ -176,3 +176,9 @@ int Mugen_ResolvePath(const char *path, char *out, size_t size)
     snprintf(out, size, "%s", path ? path : "");
     return 1;
 }
+
+/* the HUD's life bars: the rectangles they fill are counted */
+int g_stub_rects;
+unsigned Video_MapRGB(int r, int g, int b) { return (unsigned)((r << 16) | (g << 8) | b); }
+static void StubFillRect(int x1, int y1, int x2, int y2, unsigned c) { (void)x1; (void)y1; (void)x2; (void)y2; (void)c; ++g_stub_rects; }
+GfxRectFn g_gfxFillRect = StubFillRect;

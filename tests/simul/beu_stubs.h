@@ -7,6 +7,7 @@ extern char g_stub_log[8192];
 extern const char *g_stub_default_text;      /* served for any unknown *.def (except "missing.def") */
 extern char g_stub_drawn[8][64];
 extern int g_stub_drawn_n;
+extern int g_stub_rects;
 extern int g_stub_created, g_stub_freed, g_stub_chars_loaded, g_stub_chars_freed, g_stub_resets;
 extern char g_stub_char_dir[256], g_stub_char_def[256];
 extern int g_stub_char_fail;
