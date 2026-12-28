@@ -26,10 +26,10 @@ Player *Helper_Create(Player *p, HelperParams *hp, StateRunCtx *ctx, StateCtrl *
     float x, y, off_x, off_y, fx, fy;
     int i, idx, ownpal, rg, rn, v;
 
-    if (g->player_slots < MUGEN_FIRST_HELPER) {
+    if (g->player_slots <= Game_MainPlayerLimit(g)) {
         return NULL;
     }
-    for (i = MUGEN_FIRST_HELPER;; i++) {
+    for (i = Game_MainPlayerLimit(g) + 1;; i++) {
         if (!g->players[i]->active) {
             break;
         }
@@ -287,7 +287,7 @@ Player *Helper_Materialize(Player *p, int index, const HelperRecord *r)
     GameVars *g = g_game;
     Player *h;
 
-    if (p == NULL || !p->active || index < MUGEN_FIRST_HELPER || index > g->player_slots ||
+    if (p == NULL || !p->active || index <= Game_MainPlayerLimit(g) || index > g->player_slots ||
         index >= MUGEN_PLAYERS_ARRAY || g->players[index] == NULL || g->players[index]->active) {
         return NULL;
     }

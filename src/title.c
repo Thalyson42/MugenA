@@ -137,7 +137,7 @@ int Title_Init(ScreenLoop *screen, TitleState *st)
     /* forget the cursors and team menu choices of the select screen */
     info = g_selectInfo;
     for (s = 0; s < 2; s++) {
-        for (k = 0; k < 4; k++) {
+        for (k = 0; k < MUGEN_OFFLINE_SIMUL_SLOTS; k++) {
             info->last_row[s][k] = -1;
             info->last_col[s][k] = -1;
         }

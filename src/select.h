@@ -3,6 +3,7 @@
 
 
 #include "platform/platform.h"
+#include "simul_layout.h"
 /*
  * Character select screen: select.def (characters, stages, arcade order),
  * the [Select Info] layout of the motif, the select screen state machine and
@@ -235,8 +236,8 @@ typedef struct SelectInfo {
     SysElem portrait;               /* 0x230 */
     int start_row[2];               /* 0x2DC p<n>.cursor.startcell */
     int start_col[2];               /* 0x2E4 */
-    int last_row[2][4];             /* 0x2EC cursor of each team member when last selected, -1 = none */
-    int last_col[2][4];             /* 0x30C */
+    int last_row[2][MUGEN_OFFLINE_SIMUL_SLOTS];             /* 0x2EC cursor of each team member when last selected, -1 = none */
+    int last_col[2][MUGEN_OFFLINE_SIMUL_SLOTS];             /* 0x30C */
     int p2_cursor_blink;            /* 0x32C */
     int cursor_move_snd[2][2];      /* 0x330 [group p1, p2], [number p1, p2] */
     int cursor_done_snd[2][2];      /* 0x340 */
@@ -351,7 +352,7 @@ typedef struct TeamMember {
     int mode;                       /* 0x00 TEAM_* */
     int simul_mode;                 /* 0x04 */
     int count;                      /* 0x08 slots in use */
-    TeamSlot slots[4];              /* 0x0C */
+    TeamSlot slots[MUGEN_OFFLINE_SIMUL_SLOTS];              /* 0x0C */
 } TeamMember;
 MUGEN_ASSERT_SIZE(TeamMember, 0x5C);
 
@@ -378,7 +379,7 @@ typedef struct TeamSel {
     int member_count;               /* 0x004 members (current member while selecting) */
     int char_count;                 /* 0x008 characters selected */
     TeamMember members[4];          /* 0x00C */
-    TeamMemberData member_data[4][4];   /* 0x17C by member and slot (Player.team_member, team_slot); survival moves
+    TeamMemberData member_data[4][MUGEN_OFFLINE_SIMUL_SLOTS];   /* 0x17C by member and slot (Player.team_member, team_slot); survival moves
                                            member 1 to 0 for the next match */
     int recovery_base;              /* 0x1ABC turns: life recovered after a won round, in 1/1000 (Team_LifeRecovery; 125 in team matches) */
     float recovery_rate;            /* 0x1AC0 plus this times the round time left (275.0) */
@@ -415,7 +416,7 @@ typedef struct CharselCursor {
     int count;                      /* 0x18 characters to select */
     int auto_timer;                 /* 0x1C demo mode: ticks before the computer selects, -1 = none */
     CharselStep *step;              /* 0x20 */
-    CursorMember members[4];        /* 0x24 */
+    CursorMember members[MUGEN_OFFLINE_SIMUL_SLOTS];        /* 0x24 */
 } CharselCursor;
 MUGEN_ASSERT_SIZE(CharselCursor, 0x74);
 
@@ -483,7 +484,7 @@ typedef struct CharselState {
     CharselCursor cursors[2];       /* 0x3910 */
     int phase;                      /* 0x39F8 1 = both sides done, 2 = flashes over */
     int phase_ticks;                /* 0x39FC */
-    CharselBox boxes[2][4];         /* 0x3A00 [team][slot] */
+    CharselBox boxes[2][MUGEN_OFFLINE_SIMUL_SLOTS];         /* 0x3A00 [team][slot] */
     CharselFlash flash[2];          /* 0x3B80 */
     int stage_select_shown;         /* 0x3BA0 */
     TeamMenu menus[2];              /* 0x3BA4 */

@@ -15,6 +15,9 @@
 #include "motif_extras.h"
 #include "motif_ui.h"
 #include "select_extras.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "online.h"
+#endif
 
 #define SELECT_MAX_MATCHES      30      /* entries of [Options] arcade/team.maxmatches */
 #define SELECT_PAL_COUNT        12
@@ -1498,7 +1501,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     case TEAM_SIMUL:
                         target->mode = TEAM_SIMUL;
                         target->simul_mode = 0;
-                        target->count = it->value;      /* MUGEN-UNLEASHED (P16): 2..4, the menu value (was 2) */
+                        target->count = it->value;
                         break;
                     case TEAM_TAG:
                         Error_Fatal("Not yet implemented");
@@ -1686,8 +1689,8 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                     }
                     member->count++;
                     cur->slot++;
-                    /* the original reads past the 4 members here when the last slot was chosen (never reached with 2) */
-                    cm = &cur->members[cur->slot < MUGEN_TEAM_MAX_SLOTS ? cur->slot : MUGEN_TEAM_MAX_SLOTS - 1];
+                    /* The last pick has no next cursor member. */
+                    cm = &cur->members[cur->slot < MUGEN_OFFLINE_SIMUL_SLOTS ? cur->slot : MUGEN_OFFLINE_SIMUL_SLOTS - 1];
                     /* A co-op handoff switches controllers within a single team. */
                     if (extras.pages.size == SELECT_DUAL_SIZE && cur->slot < cur->count &&
                         cm->side != box->side && cm->start_col == -1) {
@@ -1695,11 +1698,11 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                         cur->col = cur->sel_col = position % g_selectColumns;
                         cur->row = cur->sel_row = position / g_selectColumns;
                     }
-                    if (cur->slot < MUGEN_TEAM_MAX_SLOTS && cm->start_col != -1) {
+                    if (cur->slot < MUGEN_OFFLINE_SIMUL_SLOTS && cm->start_col != -1) {
                         cur->col = cm->start_col;
                         cur->sel_col = cm->start_col;
                     }
-                    if (cur->slot < MUGEN_TEAM_MAX_SLOTS && cm->start_row != -1) {
+                    if (cur->slot < MUGEN_OFFLINE_SIMUL_SLOTS && cm->start_row != -1) {
                         cur->sel_row = cm->start_row;
                         cur->row = cm->start_row;
                     }
@@ -1948,13 +1951,13 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
     SelectInfo *info = &g->select_info;
     int active_slot[2] = { -1, -1 };
     int counts[2] = { 0, 0 };
-    CharselBoxRef lists[2][8];
+    CharselBoxRef lists[2][MUGEN_OFFLINE_MAIN_PLAYERS];
     char text[0x60];
     int list = 0;   /* uninitialised in the original; only used when a box has state 0 */
     int t, s, r, c, x, y;
 
     for (t = 0; t < 2; t++) {
-        for (s = 0; s < 4; s++) {
+        for (s = 0; s < MUGEN_OFFLINE_SIMUL_SLOTS; s++) {
             CharselBox *b = &st->boxes[t][s];
             if (b->col == -1 || b->row == -1) {
                 b->cell = -1;
@@ -1972,7 +1975,7 @@ int Charsel_Draw(ScreenLoop *screen, CharselState *st)
         }
     }
     for (t = 0; t < 2; t++) {
-        for (s = 0; s < 4; s++) {
+        for (s = 0; s < MUGEN_OFFLINE_SIMUL_SLOTS; s++) {
             CharselBox *b = &st->boxes[t][s];
             CharselBoxRef *ref;
             if (b->col == -1 || b->row == -1) {
@@ -2259,19 +2262,13 @@ team_menus:
                 FontSpec_DrawText(&tl->item_font, it->name, x, y);
             }
             if (it->min <= it->max) {
-                int sx = x, sy = y;
+                float spacing = it->max > MUGEN_TEAM_MAX_SLOTS ? 2.0f / 3.0f : 1.0f;
                 int k;
                 for (k = 0; k < it->max; k++) {
-                    if (k < it->value) {
-                        Select_DrawMotifElem(&tl->value_icon, (float)x, (float)y);
-                    } else {
-                        Select_DrawMotifElem(&tl->value_empty_icon, (float)x, (float)y);
-                    }
-                    x += tl->value_spacing[0];
-                    y += tl->value_spacing[1];
+                    const SysElem *icon = k < it->value ? &tl->value_icon : &tl->value_empty_icon;
+                    Select_DrawMotifElem(icon, x + k * spacing * tl->value_spacing[0],
+                                              y + k * spacing * tl->value_spacing[1]);
                 }
-                x = sx;
-                y = sy;
             }
             x += tl->item_spacing[0];
             y += tl->item_spacing[1];
@@ -2501,7 +2498,7 @@ void Charsel_ResetBoxes(int *phase)
     int t, s;
 
     for (t = 0; t < 2; t++) {
-        for (s = 0; s < 4; s++) {
+        for (s = 0; s < MUGEN_OFFLINE_SIMUL_SLOTS; s++) {
             CharselBox *b = &st->boxes[t][s];
             b->y = -FLT_MAX;
             b->row = -1;
@@ -3303,7 +3300,7 @@ void Charsel_StartChars(int side, CharselState *st, const CharselStep *step)
         }
     }
     info = g_selectInfo;
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < MUGEN_OFFLINE_SIMUL_SLOTS; k++) {
         if (info->last_col[step->team][k] != -1) {
             cur->members[k].start_col = info->last_col[step->team][k];
         }
@@ -3341,7 +3338,7 @@ void Charsel_StartChars(int side, CharselState *st, const CharselStep *step)
         if (step->simul_mode == 1) {
             cur->members[1].side = 1 - cur->members[1].side;
         }
-        for (n = 2; n < step->count && n < MUGEN_TEAM_MAX_SLOTS; n++) {
+        for (n = 2; n < step->count && n < MUGEN_OFFLINE_SIMUL_SLOTS; n++) {
             cur->members[n].ai = 1;
         }
     }
@@ -3399,7 +3396,13 @@ void TeamMenu_Init(int side, CharselState *st, const CharselStep *step)
         it->min = 2;
         it->mode = TEAM_SIMUL;
         it->name = "Simul";
-        it->max = MUGEN_TEAM_MAX_SLOTS;     /* MUGEN-UNLEASHED (P16, D-083): 2..4 characters, chosen like Turns (was 2..2) */
+        it->max = MUGEN_TEAM_MAX_SLOTS;
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (!g_onlineQuickVs && g_game->game_mode == GAME_MODE_TEAM_VERSUS &&
+            step->target->team == 1) {
+            it->max = MUGEN_OFFLINE_SIMUL_SLOTS;
+        }
+#endif
     }
     if (flags & 4) {
         TeamMenuItem *it = &menu->items[n++];
@@ -3419,9 +3422,12 @@ void TeamMenu_Init(int side, CharselState *st, const CharselStep *step)
     }
     menu->count = n;
     tl = &g_selectInfo->teammenu[menu->player];
-    if (tl->saved_item != -1) {
+    if (tl->saved_item >= 0 && tl->saved_item < menu->count) {
+        TeamMenuItem *it = &menu->items[tl->saved_item];
         menu->item = tl->saved_item;
-        menu->items[tl->saved_item].value = tl->saved_value;
+        if (tl->saved_value <= it->max) {
+            it->value = tl->saved_value;
+        }
     }
 }
 

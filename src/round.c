@@ -150,9 +150,9 @@ int Round_RunState(void)
             /*
              * the computer partner of a human simul player does not count, unless Team.LoseOnKO.
              * MUGEN-UNLEASHED (P16, D-084): with 3 or 4 characters, every computer character that comes after a
-             * human one is a partner (before: only the one right after the human, the same for two).
+             * human one is a partner. All fighters count toward a KO in expanded offline Simul.
              */
-            if (m->mode == TEAM_SIMUL && k >= 1) {
+            if (m->mode == TEAM_SIMUL && k >= 1 && m->count <= MUGEN_TEAM_MAX_SLOTS) {
                 int ai[MUGEN_TEAM_MAX_SLOTS], j;
                 for (j = 0; j < MUGEN_TEAM_MAX_SLOTS; j++) {
                     ai[j] = m->slots[j].ai;

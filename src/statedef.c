@@ -39,7 +39,7 @@ void StateRunCtx_Init(StateRunCtx *ctx, Player *p)
         ctx->leader = Player_PowerOwner(p);
     }
     /* the next main player of the team (P1 -> P3 -> P5 -> P7 -> P1; P1 <-> P3 with two per team, as before) */
-    if (p->index >= 1 && p->index <= MUGEN_MAIN_PLAYERS && p == g->players[p->index]) {
+    if (p->index >= 1 && p->index <= Game_MainPlayerLimit(g) && p == g->players[p->index]) {
         ctx->partner = Player_GetNextTeammate(p);
     }
     parent = NULL;

@@ -2265,15 +2265,13 @@ int Player_CheckRequired(Player *p)
 /* 0x0043B1B0: clears the persistent variables of the 16 entries of a team. */
 void PersistVars_Reset(int team)
 {
-    unsigned char *entry;
+    TeamSel *t = &g_game->teams[team];
     int i, j;
 
     Log_Printf("Reset persist vars team %i\n", team);
-    entry = (unsigned char *)&g_game->teams[team] + offsetof(TeamSel, member_data);
     for (i = 0; i < 4; i++) {
-        for (j = 0; j < 4; j++) {
-            memset(entry, 0, sizeof(PersistVars));
-            entry += PERSIST_ENTRY_SIZE;
+        for (j = 0; j < MUGEN_OFFLINE_SIMUL_SLOTS; j++) {
+            memset(&t->member_data[i][j].vars, 0, sizeof(PersistVars));
         }
     }
 }
@@ -2386,8 +2384,7 @@ void Team_RotateMembers(int team)
     int cur = t->cur_member;
     int n = t->member_count - cur;
     TeamMember *m = &t->members[cur];
-    unsigned char *data = (unsigned char *)t + offsetof(TeamSel, member_data);
-    unsigned char saved_data[4 * PERSIST_ENTRY_SIZE];
+    TeamMemberData saved_data[MUGEN_OFFLINE_SIMUL_SLOTS];
     TeamMember saved;
     const int *keys;
     int dir, shift, i;
@@ -2416,15 +2413,15 @@ void Team_RotateMembers(int team)
     }
     do {
         saved = t->members[cur];
-        memcpy(saved_data, data + cur * sizeof(saved_data), sizeof(saved_data));
+        memcpy(saved_data, t->member_data[cur], sizeof(saved_data));
         saved_value = g->team_faces[team].sprites[cur];
         for (i = cur; i < t->member_count - 1; i++) {
             t->members[i] = t->members[i + 1];
-            memcpy(data + i * sizeof(saved_data), data + (i + 1) * sizeof(saved_data), sizeof(saved_data));
+            memcpy(t->member_data[i], t->member_data[i + 1], sizeof(saved_data));
             g->team_faces[team].sprites[i] = g->team_faces[team].sprites[i + 1];
         }
         t->members[t->member_count - 1] = saved;
-        memcpy(data + (t->member_count - 1) * sizeof(saved_data), saved_data, sizeof(saved_data));
+        memcpy(t->member_data[t->member_count - 1], saved_data, sizeof(saved_data));
         g_game->team_faces[team].sprites[t->member_count - 1] = saved_value;
     } while (--shift != 0);
 }

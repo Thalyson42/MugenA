@@ -177,7 +177,7 @@ int Players_ExtendedLayout(void)
     GameVars *g = g_game;
     int i;
 
-    for (i = 5; i <= MUGEN_MAIN_PLAYERS; i++) {
+    for (i = 5; i <= Game_MainPlayerLimit(g); i++) {
         if (g->players[i] != NULL) {
             return 1;
         }
@@ -191,7 +191,7 @@ void Players_DeactivateExtra(void)
     GameVars *g = g_game;
     int i;
 
-    for (i = 5; i <= MUGEN_MAIN_PLAYERS; i++) {
+    for (i = 5; i <= Game_MainPlayerLimit(g); i++) {
         if (g->players[i] != NULL && g->players[i]->active) {
             Players_SetActive(i, 0);
         }
@@ -212,15 +212,15 @@ Player *Player_GetNextTeammate(const Player *p)
     if (m->helper != 0 && m->root != NULL) {
         m = m->root;
     }
-    if (m->index < 1 || m->index > MUGEN_MAIN_PLAYERS) {
+    if (m->index < 1 || m->index > Game_MainPlayerLimit(g)) {
         return NULL;
     }
     {
-        int present[MUGEN_MAIN_PLAYERS + 1], idx;
-        for (k = 0; k <= MUGEN_MAIN_PLAYERS; k++) {
+        int present[MUGEN_OFFLINE_MAIN_PLAYERS + 1], idx;
+        for (k = 0; k <= Game_MainPlayerLimit(g); k++) {
             present[k] = k >= 1 && g->players[k] != NULL;
         }
-        idx = Simul_NextTeammate(m->index, present);
+        idx = Simul_NextTeammateForLimit(m->index, present, Game_MainPlayerLimit(g));
         return idx != 0 ? g->players[idx] : NULL;
     }
 }
@@ -231,10 +231,10 @@ int Player_HasSimulPartner(const Player *p)
     GameVars *g = g_game;
     int i;
 
-    if (p->index < 1 || p->index > MUGEN_MAIN_PLAYERS || g->players[p->index] != p) {
+    if (p->index < 1 || p->index > Game_MainPlayerLimit(g) || g->players[p->index] != p) {
         return 0;
     }
-    for (i = p->index % 2 == 0 ? 2 : 1; i <= MUGEN_MAIN_PLAYERS; i += 2) {
+    for (i = p->index % 2 == 0 ? 2 : 1; i <= Game_MainPlayerLimit(g); i += 2) {
         if (i != p->index && g->players[i] != NULL) {
             return 1;
         }
@@ -251,14 +251,14 @@ int Player_HasSimulPartner(const Player *p)
 Player *Player_GetNearEnemy(Player *p, int n)
 {
     GameVars *g = g_game;
-    Player *cand[MUGEN_MAIN_PLAYERS];
-    double dist[MUGEN_MAIN_PLAYERS];
+    Player *cand[MUGEN_OFFLINE_MAIN_PLAYERS];
+    double dist[MUGEN_OFFLINE_MAIN_PLAYERS];
     int count = 0, i, j;
 
     if (n < 0 || p->team_side == 0) {
         return NULL;
     }
-    for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
+    for (i = 1; i <= Game_MainPlayerLimit(g); i++) {
         Player *t = g->players[i];
         /* the original tests only the active flag of the main players of the other team */
         if (t != NULL && t->active && (i & 1) == (p->team_side == 1 ? 0 : 1)) {

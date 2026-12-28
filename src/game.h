@@ -525,6 +525,11 @@ typedef struct GameVars {
     int stresstest;                        /* 0x13100 -stresstest */
     char pad_13104[0x13108 - 0x13104];
 } GameVars;
+
+SIMUL_INLINE int Game_MainPlayerLimit(const GameVars *g)
+{
+    return g->player_slots - g->helper_slots;
+}
 MUGEN_ASSERT_OFFSET(GameVars, cwd, 0x00200);
 MUGEN_ASSERT_OFFSET(GameVars, stage, 0x01AE0);
 MUGEN_ASSERT_OFFSET(GameVars, select_stage, 0x00410);

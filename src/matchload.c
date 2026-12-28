@@ -109,6 +109,23 @@ void Match_LoadAssets(void)
     if (!Match_LoadTeamFaces()) {
         return;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    const TeamMember *p2 = &g->teams[1].members[0];
+    int main_limit = MUGEN_MAIN_PLAYERS;
+    if (!g_onlineQuickVs && g->game_mode == GAME_MODE_TEAM_VERSUS &&
+        p2->mode == TEAM_SIMUL && p2->count > MUGEN_TEAM_MAX_SLOTS) {
+        main_limit = 2 * p2->count;
+    }
+    if (main_limit != Game_MainPlayerLimit(g)) {
+        Players_Free();
+        /* Keep the palette group limit: larger teams use some helper slots. */
+        g->helper_slots = g->helper_max;
+        if (main_limit + g->helper_slots >= MUGEN_PLAYERS_ARRAY) {
+            g->helper_slots = MUGEN_PLAYERS_ARRAY - 1 - main_limit;
+        }
+        g->player_slots = main_limit + g->helper_slots;
+    }
+#endif
     Helpers_Alloc();
     g = g_game;
     g->debug_player = g->debug != 0;
@@ -1200,7 +1217,7 @@ void Helpers_Alloc(void)
     Log_Printf("  Allocating helpers...");
     g = g_game;
     for (k = 0; k < g->helper_slots; k++) {
-        int idx = MUGEN_FIRST_HELPER + k;
+        int idx = Game_MainPlayerLimit(g) + 1 + k;
         Player *p;
 
         if (idx >= MUGEN_PLAYERS_ARRAY) {
@@ -2101,10 +2118,11 @@ void Round_PlacePlayers(void)
 {
     GameVars *g = g_game;
     double k;
-    double sx[MUGEN_MAIN_PLAYERS + 1], sy[MUGEN_MAIN_PLAYERS + 1];
+    double sx[MUGEN_OFFLINE_MAIN_PLAYERS + 1], sy[MUGEN_OFFLINE_MAIN_PLAYERS + 1];
+    int main_limit = Game_MainPlayerLimit(g);
     int i;
 
-    for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
+    for (i = 1; i <= main_limit; i++) {
         Player *p = g->players[i];
         Coord v;
         if (p == NULL) {
@@ -2122,12 +2140,12 @@ void Round_PlacePlayers(void)
     k = g_gameCoord[0];
     {
         /* half widths in stage units: (front + back) / 2 in game units, converted back (D-085, narrow stages) */
-        double hw[MUGEN_MAIN_PLAYERS + 1];
-        int present[MUGEN_MAIN_PLAYERS + 1];
+        double hw[MUGEN_OFFLINE_MAIN_PLAYERS + 1];
+        int present[MUGEN_OFFLINE_MAIN_PLAYERS + 1];
 
         hw[0] = 0.0;
         present[0] = 0;
-        for (i = 1; i <= MUGEN_MAIN_PLAYERS; i++) {
+        for (i = 1; i <= main_limit; i++) {
             Player *p = g->players[i];
             hw[i] = 0.0;
             present[i] = p != NULL;
@@ -2136,13 +2154,13 @@ void Round_PlacePlayers(void)
                         (p->consts.ground_front + p->consts.ground_back) * 0.5 * (g->stage.unit / k);
             }
         }
-        Simul_StartPositionsW(g->stage.startx, g->stage.starty, g->stage.leftbound, g->stage.rightbound,
+        Simul_StartPositionsForLimit(main_limit, g->stage.startx, g->stage.starty, g->stage.leftbound, g->stage.rightbound,
                               g->players[5] != NULL || g->players[6] != NULL ||
                               g->players[7] != NULL || g->players[8] != NULL ? hw : NULL,
                               g->stage.unit / 320.0, g_stageStartExplicit, present, sx, sy);
     }
     /* P5..P8 stand next to their nearest teammate (D-085); P1..P4 and 1v1 / 2v2 are the stage values, as before */
-    for (i = 0; i < MUGEN_MAIN_PLAYERS; i++) {
+    for (i = 0; i < main_limit; i++) {
         Player *p = g->players[i + 1];
         int facing;
 

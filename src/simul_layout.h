@@ -19,6 +19,12 @@
 #define MUGEN_TEAM_MAX_SLOTS    4                                   /* characters of one team member (simul) */
 #define MUGEN_MAIN_PLAYERS      (2 * MUGEN_TEAM_MAX_SLOTS)          /* P1..P8: players[1..8] */
 #define MUGEN_FIRST_HELPER      (MUGEN_MAIN_PLAYERS + 1)            /* players[9..]: helpers (was 5) */
+#ifdef MUGEN_PLATFORM_ANDROID
+#define MUGEN_OFFLINE_SIMUL_SLOTS 7
+#else
+#define MUGEN_OFFLINE_SIMUL_SLOTS MUGEN_TEAM_MAX_SLOTS
+#endif
+#define MUGEN_OFFLINE_MAIN_PLAYERS (2 * MUGEN_OFFLINE_SIMUL_SLOTS)
 #define MUGEN_PLAYERS_ARRAY     65                                  /* GameVars.players[]: highest index 64 */
 #define MUGEN_HELPER_MAX_LIMIT  (MUGEN_PLAYERS_ARRAY - MUGEN_FIRST_HELPER)   /* 56: the HelperMax limit, unchanged */
 
@@ -53,15 +59,15 @@ SIMUL_INLINE int Simul_NearestIndex(const double *dist, int count, int n)
 
 /* The player index (1..8) of the next teammate of main player `index` in the ring P1 P3 P5 P7 (P2 P4 P6 P8), among
  * the present ones (present[1..8]); 0 for none. */
-SIMUL_INLINE int Simul_NextTeammate(int index, const int *present)
+SIMUL_INLINE int Simul_NextTeammateForLimit(int index, const int *present, int main_limit)
 {
     int k;
 
-    if (index < 1 || index > MUGEN_MAIN_PLAYERS) {
+    if (index < 1 || index > main_limit) {
         return 0;
     }
-    for (k = 1; k < MUGEN_TEAM_MAX_SLOTS; k++) {
-        int idx = (index - 1 + 2 * k) % MUGEN_MAIN_PLAYERS + 1;
+    for (k = 1; k < main_limit / 2; k++) {
+        int idx = (index - 1 + 2 * k) % main_limit + 1;
         if (present[idx] && idx != index) {
             return idx;
         }
@@ -87,10 +93,9 @@ SIMUL_INLINE int Simul_NextTeammate(int index, const int *present)
  * bound does not leave room for the gap, the room behind the team is shared by the extras actually present on the
  * side (present[1..8] != 0; NULL = all), never moving anyone in front of a teammate. 1v1 / 2v2 are never touched.
  */
-SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4], int leftbound, int rightbound,
+SIMUL_INLINE void Simul_StartPositionsForLimit(int main_limit, const int startx[4], const int starty[4], int leftbound, int rightbound,
                                          const double *halfw, double stepscale, int explicit_mask,
-                                         const int *present, double x[MUGEN_MAIN_PLAYERS + 1],
-                                         double y[MUGEN_MAIN_PLAYERS + 1])
+                                         const int *present, double *x, double *y)
 {
     int n, j;
     double enemy_dir = startx[0] <= startx[1] ? -1.0 : 1.0;     /* the way away from the enemy for side 0 */
@@ -99,7 +104,7 @@ SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4]
         x[n] = startx[n - 1];
         y[n] = starty[n - 1];
     }
-    for (n = 5; n <= MUGEN_MAIN_PLAYERS; n++) {
+    for (n = 5; n <= main_limit; n++) {
         int side = (n - 1) & 1;                         /* 0: P1 P3 P5 P7, 1: P2 P4 P6 P8 */
         double step = fabs((double)(startx[side + 2] - startx[side]));
         double dir = side == 0 ? enemy_dir : -enemy_dir;
@@ -126,7 +131,7 @@ SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4]
             if (room < 0.0) {
                 room = 0.0;
             }
-            for (j = n; j <= MUGEN_MAIN_PLAYERS; j += 2) {
+            for (j = n; j <= main_limit; j += 2) {
                 if (present == 0 || present[j]) {
                     left++;
                 }
@@ -141,6 +146,19 @@ SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4]
         x[n] = rear + dir * gap;
         y[n] = starty[side + 2];
     }
+}
+
+SIMUL_INLINE int Simul_NextTeammate(int index, const int *present)
+{
+    return Simul_NextTeammateForLimit(index, present, MUGEN_MAIN_PLAYERS);
+}
+
+SIMUL_INLINE void Simul_StartPositionsW(const int startx[4], const int starty[4], int leftbound, int rightbound,
+                                        const double *halfw, double stepscale, int explicit_mask,
+                                        const int *present, double *x, double *y)
+{
+    Simul_StartPositionsForLimit(MUGEN_MAIN_PLAYERS, startx, starty, leftbound, rightbound,
+                                 halfw, stepscale, explicit_mask, present, x, y);
 }
 
 SIMUL_INLINE void Simul_StartPositions(const int startx[4], const int starty[4], int leftbound, int rightbound,

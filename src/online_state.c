@@ -902,7 +902,10 @@ uint32_t OnlineState_Hash(void)
         const TeamSel *team = &g->teams[t];
         HV(&s, team->cur_member); HV(&s, team->member_count); HV(&s, team->char_count);
         for (int m = 0; m < team->member_count && m < 4; ++m) HashMember(&s, &team->members[m]);
-        H(&s, team->member_data, sizeof(team->member_data));
+        /* Hash the original four slots per member in online matches. */
+        for (int m = 0; m < 4; ++m) {
+            H(&s, team->member_data[m], MUGEN_TEAM_MAX_SLOTS * sizeof(team->member_data[m][0]));
+        }
         H(&s, &team->recovery_base, sizeof(*team) - offsetof(TeamSel, recovery_base));
         HashMember(&s, &g->match_members[t]);
     }

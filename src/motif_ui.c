@@ -608,16 +608,22 @@ static void actor(const Pane *p, int cell, int team, int ticks, int palette)
 
 static void draw_team(CharselState *state, int team, int ticks)
 {
-    int count = 1;
+    int count = 1, last_slot = -1;
     for (int i = 0; i < 2; i++) {
         CharselCursor *cursor = &state->cursors[i];
-        if (cursor->team == team && cursor->count > count && cursor->count <= 4) count = cursor->count;
+        if (cursor->team != team || cursor->count <= count) continue;
+        count = cursor->count < MUGEN_TEAM_MAX_SLOTS ? cursor->count : MUGEN_TEAM_MAX_SLOTS;
     }
-    for (int i = 0; i < 4; i++)
-        if (state->boxes[team][i].state && count < i + 1) count = i + 1;
+    for (int i = 0; i < MUGEN_OFFLINE_SIMUL_SLOTS; i++) {
+        if (!state->boxes[team][i].state) continue;
+        if (i < MUGEN_TEAM_MAX_SLOTS && count < i + 1) count = i + 1;
+        last_slot = i;
+    }
     int first = team * 10 + count * (count - 1) / 2;
     for (int i = 0; i < count; i++) {
-        CharselBox *box = &state->boxes[team][i];
+        /* Reuse the last portrait pane while picking the extra teammates. */
+        int slot = i == count - 1 && last_slot > i ? last_slot : i;
+        CharselBox *box = &state->boxes[team][slot];
         int id = first + i;
         Pane *p = &ui.panes[id];
         int cell = box->sel_cell;
@@ -626,7 +632,7 @@ static void draw_team(CharselState *state, int team, int ticks)
         int face = find(set, 9000, 1);
         if (face < 0) face = find(set, 9000, 0);
         draw_pane(id, set, face, team, box->state == CHARSEL_BOX_ACTIVE ? team : -1, ticks);
-        const SelectColor *color = Select_GetColor(team, i);
+        const SelectColor *color = Select_GetColor(team, slot);
         if (fighter && ui.actors) actor(p, cell, team, ticks, color->palette);
         MotifUI_Text(team ? "P2" : "P1", p->x + p->w * (team ? .88f : .12f), p->name[1], p->w * .23f, p->w * .12f,
                      team + 1);
@@ -636,8 +642,9 @@ static void draw_team(CharselState *state, int team, int ticks)
     }
     /* Draw last so a neighboring shard never covers the arrows. */
     for (int i = 0; i < count; i++) {
-        int number = Select_GetColor(team, i)->number;
-        if (!number || state->boxes[team][i].state != CHARSEL_BOX_ACTIVE) continue;
+        int slot = i == count - 1 && last_slot > i ? last_slot : i;
+        int number = Select_GetColor(team, slot)->number;
+        if (!number || state->boxes[team][slot].state != CHARSEL_BOX_ACTIVE) continue;
         Pane *p = &ui.panes[first + i];
         float k = fminf(1.12f, p->w / 184.f);
         float x = p->x + p->w * (team ? .42f : .58f), y = p->y + p->h - 24 * k;
@@ -724,7 +731,7 @@ static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, 
         int cell = Select_IconForCell(i, ticks), focus = -1;
         int marked[2] = {0};
         for (int t = 0; t < 2; t++) {
-            for (int n = 0; n < 4; n++) {
+            for (int n = 0; n < MUGEN_OFFLINE_SIMUL_SLOTS; n++) {
                 CharselBox *box = &state->boxes[t][n];
                 if (box->state == CHARSEL_BOX_NONE || box->cell != i) continue;
                 int player = dual ? box->side : t;

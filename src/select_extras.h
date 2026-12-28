@@ -29,7 +29,7 @@ int Select_PageMove(const SelectPages *pages, int index, unsigned int input);
 
 typedef struct SelectExtras {
     SelectPages pages;
-    SelectColor colors[2][MUGEN_TEAM_MAX_SLOTS];
+    SelectColor colors[2][MUGEN_OFFLINE_SIMUL_SLOTS];
     CellExtras **cells;
     int size, slide, distance, timer, hold, stage_group;
     int variant[2], last_face[2], since[2], face_id[2], cursor_id[2];
