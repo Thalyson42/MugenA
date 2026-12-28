@@ -512,7 +512,7 @@ static int GpuFrameOpen(void)
     if (!G.ready || V.device == VK_NULL_HANDLE) {
         return 0;
     }
-    if (V.needRecreate || V.swapchain == VK_NULL_HANDLE) {
+    if (SwapchainNeedsRebuild()) {
         if (V.frames >= V.retryAt) {
             int rc = Recreate();
 

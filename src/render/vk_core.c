@@ -25,6 +25,7 @@
 
 #include "platform/platform.h"
 #include "render/gles_gl.h"
+#include "options_ext.h"
 #if defined(MUGEN_ANDROID_DIAG)
 extern int g_vulkanDebugFail;      /* diagnostic build only (item 10); renderer_vulkan.c */
 #else
@@ -204,6 +205,7 @@ static struct VkCoreState {
 
     int validation;                 /* the validation layer is on */
     int needRecreate;               /* OUT_OF_DATE / resized: rebuild the swapchain at the next frame */
+    int swapchainVsync;             /* setting used by the current swapchain */
     int surfaceLost;                /* SURFACE_LOST: the VkSurfaceKHR is gone with the native window */
     int suboptimalLogged;
     unsigned long frames;
@@ -841,6 +843,25 @@ static int CreateRenderPass(VkFormat format)
  * (Re)creates the swapchain and what hangs on it (views, framebuffers, per-image semaphores) for the current surface.
  * 1 = done; 2 = the window has no size right now (hidden): try again later; 0 = error.
  */
+/* FIFO is always available. Mailbox can avoid queuing old frames on devices
+ * without immediate presentation, though it still presents at vblank. */
+static VkPresentModeKHR SelectPresentMode(int vsync, const VkPresentModeKHR *modes, uint32_t count)
+{
+    VkPresentModeKHR fallback = VK_PRESENT_MODE_FIFO_KHR;
+    if (vsync) return fallback;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) return modes[i];
+        if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) fallback = modes[i];
+    }
+    return fallback;
+}
+
+static int SwapchainNeedsRebuild(void)
+{
+    return V.needRecreate || V.swapchain == VK_NULL_HANDLE ||
+           V.swapchainVsync != (g_optExt.vsync != 0);
+}
+
 static int CreateSwapchain(void)
 {
     VkSurfaceCapabilitiesKHR caps;
@@ -851,7 +872,8 @@ static int CreateSwapchain(void)
     VkSwapchainKHR old = V.swapchain;
     VkSwapchainKHR sc = VK_NULL_HANDLE;
     VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
+    int vsync = g_optExt.vsync != 0;
+    VkPresentModeKHR mode;
     VkSemaphoreCreateInfo sci;
     VkResult r;
     uint32_t i;
@@ -900,7 +922,7 @@ static int CreateSwapchain(void)
         size_t len = strlen(modeList);
         snprintf(modeList + len, sizeof(modeList) - len, "%s%s", len ? "," : "", PresentModeName(modes[i]));
     }
-    /* FIFO (vsync) is the only mode every implementation has; the engine paces itself at 60 Hz on top of it */
+    mode = SelectPresentMode(vsync, modes, nModes);
 
     if (!(caps.supportedCompositeAlpha & alpha)) {
         alpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) ? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
@@ -921,7 +943,7 @@ static int CreateSwapchain(void)
      * minimum (4 on the Mali-G52 test device, measured: 0 warnings against 71) and never fewer than 3 images. */
     ci.minImageCount = caps.minImageCount < 3 ? 3 : caps.minImageCount;
     /* MUGEN-UNLEASHED (P13a, D-075): measurement switch. Optional text file "vk-tune.txt" in the working folder with
-     * "images=N" (images over the minimum, 0..3; default now 0 = the minimum) and/or "present=fifo|mailbox|immediate". Absent = unchanged default. */
+     * "images=N" (images over the minimum, 0..3) and, with VSync off, "present=mailbox|immediate". */
     {
         FILE *tf = fopen("vk-tune.txt", "r");
         char line[64];
@@ -932,9 +954,9 @@ static int CreateSwapchain(void)
 
                 if (sscanf(line, "images=%d", &n) == 1 && n >= 0 && n <= 3) {
                     ci.minImageCount = caps.minImageCount + (uint32_t)n;
-                } else if (strncmp(line, "present=mailbox", 15) == 0) {
+                } else if (!vsync && strncmp(line, "present=mailbox", 15) == 0) {
                     for (i = 0; i < nModes; i++) { if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) { mode = modes[i]; } }
-                } else if (strncmp(line, "present=immediate", 17) == 0) {
+                } else if (!vsync && strncmp(line, "present=immediate", 17) == 0) {
                     for (i = 0; i < nModes; i++) { if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) { mode = modes[i]; } }
                 }
             }
@@ -1026,9 +1048,10 @@ static int CreateSwapchain(void)
             return FailVk("vkCreateSemaphore", r);
         }
     }
-    Log_Printf("vulkan: swapchain %ux%u %s %u images, present %s of [%s], transform current 0x%x pre 0x%x, alpha 0x%x. ",
+    V.swapchainVsync = vsync;
+    Log_Printf("vulkan: swapchain %ux%u %s %u images, VSync %s, present %s of [%s], transform current 0x%x pre 0x%x, alpha 0x%x. ",
                (unsigned)V.extent.width, (unsigned)V.extent.height, FormatName(V.sfmt.format), (unsigned)V.imageCount,
-               PresentModeName(mode), modeList, (unsigned)caps.currentTransform, (unsigned)ci.preTransform, (unsigned)alpha);
+               vsync ? "on" : "off", PresentModeName(mode), modeList, (unsigned)caps.currentTransform, (unsigned)ci.preTransform, (unsigned)alpha);
     return 1;
 }
 
@@ -1529,7 +1552,7 @@ int VkCore_FrameScreen(const void *pixels, int pitch, int w, int h)
         return 0;
     }
 
-    if (V.needRecreate || V.swapchain == VK_NULL_HANDLE) {
+    if (SwapchainNeedsRebuild()) {
         int rc;
 
         if (V.frames < V.retryAt) {
