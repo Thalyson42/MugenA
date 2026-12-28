@@ -45,6 +45,16 @@ int Pal_Init(Palette *pal, int count, void *colors, int flags)
     if (colors == NULL || count == 0) {
         return 1;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (flags & PAL_MEASURE_DARK) {
+        const unsigned char *rgba = colors;
+        for (int i = 1; i < count && i < 256; i++) {
+            const unsigned char *rgb = rgba + i * 4;
+            if (rgb[0] < 12 && rgb[1] < 12 && rgb[2] < 12)
+                pal->near_black[i / 32] |= 1u << (i % 32);
+        }
+    }
+#endif
     if (!(flags & PAL_NO_TEXTURE) && gl) {
         pal->is_texture = 1;
         tex = g_renderer->tex_create();

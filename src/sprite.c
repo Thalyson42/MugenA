@@ -49,7 +49,7 @@ static int Sprite_TextureStep(int size, int max_size)
 #ifdef MUGEN_PLATFORM_ANDROID
 static void Sprite_ThumbnailBounds(Sprite *spr, const unsigned char *pixels, size_t size, int w, int h, int bpp)
 {
-    int stride = bpp / 8;
+    int stride = (bpp + 7) / 8;
     if ((stride != 1 && stride != 3 && stride != 4) || w < 1 || h < 1 ||
         (size_t)w * h > size / stride) return;
     int left = w, top = h, right = 0, bottom = 0;

@@ -919,7 +919,7 @@ static int grid_icon(SpriteSet *set)
         if (!alternate_ok || (w >= .7f * h && h >= .7f * w)) return icon;
     }
     if (alternate_ok) return alternate;
-    const int fallback[][2] = {{9000, 1}, {9000, 101}, {0, 0}};
+    const int fallback[][2] = {{9000, 10}, {9000, 20}, {9000, 1}, {9000, 101}, {0, 0}};
     for (int i = 0; i < (int)(sizeof(fallback) / sizeof(*fallback)); i++) {
         int index = find(set, fallback[i][0], fallback[i][1]);
         if (index >= 0 && thumbnail_rect(sprite(set, index), rect)) return index;

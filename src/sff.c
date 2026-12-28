@@ -456,7 +456,7 @@ fail:
     return NULL;
 }
 
-static int Sff1_ReadPalette(Stream *s, long offset, int size, Palette *pal, int flags)
+static int Sff1_ReadPalette(Stream *s, long offset, int size, Palette *pal, unsigned int flags)
 {
     unsigned char rgb[769], colors[1024] = {0};
     if (size < 128) return 0;
@@ -466,7 +466,7 @@ static int Sff1_ReadPalette(Stream *s, long offset, int size, Palette *pal, int 
             memcpy(colors + i * 4, rgb + 1 + i * 3, 3);
             colors[i * 4 + 3] = i ? 255 : 0;
         }
-        return Pal_Init(pal, 256, colors, PAL_COPY | (flags ? PAL_NO_TEXTURE : 0));
+        return Pal_Init(pal, 256, colors, PAL_COPY | flags);
     }
     /* Some PCX files only carry a header palette. Run the legacy decoder for that palette. */
     unsigned char *buf = malloc(size);
@@ -476,7 +476,7 @@ static int Sff1_ReadPalette(Stream *s, long offset, int size, Palette *pal, int 
         Stream view = { .type = STREAM_MEMORY, .pos = buf, .begin = buf, .end = buf + size };
         int w, h, bpp;
         size_t bytes;
-        pixels = Pcx_Decode(pal, &w, &view, &h, &bpp, &bytes, flags);
+        pixels = Pcx_Decode(pal, &w, &view, &h, &bpp, &bytes, (flags & PAL_NO_TEXTURE) != 0);
     }
     int ok = pixels != NULL;
     free(pixels);
@@ -537,25 +537,46 @@ SpriteSet *Sff1_LoadSelected(Stream *s, const Sff1Header *hdr, const int *select
         if (Stream_Seek(s, Sff_StreamPos(source->pixels, start), SEEK_SET) != 0) goto fail;
         void *pixels = Pcx_Decode(NULL, &w, s, &h, &bpp, &size, 0);
         if (!pixels) goto fail;
+        if (bpp <= 8 && need_palette) {
+            Palette pal;
+            const Entry *palette = &entries[pal_index];
+            if (!Sff1_ReadPalette(s, Sff_StreamPos(palette->pixels, start), palette->sub.size,
+                                  &pal, PAL_MEASURE_DARK)) {
+                free(pixels);
+                goto fail;
+            }
+            if (!SpriteSet_AddPalette(set, &pal, 0, pal_index)) {
+                Pal_Free(&pal);
+                free(pixels);
+                goto fail;
+            }
+        }
+#ifdef MUGEN_PLATFORM_ANDROID
+        int low_contrast = 0;
+        /* A fully populated index image can still be a broken portrait
+         * when most of its foreground colours resolve to black. */
+        if (sub->group == 9000 && bpp == 8 && pal_index >= 0) {
+            const Palette *pal = SpriteSet_FindPalette(set, 0, pal_index);
+            const unsigned char *indices = pixels;
+            size_t visible = 0, dark = 0;
+            for (size_t k = 0; pal && k < size; k++) {
+                unsigned int color = indices[k];
+                if (color == 0) continue;
+                visible++;
+                dark += (pal->near_black[color / 32] >> (color % 32)) & 1u;
+            }
+            low_contrast = visible && dark > visible * .72;
+        }
+#endif
         Sprite spr;
         unsigned int flags = SPRITE_INIT_OWN | SPRITE_INIT_DECODE;
         if (sub->group == 9000 || (sub->group == 0 && sub->number == 0))
             flags |= SPRITE_INIT_THUMBNAIL;
         if (!Sprite_Init(flags, &spr, SPRITE_FORMAT_RAW,
                          pixels, size, w, h, bpp, sub->x, sub->y)) goto fail;
-        if (bpp <= 8 && need_palette) {
-            Palette pal;
-            const Entry *palette = &entries[pal_index];
-            if (!Sff1_ReadPalette(s, Sff_StreamPos(palette->pixels, start), palette->sub.size, &pal, 0)) {
-                Sprite_Free(&spr);
-                goto fail;
-            }
-            if (!SpriteSet_AddPalette(set, &pal, 0, pal_index)) {
-                Pal_Free(&pal);
-                Sprite_Free(&spr);
-                goto fail;
-            }
-        }
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (low_contrast) spr.thumbnail[2] = -1;
+#endif
         if (bpp <= 8 && pal_index >= 0) SpriteSet_LinkPalette(set, &spr, 0, pal_index);
         if (!SpriteSet_AddSprite(set, &spr, sub->group, sub->number)) {
             Sprite_Free(&spr);
@@ -1126,7 +1147,7 @@ static int Sff1_Index(Stream *s, const Sff1Header *hdr, SpriteSet *set, long end
             if (bpp == 8) {
                 if (!pal_count || !sub.same_palette) {
                     Palette pal;
-                    if (!Sff1_ReadPalette(s, data, sub.size, &pal, 1)) return 0;
+                    if (!Sff1_ReadPalette(s, data, sub.size, &pal, PAL_NO_TEXTURE)) return 0;
                     if (!SpriteSet_AddPalette(set, &pal, 0, pal_count)) { Pal_Free(&pal); return 0; }
                     ++pal_count;
                 }
