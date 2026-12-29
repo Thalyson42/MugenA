@@ -31,10 +31,10 @@ typedef struct {
 } PreviewLayer;
 
 static struct {
-    SpriteSet *art, *stage;
+    SpriteSet *art, *stage, *online_art;
     Bg *comic_bg, *active_comic_bg;
     int comic, wide_menu, wide_versus;
-    char file[512];
+    char file[512], online_file[512];
     int selection, options, masks, actors, palette, stages, action, font, grid, cells, shine;
     int last_stage, stage_image, stage_count, stage_width, stage_height;
     PreviewLayer stage_layers[STAGE_LAYERS];
@@ -71,6 +71,8 @@ void MotifUI_Unload(void)
     ui.comic_bg = ui.active_comic_bg = NULL;
     if (ui.art) SpriteSet_Free(ui.art);
     ui.art = NULL;
+    if (ui.online_art) SpriteSet_Free(ui.online_art);
+    ui.online_art = NULL;
     g_motifOptions.enabled = g_motifOptions.controller = g_motifOptions.pad_open = 0;
 }
 
@@ -159,6 +161,7 @@ void MotifUI_Reload(Ini *ini)
         MotifUI_Unload();
         return;
     }
+    if (ui.online_file[0]) ui.online_art = Sff_Load(ui.online_file);
     g_motifOptions.enabled = ui.options && find(ui.art, 30, 6) >= 0 &&
                              find(ui.art, 35, 0) >= 0 && find(ui.art, 35, 1) >= 0;
     for (int i = 0; i <= 20; i++) {
@@ -201,6 +204,8 @@ void MotifUI_Load(Ini *ini)
         !Ini_GetString(ini, "ui.sff", file, sizeof(file)))
         return;
     Path_Join(file, g_game->motif_dir, ui.file);
+    if (Ini_GetString(ini, "online.sff", file, sizeof(file)))
+        Path_Join(file, g_game->motif_dir, ui.online_file);
     Ini_GetInt(ini, "comic.bg", &ui.comic);
     Ini_GetInt(ini, "menu.wide", &ui.wide_menu);
     Ini_GetInt(ini, "versus.wide", &ui.wide_versus);
@@ -487,6 +492,35 @@ void MotifUI_LobbyPane(int id, float x, float y)
 }
 
 void MotifUI_Row(int id, float x, float y, float scale) { draw_art(33, id, x, y, scale, 256); }
+
+static int draw_online_art(int group, int number, float x, float y, float scale)
+{
+    int index = find(ui.online_art, group, number);
+    if (index < 0) return 0;
+    float s = (float)g_game->motif_scale;
+    Sprite_DrawAt(ui.online_art, index, (x + MotifUI_Inset()) * s, y * s, scale * s, scale * s);
+    return 1;
+}
+
+int MotifUI_OnlineTitle(void)
+{
+    return draw_online_art(2, 0, 492, 20, 1);
+}
+
+int MotifUI_OnlineIcon(OnlineIcon icon, float x, float y)
+{
+    float size = icon <= ONLINE_ICON_Z ? 52 : 40;
+    float scale = icon <= ONLINE_ICON_Z ? .68f : .75f;
+    return draw_online_art(1, icon, x - size * scale * .5f, y - size * scale * .5f, scale);
+}
+
+void MotifUI_OnlineRow(int active, float x, float y, float scale)
+{
+    x -= 286 * scale;
+    y -= 50 * scale;
+    if (!draw_online_art(0, !active, x, y, scale))
+        MotifUI_Row(active ? 2 : 3, x, y, scale);
+}
 
 void MotifUI_Meter(int level) { MotifUI_Art(34, level < 0 ? 0 : level > 20 ? 20 : level, 445, 514); }
 

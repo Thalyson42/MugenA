@@ -191,7 +191,7 @@ const optionsView = (() => {
     drawSettingRow(row,i,337+(i-first-(shown-1)/2)*87);
   }
   // The SFF exporter draws a single row without the preview's scrolling window.
-  function drawSettingRow(row,i,y){
+  function drawSettingRow(row,i,y,showArrow=true){
     const selected=i===cursor;
     const tilt=i%2===0?1:-1;
     const w=selected?516:484,x=640-w/2;
@@ -218,7 +218,7 @@ const optionsView = (() => {
       hit(row.name+' · '+row.format(value),x,y-35,630-x,70,()=>{cursor=i;},null,selected);
       hit('Alternar '+row.name,696,y-34,108,68,()=>enter(i));
     }else{
-      arrow(x+w-47,y,1,tone,.9);
+      if(showArrow)arrow(x+w-47,y,1,tone,.9);
       hit(row.name,x,y-37,w,74,()=>enter(i),pts,selected);
     }
   }

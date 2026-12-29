@@ -40,7 +40,7 @@ void Lobby_Init(NpLobby *l, NpSession *s, NpRoutes routes, const char *name,
         .sent = now - 100, .target = -1 };
     l->last[0] = now;
     l->nonce[0] = token ? token : 1;
-    strcpy(l->local, Lobby_NameValid(name) ? name : "PLAYER");
+    strcpy(l->local, Lobby_NameValid(name) ? name : LOBBY_DEFAULT_NAME);
     if (l->host) strcpy(l->name[0], l->local);
     s->selection = 1;
 }

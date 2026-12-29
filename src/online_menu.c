@@ -714,7 +714,7 @@ static const char *const networks[] = {
 #ifdef MUGEN_EOS
     "INTERNET",
 #endif
-    "DIRECT IPV4", "PLAYER NAME"
+    "DIRECT IPV4", LOBBY_DEFAULT_NAME
 };
 enum { NETWORK_COUNT = sizeof(networks)/sizeof(networks[0]) };
 
@@ -884,7 +884,7 @@ static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st)
 {
     st->network_menu = 1;
     if (Mugen_OnlineEntry(ENTRY_LOAD, "", st->player, sizeof(st->player)) < 1 ||
-        !Lobby_NameValid(st->player)) strcpy(st->player, "Player");
+        !Lobby_NameValid(st->player)) strcpy(st->player, LOBBY_DEFAULT_NAME);
     st->mode = NP_SINGLE;
     st->seats = 2;
 #ifdef MUGEN_EOS
@@ -1115,9 +1115,9 @@ static void DrawRematch(const OnlineMenuState *st)
         MotifUI_Art(1, 0, 0, 0);
         MotifUI_OnlineText(result, 640, 184, 414, 70, 1);
         MotifUI_OnlineText(status, 640, 274, 422, 30, 2);
-        MotifUI_Row(st->sel ? 3 : 2, 354, 318, 1);
+        MotifUI_OnlineRow(!st->sel, 640, 368, 1);
         MotifUI_OnlineText(action, 640, 366, 355, 38, !st->sel);
-        MotifUI_Row(st->sel ? 2 : 3, 383, 421, .9f);
+        MotifUI_OnlineRow(st->sel, 640, 466, .9f);
         MotifUI_OnlineText(st->reselect ? "MAIN MENU" : "B  MAIN MENU", 640, 464, 348, 32, st->sel);
         if (st->reselect) MotifUI_MenuHints();
     } else {
@@ -1143,9 +1143,57 @@ void LobbyText(const char *s, int x, int y, int width, int height, int bank)
 static void LobbyRow(const char *s, int y, int active)
 {
     float k = active ? 1.f : .9f;
-    if (g_motifOptions.enabled) MotifUI_Row(active ? 2 : 3, 640 - 286*k, y - 50*k, k);
+    if (g_motifOptions.enabled) MotifUI_OnlineRow(active, 640, y, k);
     LobbyText(s, 640, y, 395, active ? 38 : 33, active ? 1 : 0);
 }
+
+static void DrawOnlineTitle(void)
+{
+    if (!g_motifOptions.enabled || !MotifUI_OnlineTitle())
+        LobbyText("ONLINE", 640, 54, 295, 52, 1);
+}
+
+typedef struct {
+    OnlineIcon icon;
+    int width;
+    const char *label;
+} OnlineHint;
+
+static void DrawHintIcon(OnlineIcon icon, int x, int y)
+{
+    static const char *const fallback[] = { "A", "B", "Z", "<", ">", "^", "V" };
+    if (!g_motifOptions.enabled || !MotifUI_OnlineIcon(icon, x, y))
+        LobbyText(fallback[icon], x, y, 25, 24, icon == ONLINE_ICON_A ? 1 : 2);
+}
+
+static int HintIconCount(OnlineIcon icon)
+{
+    return icon == ONLINE_ICON_LEFT || icon == ONLINE_ICON_UP ? 2 : 1;
+}
+
+static void DrawHints(int y, const OnlineHint *hints, int count)
+{
+    const int icon_width = 29, label_gap = 6, hint_gap = 25;
+    int total = (count - 1) * hint_gap;
+    for (int i = 0; i < count; i++)
+        total += HintIconCount(hints[i].icon) * icon_width + label_gap + hints[i].width;
+    int x = 640 - total / 2;
+    for (int i = 0; i < count; i++) {
+        const OnlineHint *hint = &hints[i];
+        for (int j = 0; j < HintIconCount(hint->icon); j++) {
+            DrawHintIcon(hint->icon + j, x + icon_width / 2, y);
+            x += icon_width;
+        }
+        x += label_gap;
+        LobbyText(hint->label, x + hint->width / 2, y, hint->width, 24, 0);
+        x += hint->width + hint_gap;
+    }
+}
+
+#define ONLINE_HINTS(y, ...) do { \
+    const OnlineHint hints[] = { __VA_ARGS__ }; \
+    DrawHints(y, hints, sizeof(hints) / sizeof(hints[0])); \
+} while (0)
 
 static void DrawHostSettings(const OnlineMenuState *st, int internet)
 {
@@ -1167,13 +1215,14 @@ static void DrawHostSettings(const OnlineMenuState *st, int internet)
     int row = 0;
     for (int i = 0; i < 4 + !!(internet || st->direct); ++i) {
         if (st->mode == NP_SINGLE && (i == 1 || i == 2)) continue;
-        LobbyRow(rows[i], 226 + row++*72, i == st->field);
+        LobbyRow(rows[i], 174 + row++*79, i == st->field);
     }
-    LobbyText(st->direct && st->field == 4 ? "A  EDIT PORT" :
-              "UP DOWN   SELECT     LEFT RIGHT   CHANGE", 640, 560, 460, 22, 2);
-    const char *action = st->status == -1 ? "CANNOT OPEN PORT" :
-                         st->status < 0 ? "CHECK GAME FILES" : st->direct && st->field == 4 ? "B  BACK" : "A  CREATE ROOM     B  BACK";
-    LobbyText(action, 640, 586, 450, 30, 0);
+    if (st->status < 0)
+        LobbyText(st->status == -1 ? "CANNOT OPEN PORT" : "CHECK GAME FILES", 640, 603, 440, 24, 1);
+    int edit_port = st->direct && st->field == 4;
+    ONLINE_HINTS(660, {ONLINE_ICON_A, edit_port ? 109 : 148, edit_port ? "EDIT PORT" : "CREATE ROOM"},
+                 {ONLINE_ICON_B, 57, "BACK"});
+    ONLINE_HINTS(698, {ONLINE_ICON_UP, 79, "SELECT"}, {ONLINE_ICON_LEFT, 88, "CHANGE"});
 }
 
 static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
@@ -1188,67 +1237,69 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
         return 1;
     }
     if (g_motifOptions.enabled) {
-        if (!st->in_session) MotifUI_Art(1, 0, 0, 0);
+        if (!st->in_session || lobby.me < 0) MotifUI_Art(1, 0, 0, 0);
     } else g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
 
     if (st->in_session) {
         if (lobby.me >= 0) LobbyView_Draw(&st->view, &lobby, timeGetTime());
         else {
-            LobbyRow("CONNECTING", 340, 1);
-            LobbyText("B  BACK", 640, 510, 300, 30, 0);
+            DrawOnlineTitle();
+            LobbyRow("CONNECTING", 305, 1);
+            ONLINE_HINTS(665, {ONLINE_ICON_B, 57, "BACK"});
         }
         return 1;
     }
     char detail[80];
-    LobbyText("ONLINE", 640, 144, 406, 70, 1);
+    DrawOnlineTitle();
     if (st->network_menu) {
         for (int i = 0; i < NETWORK_COUNT; ++i)
-            LobbyRow(networks[i], 394 + (2*i-NETWORK_COUNT+1)*47, i == st->sel);
-        LobbyText(st->player, 640, 598, 340, 28, 2);
+            LobbyRow(i == NETWORK_COUNT-1 ? st->player : networks[i],
+                     340 + (2*i-NETWORK_COUNT+1)*47, i == st->sel);
         return 1;
     }
 #ifdef MUGEN_EOS
     if (st->internet) {
-        if (!st->editing || st->sel != 0) LobbyText("INTERNET", 640, 211, 382, 28, 2);
+        if (!st->editing || st->sel != 0) LobbyText("INTERNET", 640, 135, 382, 28, 2);
         if (st->browsing) {
             int n = EosRoom_Count();
-            if (n <= 0) LobbyRow(EosRoom_Status(), 368, 1);
+            if (n <= 0) LobbyRow(EosRoom_Status(), 314, 1);
             for (int i = 0; i < 4; ++i) {
                 int index = st->room_index/4*4 + i;
                 const EosListing *r = EosRoom_Result(index);
                 if (!r) break;
                 snprintf(detail, sizeof(detail), "%s  %d/%d  %s", Lobby_ModeName(r->mode), r->members, r->capacity, r->code);
-                LobbyRow(detail, 275 + i*80, index == st->room_index);
+                LobbyRow(detail, 215 + i*80, index == st->room_index);
             }
-            LobbyText("A  JOIN     Z  REFRESH     B  BACK", 640, 586, 470, 26, 0);
+            ONLINE_HINTS(670, {ONLINE_ICON_A, 53, "JOIN"}, {ONLINE_ICON_Z, 99, "REFRESH"},
+                         {ONLINE_ICON_B, 57, "BACK"});
             return 1;
         }
         if (st->editing && st->sel == 0) {
             DrawHostSettings(st, 1);
         } else if (st->editing) {
-            LobbyText("ROOM CODE", 640, 278, 350, 32, 0);
-            if (g_motifOptions.enabled) MotifUI_Row(3, 354, 314, 1);
+            LobbyText("ROOM CODE", 640, 199, 350, 32, 0);
+            if (g_motifOptions.enabled) MotifUI_OnlineRow(0, 640, 282, 1);
             for (int i = 0; i < ROOM_DIGITS; i++) {
                 char digit[] = { st->code[i], 0 };
                 int active = st->field == i;
-                LobbyText(digit, 458 + i*52, 364, 44, active ? 48 : 34, active ? 1 : 0);
+                LobbyText(digit, 458 + i*52, 282, 44, active ? 48 : 34, active ? 1 : 0);
             }
-            LobbyText("LEFT RIGHT   SELECT", 640, 455, 405, 26, 2);
-            LobbyText("UP DOWN  CHANGE    Z  KEYBOARD", 640, 498, 405, 26, 2);
-            LobbyText("A  JOIN     B  BACK", 640, 586, 366, 30, 0);
+            ONLINE_HINTS(657, {ONLINE_ICON_A, 53, "JOIN"}, {ONLINE_ICON_B, 57, "BACK"});
+            ONLINE_HINTS(696, {ONLINE_ICON_LEFT, 79, "SELECT"}, {ONLINE_ICON_UP, 88, "CHANGE"},
+                         {ONLINE_ICON_Z, 119, "KEYBOARD"});
         } else if (st->connecting) {
             const char *msg = st->status == NP_MISMATCH ? "VERSION MISMATCH" :
                 st->status == NP_DISCONNECTED ? "CONNECTION LOST" : EosRoom_Status();
-            LobbyRow(msg, 322, 1);
-            LobbyText("ROOM CODE", 640, 404, 315, 26, 2);
-            LobbyRow(st->code, 474, 0);
-            LobbyText("B  BACK", 640, 586, 250, 30, 0);
+            LobbyRow(msg, 252, 1);
+            LobbyText("ROOM CODE", 640, 339, 315, 26, 2);
+            LobbyRow(st->code, 409, 0);
+            ONLINE_HINTS(665, {ONLINE_ICON_B, 57, "BACK"});
         } else {
-            LobbyRow("HOST MATCH", 278, st->sel == 0);
-            LobbyRow("JOIN BY CODE", 363, st->sel == 1);
-            LobbyRow("BROWSE ROOMS", 448, st->sel == 2);
-            LobbyRow("BACK", 533, st->sel == 3);
-            LobbyText(st->message ? st->message : st->status < 0 ? "CHECK GAME FILES" : "VERSUS AND CO-OP", 640, 586, 380, 28, 2);
+            LobbyRow("HOST MATCH", 210, st->sel == 0);
+            LobbyRow("JOIN BY CODE", 295, st->sel == 1);
+            LobbyRow("BROWSE ROOMS", 380, st->sel == 2);
+            LobbyRow("BACK", 465, st->sel == 3);
+            LobbyText(st->message ? st->message : st->status < 0 ? "CHECK GAME FILES" : "VERSUS AND CO-OP", 640, 530, 380, 28, 2);
         }
         return 1;
     }
@@ -1258,32 +1309,32 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
         return 1;
     }
     if (st->editing) {
-        LobbyText("HOST IP", 640, 236, 356, 36, 2);
-        if (g_motifOptions.enabled) MotifUI_Row(3, 354, 302, 1);
+        LobbyText("HOST IP", 640, 163, 356, 36, 2);
+        if (g_motifOptions.enabled) MotifUI_OnlineRow(0, 640, 270, 1);
         for (int i = 0; i < 4; ++i) {
             int x = 487 + i * 96;
             int active = st->field == i;
             char part[4];
             snprintf(part, sizeof(part), "%u", st->octets[i]);
-            LobbyText(part, x, 350, 72, active ? 42 : 33, active ? 1 : 0);
-            if (i < 3) LobbyText(".", x + 48, 354, 24, 37, 2);
+            LobbyText(part, x, 270, 72, active ? 42 : 33, active ? 1 : 0);
+            if (i < 3) LobbyText(".", x + 48, 274, 24, 37, 2);
         }
-        LobbyText("LEFT RIGHT   SELECT", 640, 435, 380, 26, 0);
-        LobbyText("UP DOWN   CHANGE BY 1", 640, 478, 410, 26, 0);
-        LobbyText(st->field == 4 ? "Z  EDIT PORT" : "Z  EDIT IP", 640, 521, 370, 27, 2);
-        snprintf(detail, sizeof(detail), st->field == 4 ? "< UDP PORT  %d >" : "UDP PORT  %d", st->setup.port);
+        snprintf(detail, sizeof(detail), "UDP PORT  %d", st->setup.port);
+        LobbyText(detail, 640, 411, 356, 28, st->field == 4 ? 1 : 2);
+        ONLINE_HINTS(655, {ONLINE_ICON_Z, st->field == 4 ? 109 : 80, st->field == 4 ? "EDIT PORT" : "EDIT IP"});
+        ONLINE_HINTS(695, {ONLINE_ICON_LEFT, 79, "SELECT"}, {ONLINE_ICON_UP, 148, "CHANGE BY 1"});
     } else {
-        LobbyText(st->direct ? "DIRECT IPV4" : "LOCAL NETWORK", 640, 211, 382, 28, 2);
-        LobbyRow("HOST MATCH", 295, st->sel == 0);
-        LobbyRow("JOIN BY IP", 394, st->sel == 1);
-        LobbyRow("BACK", 493, st->sel == 2);
+        LobbyText(st->direct ? "DIRECT IPV4" : "LOCAL NETWORK", 640, 143, 382, 28, 2);
+        LobbyRow("HOST MATCH", 220, st->sel == 0);
+        LobbyRow("JOIN BY IP", 319, st->sel == 1);
+        LobbyRow("BACK", 418, st->sel == 2);
         snprintf(detail, sizeof(detail), st->direct ? "FORWARD UDP PORT  %d" : "VERSUS AND CO-OP     PORT  %d", st->setup.port);
     }
     const char *note = st->message ? st->message : st->status == -1 ? "CANNOT OPEN PORT" :
-        st->status == -2 ? "INVALID HOST IP" : st->status < 0 ? "CHECK GAME FILES" : detail;
-    LobbyText(note, 640, 594, 440, 27, st->status < 0 ? 1 : 2);
+        st->status == -2 ? "INVALID HOST IP" : st->status < 0 ? "CHECK GAME FILES" : st->editing ? NULL : detail;
+    if (note) LobbyText(note, 640, st->editing ? 490 : 666, 440, 27, st->status < 0 ? 1 : 2);
     if (g_motifOptions.enabled) MotifUI_MenuHints();
-    else LobbyText("A  CONFIRM     B  BACK", 640, 663, 420, 24, 0);
+    else ONLINE_HINTS(610, {ONLINE_ICON_A, 99, "CONFIRM"}, {ONLINE_ICON_B, 57, "BACK"});
     return 1;
 }
 
@@ -1523,16 +1574,17 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     if (!np->cfg.mode && np->state == NP_SELECT && !p->view.exit_choice && !p->error) {
         if (g_motifOptions.enabled) MotifUI_Art(1, 0, 0, 0);
         else g_gfxFillRect(0, 0, g_targetWidth-1, g_targetHeight-1, Video_MapRGB(6, 14, 36));
-        LobbyText("MATCH MODE", 640, 150, 432, 54, 1);
-        LobbyRow(Lobby_ModeName(NP_PENDING), 360, 1);
+        DrawOnlineTitle();
+        LobbyText("MATCH MODE", 640, 153, 432, 40, 1);
+        LobbyRow(Lobby_ModeName(NP_PENDING), 303, 1);
         for (int i = 0; i < HOST_FORMAT_COUNT; ++i) {
             if (lobby_formats[i].width != np->cfg.logical_width) continue;
             char label[48];
             snprintf(label, sizeof(label), "SCREEN FORMAT   %s", lobby_formats[i].label);
-            LobbyText(label, 640, 582, 400, 25, 2);
+            LobbyText(label, 640, 453, 400, 25, 2);
             break;
         }
-        LobbyText("B  BACK", 640, 650, 420, 24, 0);
+        ONLINE_HINTS(665, {ONLINE_ICON_B, 57, "BACK"});
         return 1;
     }
     /* Only this device needs to be ready to vote. Match assembly
@@ -1569,7 +1621,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     else snprintf(label, sizeof(label), "P%d  %s", slot + 1, status);
     const char *detail = np->state == NP_MISMATCH ? Online_ContentDetail() : "";
     if (MotifUI_SelectionEnabled()) {
-        MotifUI_Row(3, 448, 624, .67f);
+        MotifUI_OnlineRow(0, 640, 657.5f, .67f);
         MotifUI_OnlineText(label, 640, 656, 328, 23, side + 1);
         if (*detail) {
             char line[56];

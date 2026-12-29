@@ -23,6 +23,7 @@ menu.wide = 1
 versus.wide = 1
 ui.font = 1
 online.font = 2
+online.sff = online-ui.sff
 select.advanced = 1
 select.pages = 1
 select.layout = panes.def

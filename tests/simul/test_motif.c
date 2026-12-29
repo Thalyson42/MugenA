@@ -101,9 +101,10 @@ Palette *SpriteSet_FindPalette(SpriteSet *set, int group, int number) { abort();
 char g_iniLang[3];
 int g_outOfMemory, g_streamError;
 TitleExtras g_titleExtras;
-static int art_loads, art_missing, missing_group;
+static int art_loads, art_missing, missing_group, online_loads, online_frees;
 static KeyedArray sprites;
 static SpriteSet art = {.sprites = &sprites};
+static SpriteSet online_art = {.sprites = &sprites};
 static Bg comic_bg;
 Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Anim *anim)
 {
@@ -115,12 +116,21 @@ void Bg_Reset(Bg *bg) { bg->ticks = 0; }
 void Bg_Free(Bg *bg) { CHECK(!bg || bg == &comic_bg); }
 SpriteSet *Sff_Load(const char *path)
 {
+    if (!strcmp(path, "online-ui.sff")) {
+        online_loads++;
+        return &online_art;
+    }
     CHECK(!strcmp(path, "interface.sff"));
     art_loads++;
     return art_missing ? NULL : &art;
 }
 int Online_Active(void) { return 0; }
-int SpriteSet_Free(SpriteSet *set) { CHECK(set == &art); return 1; }
+int SpriteSet_Free(SpriteSet *set)
+{
+    CHECK(set == &art || set == &online_art);
+    if (set == &online_art) online_frees++;
+    return 1;
+}
 int KeyedArray_Find(KeyedArray *list, int group, int key)
 {
     CHECK(list == &sprites);
@@ -129,6 +139,8 @@ int KeyedArray_Find(KeyedArray *list, int group, int key)
 
 static void ui_extensions(void)
 {
+    CHECK(online_loads == online_frees);
+    online_loads = online_frees = 0;
     Ini *classic = Ini_Open("system-classic.def");
     Ini *regular = Ini_Open("system.def");
     Ini *large = Ini_Open("system-64.def");
@@ -138,6 +150,7 @@ static void ui_extensions(void)
     MotifUI_Load(regular);
     CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
     CHECK(MotifUI_Background(NULL) == &comic_bg);
+    CHECK(online_loads == 1 && online_frees == 0);
     game.motif_coord[0] = 1280;
     game.motif_coord[1] = 720;
     for (int h = 540; h <= 900; h += 180) {
@@ -174,11 +187,14 @@ static void ui_extensions(void)
     MotifUI_Unload();
     CHECK(!MotifUI_Background(NULL));
     CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled);
+    CHECK(online_frees == 1);
     MotifUI_Reload(regular);
     CHECK(MotifUI_SelectionEnabled() && g_motifOptions.enabled);
+    CHECK(online_loads == 2);
     int loads = art_loads;
     MotifUI_Load(classic);
     CHECK(!MotifUI_SelectionEnabled() && !g_motifOptions.enabled && art_loads == loads);
+    CHECK(online_loads == 2 && online_frees == 2);
 
     g_selectRows = g_selectColumns = game.select_info.rows = game.select_info.columns = 8;
     MotifUI_Load(large);

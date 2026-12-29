@@ -33,6 +33,13 @@ typedef struct {
 extern MotifOptions g_motifOptions;
 void MotifUI_Text(const char *text, float x, float y, float width, float height, int bank);
 void MotifUI_OnlineText(const char *text, float x, float y, float width, float height, int bank);
+typedef enum {
+    ONLINE_ICON_A, ONLINE_ICON_B, ONLINE_ICON_Z,
+    ONLINE_ICON_LEFT, ONLINE_ICON_RIGHT, ONLINE_ICON_UP, ONLINE_ICON_DOWN
+} OnlineIcon;
+int MotifUI_OnlineTitle(void);
+int MotifUI_OnlineIcon(OnlineIcon icon, float x, float y);
+void MotifUI_OnlineRow(int active, float x, float y, float scale);
 void MotifUI_Art(int group, int number, float x, float y);
 void MotifUI_LobbyPane(int id, float x, float y);
 void MotifUI_Row(int id, float x, float y, float scale);

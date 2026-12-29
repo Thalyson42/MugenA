@@ -103,7 +103,7 @@ object Native {
         if (kind == 0) return onlineResult
         val act = activity ?: return ""
         val prefs = act.getSharedPreferences("online", Activity.MODE_PRIVATE)
-        if (kind == 5) return prefs.getString("playerName", "Player")
+        if (kind == 5) return prefs.getString("playerName", "PLAYER NAME")
         val labels = arrayOf("", "Player Name", "Host IPv4", "UDP Port", "Lobby Code")
         if (kind !in 1..4) return ""
         onlineResult = null

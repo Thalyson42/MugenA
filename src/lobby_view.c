@@ -282,7 +282,7 @@ void LobbyView_Input(LobbyView *v, NpLobby *l, unsigned in, uint32_t now)
 
 static void Button(const char *label, int x, int y, int active, float scale)
 {
-    if (g_motifOptions.enabled) MotifUI_Row(active ? 2 : 3, x-286*scale, y-50*scale, scale);
+    if (g_motifOptions.enabled) MotifUI_OnlineRow(active, x, y, scale);
     LobbyText(label, x, y, (int)(385*scale), (int)(40*scale), active ? 1 : 0);
 }
 
@@ -350,7 +350,7 @@ static void DrawWaiting(const LobbyView *v, const NpLobby *l, int active)
             Button("JOIN LOBBY", 165, START_Y, selected, .46f);
             continue;
         }
-        if (selected && g_motifOptions.enabled) MotifUI_Row(2, 165-286*.45f, y-23, .45f);
+        if (selected && g_motifOptions.enabled) MotifUI_OnlineRow(1, 165, y, .45f);
         int removable = v->browsing && l->host && id != l->me;
         LobbyText(l->name[id], removable ? 177 : 165, y, removable ? 172 : 203, 23,
                   selected ? 1 : id == l->me ? 2 : 0);
@@ -378,7 +378,7 @@ void LobbyView_Draw(const LobbyView *v, const NpLobby *l, uint32_t now)
             int slot = Slot(l->mode, side, k);
             int id = auto_cpu ? LOBBY_CPU : l->slots[slot], y = SeatY(slots,k);
             int selected = !auto_cpu && active == SEAT+slot;
-            if (id && g_motifOptions.enabled) MotifUI_Row(selected ? 2 : 3, x-286*.66f, y-33, .66f);
+            if (id && g_motifOptions.enabled) MotifUI_OnlineRow(selected, x, y, .66f);
             if (id == LOBBY_CPU) snprintf(text, sizeof(text), "CPU  %d", k+1);
             else if (id) snprintf(text, sizeof(text), "%s", l->name[id-1]);
             else snprintf(text, sizeof(text), "OPEN");

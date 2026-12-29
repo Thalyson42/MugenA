@@ -6,6 +6,7 @@ import io
 import pathlib
 import shutil
 import struct
+import sys
 import threading
 import wave
 
@@ -102,6 +103,21 @@ def sound():
     (DEST/'system.snd').write_bytes(data)
 
 
+def expose_options(page):
+    # Expose the local drawing functions only in the export page.
+    options = (ART/'options.js').read_text().split('  return {prepare,reveal};')[0]
+    page.add_script_tag(content=options.replace('const optionsView', 'window.exportOptions') + """
+      return {section,category,heading,row:drawSettingRow,arrow,
+              meter(n){section(2);state.master= Math.round(n*102/20)-1;meter();}};
+    })();""")
+
+def online_art(page):
+    atlas = Sprites()
+    for group, number, png in page.evaluate((HERE/'online.js').read_text()):
+        atlas.add(group, number, Image.open(io.BytesIO(base64.b64decode(png))), compress=True)
+    atlas.save('online-ui.sff')
+
+
 def export(browser, url):
     sprites, font, online_font = Sprites(), Sprites(), Sprites()
     page = browser.new_page(viewport={'width': 1280, 'height': 720}, reduced_motion='reduce')
@@ -163,12 +179,8 @@ def export(browser, url):
                 atlas.add(number, i, img.crop((x, y, x+w, y+h)), compress=group == 91)
         else:
             sprites.add(group, number, img)
-    # Expose the local drawing functions only in the export page.
-    options = (ART/'options.js').read_text().split('  return {prepare,reveal};')[0]
-    page.add_script_tag(content=options.replace('const optionsView', 'window.exportOptions') + """
-      return {section,category,heading,row:drawSettingRow,
-              meter(n){section(2);state.master= Math.round(n*102/20)-1;meter();}};
-    })();""")
+    expose_options(page)
+    online_art(page)
     page.add_script_tag(path=str(HERE/"controller.js"))
     ui = page.evaluate((HERE/'interface.js').read_text())
     interface = Sprites()
@@ -194,6 +206,13 @@ if __name__ == '__main__':
     with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
-        export(browser, f'http://127.0.0.1:{server.server_port}/')
+        url = f'http://127.0.0.1:{server.server_port}/'
+        if '--online-ui' in sys.argv:
+            page = browser.new_page(viewport={'width': 1280, 'height': 720}, reduced_motion='reduce')
+            page.goto(url)
+            expose_options(page)
+            online_art(page)
+        else:
+            export(browser, url)
         browser.close()
         server.shutdown()
