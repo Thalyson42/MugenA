@@ -702,6 +702,28 @@ static void TestOnlineTeams(void)
 }
 
 
+static void TestAsymmetricOnlineTeams(void)
+{
+    TeamSel teams[2];
+    const int fighters[] = {11, 22, 0, 44, 0, 66, 0, 88};
+    const int colors[] = {0};
+    NpLineup lineup = {.active=1, .size={1,4}, .control={0,1,-1,-1,-1,-1,-1,-1}};
+    Online_BuildLineupTeams(teams, NP_TURNS, 2, &lineup, fighters, colors);
+    CHECK(teams[0].member_count == 1 && teams[1].member_count == 4);
+    CHECK(teams[1].members[3].slots[0].player == 2);
+    CHECK(teams[1].members[3].slots[0].char_index == 88 && teams[1].members[3].slots[0].ai);
+    Online_BuildLineupTeams(teams, NP_SIMUL, 2, &lineup, fighters, colors);
+    CHECK(teams[0].members[0].count == 1 && teams[1].members[0].count == 4);
+    CHECK(teams[1].members[0].slots[3].player == 8);
+    const int campaign[] = {11, 22, 33, 44, 55, 66};
+    lineup.size[0] = 2;
+    lineup.control[1] = 1;
+    Online_BuildLineupTeams(teams, NP_ARCADE_4, 2, &lineup, campaign, colors);
+    CHECK(teams[0].members[0].count == 2 && teams[1].members[0].count == 4);
+    CHECK(teams[1].members[0].slots[0].char_index == 33 && teams[1].members[0].slots[0].ai);
+    CHECK(teams[1].members[0].slots[3].char_index == 66);
+}
+
 /* [Characters] "name, hidden=1": no grid cell, never picked at random, still an arcade opponent by order=. */
 static void write_text(const char *path, const char *text)
 {
@@ -786,6 +808,7 @@ static void hidden_characters(void)
 int main(void)
 {
     TestOnlineTeams();
+    TestAsymmetricOnlineTeams();
     TestCampaign();
     SysElem left = {.x = 100, .y = 190, .facing = 1};
     SysElem right = {.x = 1180, .y = 190, .facing = -1};

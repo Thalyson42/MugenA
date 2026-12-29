@@ -15,13 +15,13 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 24
+#define NP_PROTO_VERSION 25
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
 /* Width in the original 240-high coordinate space, rounded to an integer
  * on the wire. Map it back to the exact aspect ratio for the match target. */
-enum { NP_VIEW_4_3 = 320, NP_VIEW_16_9 = 427, NP_VIEW_19_5_9 = 520 };
+enum { NP_VIEW_4_3 = 320, NP_VIEW_16_9 = 427, NP_VIEW_19_5_9 = 520, NP_VIEW_20_9 = 533 };
 
 static inline int Np_RenderWidth(int logical_width)
 {
@@ -29,6 +29,7 @@ static inline int Np_RenderWidth(int logical_width)
     case NP_VIEW_4_3: return 960;
     case NP_VIEW_16_9: return 1280;
     case NP_VIEW_19_5_9: return 1560;
+    case NP_VIEW_20_9: return 1600;
     default: return 0;
     }
 }
@@ -36,7 +37,7 @@ static inline int Np_RenderWidth(int logical_width)
 enum { NP_PENDING, NP_SINGLE, NP_SIMUL_2, NP_SIMUL_3, NP_SIMUL_4,
        NP_TURNS_2, NP_TURNS_3, NP_TURNS_4,
        NP_ARCADE_2, NP_ARCADE_3, NP_ARCADE_4, NP_SURVIVAL_2, NP_SURVIVAL_3, NP_SURVIVAL_4,
-       NP_LAST_MODE = NP_SURVIVAL_4 };
+       NP_LAST_MODE = NP_SURVIVAL_4, NP_SIMUL = NP_SIMUL_4, NP_TURNS = NP_TURNS_4 };
 
 static inline int Np_TeamSize(int mode)
 {
@@ -65,11 +66,6 @@ static inline int Np_VotesForStage(int mode)
     return mode < NP_ARCADE_2;
 }
 
-/* Alternate picks between devices. Co-op fills the allied team first. */
-static inline int Np_RosterIndex(int mode, int team, int slot)
-{
-    return mode >= NP_ARCADE_2 ? team * Np_TeamSize(mode) + slot : slot * 2 + team;
-}
 #define NP_NAME_LEN 32
 #include "content_diag.h"
 
@@ -215,10 +211,16 @@ static inline int Np_Seats(int mode)
     return Np_TeamSize(mode) * (mode >= NP_ARCADE_2 ? 1 : 2);
 }
 
+static inline int Np_LobbySeats(int mode)
+{
+    return mode >= NP_ARCADE_2 ? 4 : Np_Seats(mode);
+}
+
 /* Physical fighter order is independent from transport order. The first
  * pick of each device is always its own fighter, then its CPU/Turns picks. */
 typedef struct NpLineup {
     int active;
+    uint8_t size[2];             /* actual fighters per side, frozen at lobby launch */
     int8_t control[8], picker[8], ordinal[8];
 } NpLineup;
 
@@ -301,6 +303,39 @@ typedef struct NpSession {
     NpDiagPacket diag_packets[NP_DIAG_QUEUE_CAP];
 #endif
 } NpSession;
+
+static inline int Np_RosterSize(const NpSession *s, int team)
+{
+    return s->lineup.active ? s->lineup.size[team] : Np_TeamSize(s->cfg.mode);
+}
+
+static inline int Np_FighterSlot(const NpSession *s, int team, int k)
+{
+    return Np_VotesForStage(s->cfg.mode) ? 2*k + team : (team ? Np_RosterSize(s, 0) : 0) + k;
+}
+
+static inline int Np_LineupHasSlot(const NpSession *s, int slot)
+{
+    if (!s->lineup.active) return slot < Np_Seats(s->cfg.mode);
+    if (!Np_VotesForStage(s->cfg.mode)) return slot < Np_RosterSize(s, 0);
+    return slot / 2 < Np_RosterSize(s, slot & 1);
+}
+
+static inline int Np_PickerCount(const NpSession *s, int mode, int seat)
+{
+    if (!s->lineup.active) return Np_PickCount(mode, seat);
+    int n = 0;
+    for (int slot = 0; slot < 8; ++slot) n += s->lineup.picker[slot] == seat;
+    return n;
+}
+
+/* Group CONFIG carries the assembled lists, by team in VS and alternating
+ * allied picks in campaigns. Pair CONFIG retains the two device lists. */
+static inline int Np_GroupRosterCount(const NpSession *s, int side)
+{
+    if (Np_VotesForStage(s->cfg.mode)) return Np_RosterSize(s, side);
+    return (Np_RosterSize(s, 0) + 1 - side) / 2;
+}
 
 NpRoutes NpUdp_Routes(void);
 void NpGroup_Host(NpSession *s, int count, NpRoutes routes);

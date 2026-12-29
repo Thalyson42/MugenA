@@ -312,12 +312,12 @@ int main(void)
             g_videoWidth=phones[phone][0]; g_videoHeight=phones[phone][1];
             g_androidWideWidth=(int)floor((double)h*g_videoWidth/g_videoHeight+.5);
             stage->bg=&bg; stage->boundleft=-224; stage->boundright=224;
-            const int views[] = {NP_VIEW_4_3, NP_VIEW_16_9, NP_VIEW_19_5_9};
-            const int expected_widths[] = {960, 1280, 1560};
+            const int views[] = {NP_VIEW_4_3, NP_VIEW_16_9, NP_VIEW_19_5_9, NP_VIEW_20_9};
+            const int expected_widths[] = {960, 1280, 1560, 1600};
             for (int mode = 0; mode < FORMAT_COUNT; ++mode) {
                 g_androidAdaptScreen = mode;
                 g_onlineQuickVs = 1;
-                for (int view = 0; view < 3; ++view) {
+                for (int view = 0; view < (int)(sizeof(views)/sizeof(*views)); ++view) {
                     int width = expected_widths[view];
                     online.cfg.logical_width = views[view];
                     CHECK(Stage_Activate(stage));
@@ -336,9 +336,9 @@ int main(void)
             Coord classic;
             Camera_Set(0,0);
             Coord_ScreenToGame(&classic,base/2+64,0,0,1,0,0);
-            for (int mode=FORMAT_16_9;mode<=FORMAT_19_5_9;++mode) {
+            for (int mode=FORMAT_16_9;mode<=FORMAT_20_9;++mode) {
                 g_androidAdaptScreen=mode;
-                int width=(int)floor(h*(mode==FORMAT_16_9?16.0:19.5)/9+.5);
+                int width=(int)floor(h*(mode==FORMAT_16_9?16.0:mode==FORMAT_19_5_9?19.5:20.0)/9+.5);
                 CHECK(Stage_Activate(stage) && game.game_coord[0]==width && game.game_coord[1]==h);
                 CHECK(g_gameCoord[0]==base && game.stage_zoffset==ground);
                 Camera_Set(0,0);

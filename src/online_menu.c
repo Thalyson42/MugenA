@@ -214,7 +214,7 @@ static uint32_t SharedHash(void)
     return hash;
 }
 
-static uint32_t RulesHash(int rounds, int mode, NpTeamRules rules, int logical_width)
+static uint32_t RulesHash(int rounds, int mode, NpTeamRules rules, int logical_width, const NpLineup *lineup)
 {
     const GameVars *g = g_game;
     const FightRound *round = &g->fight.round;
@@ -228,6 +228,12 @@ static uint32_t RulesHash(int rounds, int mode, NpTeamRules rules, int logical_w
     if (mode > NP_SINGLE) {
         int team[] = {mode, rules.difficulty, rules.lose_on_ko, rules.life_1vs2};
         hash = Fnv(hash, team, sizeof(team));
+    }
+    if (lineup && lineup->active) {
+        hash = Fnv(hash, lineup->size, sizeof(lineup->size));
+        hash = Fnv(hash, lineup->control, sizeof(lineup->control));
+        hash = Fnv(hash, lineup->picker, sizeof(lineup->picker));
+        hash = Fnv(hash, lineup->ordinal, sizeof(lineup->ordinal));
     }
     return hash;
 }
@@ -276,7 +282,7 @@ static void FillCommon(NpMatchConfig *c, int rounds, int logical_width)
     memset(c, 0, sizeof(*c));
     c->proto_version = NP_PROTO_VERSION;
     c->engine_version = EngineVersion();
-    c->rules_hash = RulesHash(rounds, NP_SINGLE, c->team, logical_width);
+    c->rules_hash = RulesHash(rounds, NP_SINGLE, c->team, logical_width, NULL);
     c->hash_shared = SharedHash();
     c->logical_width = logical_width;
     c->delay = ONLINE_DELAY;
@@ -297,7 +303,7 @@ void Online_CampaignLife(int save)
 {
     int mode = Online_Selection()->cfg.mode;
     if (mode < NP_SURVIVAL_2) return;
-    int size = Np_TeamSize(mode);
+    int size = Np_RosterSize(Online_Selection(), 0);
     double ratio = 0;
     for (int i = 0; i < size; ++i) {
         Player *p = g_game->players[1 + 2*i];
@@ -385,8 +391,8 @@ static uint32_t CampaignPrepare(int mode)
         }
         uint32_t entry[] = {FighterKey(index), pal, content};
         h = Fnv(h, entry, sizeof(entry));
-        online_fighters[size+k] = index;
-        online_palettes[size+k] = pal - 1;
+        online_fighters[Np_FighterSlot(Online_Selection(), 1, k)] = index;
+        online_palettes[Np_FighterSlot(Online_Selection(), 1, k)] = pal - 1;
     }
     uint32_t stage_hash = 0;
     const char *name = CampaignStage(cpu, size, &stage_hash);
@@ -457,7 +463,7 @@ static uint32_t RosterContent(int index, int ids[8], uint32_t hashes[8], int *co
 static int PickSlot(const NpSession *np, int seat, int k)
 {
     if (np->lineup.active)
-        for (int i = 0; i < Np_Seats(np->cfg.mode); ++i)
+        for (int i = 0; i < 8; ++i)
             if (np->lineup.picker[i] == seat && np->lineup.ordinal[i] == k) return i;
     return 2*k + seat;
 }
@@ -470,9 +476,10 @@ static int ResolveRoster(const NpSession *np, NpMatchConfig *cfg)
     uint32_t hashes[8];
     for (int side = 0; side < 2; ++side) {
         const NpPick *pick = &np->picks[side];
-        if (!pick->locked || pick->selected + 1 != Np_PickCount(cfg->mode, side)) return 0;
+        int picks = np->group.count ? Np_GroupRosterCount(np, side) : Np_PickerCount(np, cfg->mode, side);
+        if (picks && (!pick->locked || pick->selected + 1 != picks)) return 0;
         uint32_t hash = 2166136261u;
-        for (int k = 0; k <= pick->selected; ++k) {
+        for (int k = 0; k < picks; ++k) {
             uint32_t key = k < pick->selected ? pick->previous[k] : pick->fighter;
             int palette = k < pick->selected ? pick->colors[k] : pick->palette;
             int index = FindFighter(key);
@@ -513,7 +520,8 @@ static int GuestProbe(void *user, const NpMatchConfig *host, NpMatchConfig *loca
     probe_fault[0] = 0;
     *local = *host;
     local->engine_version = EngineVersion();
-    local->rules_hash = RulesHash(host->rounds, host->mode, host->team, host->logical_width);
+    local->rules_hash = RulesHash(host->rounds, host->mode, host->team, host->logical_width,
+                                  &Online_Selection()->lineup);
     local->hash_shared = SharedHash();
     if (!ResolveRoster(Online_Selection(), local)) return 0;
     local->hash_stage = PrepareSelectionStage(Online_Selection(), local);
@@ -535,7 +543,7 @@ static const char *FighterName(int index) { return g_game->char_info[index].def_
 static int ContentEntity(uint32_t mismatch, int index, int *kind, uint32_t *key, const char **stage, int *fighter)
 {
     NpSession *np = Online_Selection();
-    int mode = np->cfg.mode, size = Np_TeamSize(mode), n = 0;
+    int mode = np->cfg.mode, n = 0;
     int campaign_mode = !Np_VotesForStage(mode);
     uint32_t seen[8];
     int seen_count = 0;
@@ -547,11 +555,13 @@ static int ContentEntity(uint32_t mismatch, int index, int *kind, uint32_t *key,
         if (name[0] && n++ == index) { *kind = CD_ENTITY_STAGE; *key = StageKey(name); *stage = name; return 1; }
     }
     for (int team = 0; team < 2; ++team) {
-        for (int k = 0; k < size; ++k) {
-            /* Co-op hashes alternate allied picks between the two pick lists. The second hash also covers the CPU team. */
+        for (int k = 0; k < Np_RosterSize(np, team); ++k) {
+            int slot = Np_FighterSlot(np, team, k);
             int hash_side = campaign_mode && team == 0 ? k % 2 : team;
+            if (np->lineup.active && !np->group.count && !(campaign_mode && team == 1))
+                hash_side = np->lineup.picker[slot];
             if (!(mismatch & (hash_side ? NP_MM_CHAR1 : NP_MM_CHAR0))) continue;
-            int f = online_fighters[Np_RosterIndex(mode, team, k)];
+            int f = online_fighters[slot];
             if (f < 0 || f >= g_game->char_count) continue;
             uint32_t fighter_key = FighterKey(f);
             int dup = 0;
@@ -633,19 +643,12 @@ static int StartJoin(OnlineSetup *s, const NpTransport *internet)
 void Online_SetupTeams(void)
 {
     GameVars *g = g_game;
-    int mode = Online_Selection()->cfg.mode;
+    const NpSession *np = Online_Selection();
+    int mode = np->cfg.mode;
     g->team_variant = g->arcade_side = g->survival_side = 0;
-    int devices = Online_Selection()->group.count;
-    Online_BuildTeams(g->teams, mode, devices ? devices : 2, online_fighters, online_palettes);
+    Online_BuildLineupTeams(g->teams, mode, np->group.count ? np->group.count : 2,
+                            &np->lineup, online_fighters, online_palettes);
     for (int side = 0; side < 2; ++side) {
-        const NpLineup *layout = &Online_Selection()->lineup;
-        if (layout->active && (mode < NP_ARCADE_2 || !side)) {
-            for (int i = 0; i < Np_TeamSize(mode); ++i) {
-                int turns = Np_Turns(mode);
-                TeamMember *member = &g->teams[side].members[turns ? i : 0];
-                member->slots[turns ? 0 : i].ai = layout->control[Np_RosterIndex(mode, side, i)] < 0;
-            }
-        }
         g->match_members[side] = g->teams[side].members[0];
         g->player_sides[side] = mode >= NP_ARCADE_2 ? 0 : side;
     }
@@ -696,22 +699,14 @@ static void ChangeHostFormat(OnlineMenuState *st, int direction)
     st->host_format = (st->host_format + direction + HOST_FORMAT_COUNT) % HOST_FORMAT_COUNT;
 }
 
-static const char *const mode_names[] = {
-    "WAITING FOR HOST", "SINGLE 1V1", "SIMUL 2V2", "SIMUL 3V3", "SIMUL 4V4",
-    "TURNS 2V2", "TURNS 3V3", "TURNS 4V4",
-    "TEAM CO-OP 2V2", "TEAM CO-OP 3V3", "TEAM CO-OP 4V4",
-    "SURVIVAL CO-OP 2V2", "SURVIVAL CO-OP 3V3", "SURVIVAL CO-OP 4V4"
-};
-
 const char *Lobby_ModeName(int mode)
 {
-    static const char *const names[] = {
-        "WAITING", "VS MODE", "TEAM VS - SIMUL 2", "TEAM VS - SIMUL 3", "TEAM VS - SIMUL 4",
-        "TEAM VS - TURNS 2", "TEAM VS - TURNS 3", "TEAM VS - TURNS 4",
-        "TEAM CO-OP 2", "TEAM CO-OP 3", "TEAM CO-OP 4",
-        "SURVIVAL CO-OP 2", "SURVIVAL CO-OP 3", "SURVIVAL CO-OP 4"
-    };
-    return names[mode];
+    if (mode == NP_PENDING) return "WAITING FOR HOST";
+    if (mode == NP_SINGLE) return "VS MODE";
+    if (Np_Turns(mode)) return "TEAM VS - TURNS";
+    if (Np_ArcadeCoop(mode)) return "TEAM CO-OP";
+    if (mode >= NP_SURVIVAL_2) return "SURVIVAL CO-OP";
+    return "TEAM VS - SIMUL";
 }
 
 static const char *const networks[] = {
@@ -743,16 +738,18 @@ static void HostSettings(OnlineMenuState *st, unsigned in)
     if (in) st->status = NP_IDLE;
     if (!family && dir && (st->field == 1 || st->field == 2)) st->field = dir > 0 ? 3 : 0;
     if (st->field == 0 && delta) {
-        static const int bases[] = { NP_SINGLE, NP_SIMUL_2, NP_ARCADE_2, NP_SURVIVAL_2 };
+        static const int bases[] = { NP_SINGLE, NP_SIMUL, NP_ARCADE_2, NP_SURVIVAL_2 };
         st->mode = bases[(family+delta+4)%4];
         st->seats = 2;
     } else if (st->field == 1 && family) {
-        int base = family == 1 ? NP_SIMUL_2 : family == 2 ? NP_ARCADE_2 : NP_SURVIVAL_2;
-        int sizes = family == 1 ? 6 : 3;
-        st->mode = base + (st->mode-base+delta+sizes)%sizes;
-        if (st->seats > Np_Seats(st->mode)) st->seats = Np_Seats(st->mode);
+        if (family == 1) {
+            if (delta) st->mode = Np_Turns(st->mode) ? NP_SIMUL : NP_TURNS;
+        } else {
+            int base = family == 2 ? NP_ARCADE_2 : NP_SURVIVAL_2;
+            st->mode = base + (st->mode-base+delta+3)%3;
+        }
     } else if (st->field == 2) {
-        int variants = Np_Seats(st->mode)-1;
+        int variants = Np_LobbySeats(st->mode)-1;
         st->seats = 2 + (st->seats-2+delta+variants)%variants;
     } else if (st->field == 3) ChangeHostFormat(st, delta);
     else if (st->field == 4 && st->direct) ChangePort(st, delta, in);
@@ -894,7 +891,7 @@ static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st)
     st->host_delay = -1;
     strcpy(st->code, "00000000");
 #endif
-    st->host_format = HOST_FORMAT_COUNT - 1;
+    st->host_format = 2; /* keep 19.5:9 as the initial room format */
     if (!st->rematch) LoadSetup(&st->setup);
     if (g_motifOptions.enabled) {
         screen->bg = MotifUI_Background(g_game->option_bg);
@@ -1155,8 +1152,10 @@ static void DrawHostSettings(const OnlineMenuState *st, int internet)
     static const char *const families[] = { "VS MODE", "TEAM VS", "TEAM CO-OP", "SURVIVAL CO-OP" };
     char rows[5][48];
     snprintf(rows[0], 48, "%s", families[Family(st->mode)]);
-    snprintf(rows[1], 48, "%s", mode_names[st->mode]);
-    snprintf(rows[2], 48, "PLAYER LIMIT  %d / %d", st->seats, Np_Seats(st->mode));
+    if (Family(st->mode) == 1) snprintf(rows[1], 48, "%s", Np_Turns(st->mode) ? "TURNS" : "SIMUL");
+    else if (Family(st->mode) >= 2) snprintf(rows[1], 48, "CPU NUMBER  %d", Np_TeamSize(st->mode));
+    else snprintf(rows[1], 48, "SINGLE 1V1");
+    snprintf(rows[2], 48, "PLAYER LIMIT  %d / %d", st->seats, Np_LobbySeats(st->mode));
     snprintf(rows[3], 48, "SCREEN FORMAT   %s", lobby_formats[st->host_format].label);
     snprintf(rows[4], 48, "UDP PORT   %d", st->setup.port);
 #ifdef MUGEN_EOS
@@ -1165,8 +1164,11 @@ static void DrawHostSettings(const OnlineMenuState *st, int internet)
         else snprintf(rows[4], 48, "INPUT DELAY   %dF", st->host_delay);
     }
 #endif
-    for (int i = 0; i < 4 + !!(internet || st->direct); ++i)
-        LobbyRow(rows[i], 226 + i*72, i == st->field);
+    int row = 0;
+    for (int i = 0; i < 4 + !!(internet || st->direct); ++i) {
+        if (st->mode == NP_SINGLE && (i == 1 || i == 2)) continue;
+        LobbyRow(rows[i], 226 + row++*72, i == st->field);
+    }
     LobbyText(st->direct && st->field == 4 ? "A  EDIT PORT" :
               "UP DOWN   SELECT     LEFT RIGHT   CHANGE", 640, 560, 460, 22, 2);
     const char *action = st->status == -1 ? "CANNOT OPEN PORT" :
@@ -1215,7 +1217,7 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
                 int index = st->room_index/4*4 + i;
                 const EosListing *r = EosRoom_Result(index);
                 if (!r) break;
-                snprintf(detail, sizeof(detail), "%s  %d/%d  %s", mode_names[r->mode], r->members, r->capacity, r->code);
+                snprintf(detail, sizeof(detail), "%s  %d/%d  %s", Lobby_ModeName(r->mode), r->members, r->capacity, r->code);
                 LobbyRow(detail, 275 + i*80, index == st->room_index);
             }
             LobbyText("A  JOIN     Z  REFRESH     B  BACK", 640, 586, 470, 26, 0);
@@ -1300,7 +1302,7 @@ static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
     NpSession *np = Online_Selection();
     Charsel_Init(screen, &p->view);
     int seat = np->group.count ? np->group.seat : !np->is_host;
-    int side = PickSlot(np, seat, 0) & 1;
+    int side = Np_VotesForStage(np->cfg.mode) ? PickSlot(np, seat, 0) & 1 : 0;
     int start = g_selectInfo->start_row[side] * g_selectColumns + g_selectInfo->start_col[side];
     int count = g_selectRows * g_selectColumns;
     p->cursor = start >= 0 && start < count && g_selectCells[start].char_index >= 0 ?
@@ -1324,7 +1326,7 @@ static int OfferFighters(NpSession *np)
         return 0;
     }
     if (np->cfg.mode > NP_SINGLE) np->cfg.team = Online_HostRules(g_game);
-    np->cfg.rules_hash = RulesHash(np->cfg.rounds, np->cfg.mode, np->cfg.team, np->cfg.logical_width);
+    np->cfg.rules_hash = RulesHash(np->cfg.rounds, np->cfg.mode, np->cfg.team, np->cfg.logical_width, &np->lineup);
     for (int i = 0; i < 2; ++i) {
         snprintf(np->cfg.char_name[i], NP_NAME_LEN, "%08x", np->picks[i].fighter);
         np->cfg.pal[i] = np->picks[i].palette;
@@ -1344,10 +1346,12 @@ static void ShowGroup(OnlinePicker *p, const NpSession *np)
     int seat = np->group.count ? np->group.seat : !np->is_host;
     int local = -1;
     for (int i = 0; i < 8; ++i) {
-        int side = i & 1, k = i/2;
+        int coop = !Np_VotesForStage(np->cfg.mode);
+        if (coop && i >= 4) break;
+        int side = coop ? 0 : i & 1, k = coop ? i : i/2;
         int owner = np->lineup.picker[i];
         int j = np->lineup.ordinal[i];
-        if (i >= Np_Seats(np->cfg.mode) || owner < 0 || j > picks[owner].selected) {
+        if (!Np_LineupHasSlot(np, i) || owner < 0 || j > picks[owner].selected) {
             Select_OnlineSlot(&p->view, side, k, -1, -1, 0, 0);
             continue;
         }
@@ -1369,7 +1373,9 @@ static void ShowGroup(OnlinePicker *p, const NpSession *np)
     }
     if (local >= 0) {
         const NpPick *me = &picks[seat];
-        Select_OnlineSlot(&p->view, local & 1, local/2, p->cursor, p->preview, me->palette, me->locked);
+        int coop = !Np_VotesForStage(np->cfg.mode);
+        Select_OnlineSlot(&p->view, coop ? 0 : local & 1, coop ? local : local/2,
+                          p->cursor, p->preview, me->palette, me->locked);
     }
 }
 
@@ -1378,7 +1384,7 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
     NpSession *np = Online_Selection();
     int seat = np->group.count ? np->group.seat : !np->is_host;
     NpPick *me = np->group.count ? &np->group.picks[seat] : &np->picks[seat];
-    int side = PickSlot(np, seat, me->selected) & 1;
+    int side = Np_VotesForStage(np->cfg.mode) ? PickSlot(np, seat, me->selected) & 1 : 0;
     NpPick *other = np->group.count ? &np->group.picks[seat ? 0 : 1] : &np->picks[1-seat];
     unsigned in = screen->input;
     int state = Online_Poll();
@@ -1455,7 +1461,7 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
         if (dir) me->palette = Select_OnlinePalette(g_selectCells[p->preview].char_index, me->palette, dir);
         if (in & SCREEN_IN_CONFIRM) {
-            if (me->selected + 1 == (np->group.count ? NpGroup_PickCount(np, seat) : Np_PickCount(np->cfg.mode, seat))) me->locked = 1;
+            if (me->selected + 1 == (np->group.count ? NpGroup_PickCount(np, seat) : Np_PickerCount(np, np->cfg.mode, seat))) me->locked = 1;
             else {
                 me->previous[me->selected] = me->fighter;
                 me->colors[me->selected++] = me->palette;
@@ -1475,8 +1481,10 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
             other->fighter = FighterKey(index);
             other->palette = Select_OnlinePalette(index, 0, 1);
         }
-        other->selected = n-1;
-        other->locked = 1;
+        if (n) {
+            other->selected = n-1;
+            other->locked = 1;
+        }
     }
     if (p->remote_key != other->fighter) {
         p->remote_key = other->fighter;
@@ -1509,14 +1517,14 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     int seat = np->group.count ? np->group.seat : !np->is_host;
     NpPick me = np->group.count ? np->group.picks[seat] : np->picks[seat];
     int slot = PickSlot(np, seat, me.selected);
-    int side = slot & 1;
+    int side = Np_VotesForStage(np->cfg.mode) ? slot & 1 : 0;
     NpPick other = np->group.count ? np->group.picks[seat ? 0 : 1] : np->picks[1-seat];
     if (np->group.count) other.locked = NpGroup_Locked(np);
     if (!np->cfg.mode && np->state == NP_SELECT && !p->view.exit_choice && !p->error) {
         if (g_motifOptions.enabled) MotifUI_Art(1, 0, 0, 0);
         else g_gfxFillRect(0, 0, g_targetWidth-1, g_targetHeight-1, Video_MapRGB(6, 14, 36));
         LobbyText("MATCH MODE", 640, 150, 432, 54, 1);
-        LobbyRow(mode_names[NP_PENDING], 360, 1);
+        LobbyRow(Lobby_ModeName(NP_PENDING), 360, 1);
         for (int i = 0; i < HOST_FORMAT_COUNT; ++i) {
             if (lobby_formats[i].width != np->cfg.logical_width) continue;
             char label[48];
@@ -1544,7 +1552,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         me.locked ? "READY - WAITING" : me.palette ? "SELECT COLOR" :
         other.locked ? "OPPONENT READY" : "SELECT FIGHTER";
     int mode = np->cfg.mode;
-    int count = Np_TeamSize(mode);
+    int count = Np_PickerCount(np, mode, seat);
     if (np->group.count) {
         int ready = 0;
         for (int i = 0; i < np->group.count; ++i) ready += np->group.picks[i].locked;
@@ -1553,7 +1561,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
                  ready, np->group.count);
     } else if (mode >= NP_ARCADE_2 && !me.locked && np->state == NP_SELECT && !p->error) {
         const char *role = me.selected ? "ALLY CPU" : "YOU";
-        snprintf(label, sizeof(label), "%s  %s  %s", mode_names[mode], role,
+        snprintf(label, sizeof(label), "%s  %s  %s", Lobby_ModeName(mode), role,
                  me.palette ? "COLOR" : "FIGHTER");
     } else if (count > 1 && !me.locked)
         snprintf(label, sizeof(label), "P%d  %d OF %d  %s", slot+1, me.selected+1, count,

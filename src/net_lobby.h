@@ -28,11 +28,13 @@ void Lobby_Init(NpLobby *l, NpSession *s, NpRoutes routes, const char *name,
                 int capacity, uint32_t token, uint32_t now);
 int Lobby_Count(const NpLobby *l);
 int Lobby_Team(const NpLobby *l, int id);
+int Lobby_Fighters(const NpLobby *l, int team);
 int Lobby_Free(const NpLobby *l, int team);
 int Lobby_Join(NpLobby *l, int team);
 int Lobby_Bot(NpLobby *l, int team);
 int Lobby_Remove(NpLobby *l, int slot);
 int Lobby_Mode(NpLobby *l, int mode);
+int Lobby_SetCpuCount(NpLobby *l, int count);
 int Lobby_SetLimit(NpLobby *l, int capacity);
 int Lobby_SetDelay(NpLobby *l, int frames);
 int Lobby_SetFormat(NpLobby *l, int width);

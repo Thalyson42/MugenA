@@ -51,12 +51,7 @@ int NpGroup_Welcome(NpSession *s, const uint8_t *b, int n, uint32_t now)
  * In Turns their device takes control again for those later rounds. */
 int NpGroup_PickCount(const NpSession *s, int seat)
 {
-    if (s->lineup.active) {
-        int picks = 0;
-        for (int i = 0; i < Np_Seats(s->cfg.mode); ++i)
-            picks += s->lineup.picker[i] == seat;
-        return picks;
-    }
+    if (s->lineup.active) return Np_PickerCount(s, s->cfg.mode, seat);
     int count = 1;
     if (seat < 2)
         for (int i = s->group.count; i < Np_Seats(s->cfg.mode); ++i)
@@ -86,6 +81,11 @@ static int Decode(NpPick *p, const uint8_t *b, int count)
 {
     NpPick v = { .fighter = Get(b), .palette = b[4], .locked = b[5],
                  .selected = b[6], .vote = Get(b+7) };
+    if (!count) {
+        if (v.fighter || v.palette || v.locked || v.selected || v.vote) return 0;
+        *p = v;
+        return 1;
+    }
     if (v.selected >= count || v.palette > 12 || v.locked > 1 || (v.vote && !v.locked) ||
         (v.locked && (!v.palette || !v.fighter || v.selected+1 != count))) return 0;
     for (int j = 0; j < v.selected; ++j) {
@@ -108,11 +108,13 @@ int NpGroup_Assemble(NpSession *s)
     int used[8] = {0};
     uint32_t vote = g->picks[s->cfg.seed % g->count].vote;
     memset(s->picks, 0, sizeof(s->picks));
-    for (int i = 0; i < Np_Seats(s->cfg.mode); ++i) {
+    for (int i = 0; i < 8; ++i) {
+        if (!Np_LineupHasSlot(s, i)) continue;
         int owner = s->lineup.active ? s->lineup.picker[i] : (i < g->count ? i : i & 1);
         NpPick *src = &g->picks[owner], *dst = &s->picks[i & 1];
         int k = s->lineup.active ? s->lineup.ordinal[i] : used[owner]++;
-        if (i >= 2) {
+        if (!src->locked || k > src->selected) return 0;
+        if (dst->locked) {
             dst->previous[dst->selected] = dst->fighter;
             dst->colors[dst->selected++] = dst->palette;
         }
@@ -494,10 +496,13 @@ static void ReadConfig(NpSession *s, const uint8_t *p, int n)
     NpMatchConfig cfg;
     if (n < 2*PICK_BYTES || Np_UnpackConfig(&cfg, p+2*PICK_BYTES, n-2*PICK_BYTES) < 0 ||
         cfg.mode != s->cfg.mode || cfg.proto_version != NP_PROTO_VERSION ||
+        (s->lineup.active && cfg.logical_width != s->cfg.logical_width) ||
         cfg.max_prediction < 1 || cfg.max_prediction > RB_MAX_SNAPSHOTS-2 ||
         cfg.delay > cfg.max_prediction || !cfg.rounds || cfg.rounds > 10) return;
-    for (int i = 0; i < 2; ++i)
-        if (!Decode(&s->picks[i], p+i*PICK_BYTES, Np_PickCount(cfg.mode, i)) || !s->picks[i].locked) return;
+    for (int i = 0; i < 2; ++i) {
+        int count = Np_GroupRosterCount(s, i);
+        if (!Decode(&s->picks[i], p+i*PICK_BYTES, count) || (count && !s->picks[i].locked)) return;
+    }
     s->cfg = cfg;
     s->mismatch = !s->probe || !s->probe(s->probe_user, &cfg, &s->local) ?
                   NP_MM_MISSING : Np_CompareConfig(&cfg, &s->local);

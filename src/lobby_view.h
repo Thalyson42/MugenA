@@ -6,7 +6,7 @@ typedef struct LobbyFormat {
     int width;
     const char *label;
 } LobbyFormat;
-enum { HOST_FORMAT_COUNT = 3 };
+enum { HOST_FORMAT_COUNT = 4 };
 extern const LobbyFormat lobby_formats[HOST_FORMAT_COUNT];
 
 typedef struct LobbyView {

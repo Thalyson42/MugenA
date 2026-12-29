@@ -57,14 +57,23 @@ static int Side(int mode, int slot) { return mode >= NP_ARCADE_2 ? 0 : slot & 1;
 int Lobby_Team(const NpLobby *l, int id)
 {
     if (id >= 0 && id < 8)
-        for (int i = 0; i < Np_Seats(l->mode); ++i)
+        for (int i = 0; i < Np_LobbySeats(l->mode); ++i)
             if (l->slots[i] == id+1) return Side(l->mode, i);
     return -1;
 }
 
+int Lobby_Fighters(const NpLobby *l, int team)
+{
+    if (!Np_VotesForStage(l->mode) && team == 1) return Np_TeamSize(l->mode);
+    int count = 0;
+    for (int i = 0; i < Np_LobbySeats(l->mode); ++i)
+        if (Side(l->mode, i) == team && l->slots[i]) ++count;
+    return count;
+}
+
 int Lobby_Free(const NpLobby *l, int team)
 {
-    for (int i = 0; i < Np_Seats(l->mode); ++i)
+    for (int i = 0; i < Np_LobbySeats(l->mode); ++i)
         if (Side(l->mode, i) == team && !l->slots[i]) return i;
     return -1;
 }
@@ -110,19 +119,27 @@ int Lobby_Remove(NpLobby *l, int slot)
 int Lobby_Mode(NpLobby *l, int mode)
 {
     if (!l->host || l->phase || mode < NP_SINGLE || mode > NP_LAST_MODE ||
-        Lobby_Count(l) > Np_Seats(mode)) return 0;
+        Lobby_Count(l) > Np_LobbySeats(mode)) return 0;
     if (mode == l->mode) return 1;
     /* Never silently convert a human into an opponent or evict them. */
+    int keep = Np_VotesForStage(mode) == Np_VotesForStage(l->mode) &&
+               Np_LobbySeats(mode) == Np_LobbySeats(l->mode);
     l->mode = mode;
-    l->capacity = l->limit < Np_Seats(mode) ? l->limit : Np_Seats(mode);
-    memset(l->slots, 0, sizeof(l->slots));
+    l->capacity = l->limit < Np_LobbySeats(mode) ? l->limit : Np_LobbySeats(mode);
+    if (!keep) memset(l->slots, 0, sizeof(l->slots));
     return 1;
+}
+
+int Lobby_SetCpuCount(NpLobby *l, int count)
+{
+    if (Np_VotesForStage(l->mode) || count < 2 || count > 4) return 0;
+    return Lobby_Mode(l, l->mode - Np_TeamSize(l->mode) + count);
 }
 
 int Lobby_SetLimit(NpLobby *l, int capacity)
 {
     if (!l->host || l->phase || capacity < 2 || capacity < Lobby_Count(l) ||
-        capacity > Np_Seats(l->mode)) return 0;
+        capacity > Np_LobbySeats(l->mode)) return 0;
     l->limit = l->capacity = capacity;
     return 1;
 }
@@ -146,9 +163,7 @@ int Lobby_Ready(const NpLobby *l)
     if (!l->name[0][0]) return 0;
     for (int i = 0; i < 8; ++i)
         if (l->name[i][0] && Lobby_Team(l, i) < 0) return 0;
-    for (int i = 0; i < Np_Seats(l->mode); ++i)
-        if (!l->slots[i] && (!Np_Turns(l->mode) || i < 2)) return 0;
-    return 1;
+    return Lobby_Fighters(l, 0) > 0 && Lobby_Fighters(l, 1) > 0;
 }
 
 int Lobby_Start(NpLobby *l)
@@ -262,7 +277,7 @@ static void ReceiveSnapshot(NpLobby *l, const uint8_t *b, int n, uint32_t now)
     }
     if (n != SNAP_BYTES || b[3] != SNAPSHOT || Get(b+12) <= l->seen[0] ||
         !Np_RenderWidth(Get(b+20)) || !b[24] || b[24] >= 8 || b[25] < 2 ||
-        !b[26] || b[26] > NP_LAST_MODE || b[25] > Np_Seats(b[26]) ||
+        !b[26] || b[26] > NP_LAST_MODE || b[25] > Np_LobbySeats(b[26]) ||
         b[27] > LOBBY_MAX_DELAY + 1) return;
     NpLobby next = *l;
     next.session = Get(b+8); next.seen[0] = Get(b+12);
@@ -275,7 +290,7 @@ static void ReceiveSnapshot(NpLobby *l, const uint8_t *b, int n, uint32_t now)
         if (next.name[i][0] && !Lobby_NameValid(next.name[i])) return;
         int v = next.slots[i];
         if (!v) continue;
-        if (i >= Np_Seats(next.mode) || v > LOBBY_CPU) return;
+        if (i >= Np_LobbySeats(next.mode) || v > LOBBY_CPU) return;
         if (v == LOBBY_CPU) continue;
         if (!next.name[v-1][0] || (used & (1u << v))) return;
         used |= 1u << v;
@@ -331,27 +346,36 @@ static void Begin(NpLobby *l, NpSession *s, uint32_t now)
         dense[i] = count;
         l->route[count++] = i;
     }
-    int slots = Np_Seats(l->mode);
     NpLineup *a = &s->lineup;
-    a->active = 1;
+    *a = (NpLineup){.active = 1};
     memset(a->control, -1, sizeof(a->control));
     memset(a->picker, -1, sizeof(a->picker));
-    for (int i = 0; i < slots; ++i) {
-        int id = l->slots[i];
-        if (!id || id == LOBBY_CPU) continue;
-        a->control[i] = a->picker[i] = dense[id-1];
-        used[a->picker[i]] = 1;
+    int packed[8] = {0};
+    int vs = Np_VotesForStage(l->mode);
+    for (int i = 0; i < Np_LobbySeats(l->mode); ++i) {
+        if (!l->slots[i]) continue;
+        int side = Side(l->mode, i), k = a->size[side]++;
+        packed[vs ? 2*k + side : k] = l->slots[i];
     }
-    /* A vacant Turns slot is a later fighter for the same player.
-     * Explicit bots, including those in Turns, always use engine AI. */
-    for (int i = 0; i < slots; ++i) {
-        if (a->picker[i] >= 0) continue;
-        if (!l->slots[i]) a->control[i] = a->control[i&1];
-        int owner = a->control[i];
-        if (owner < 0) owner = a->control[i&1];
-        if (owner < 0 || used[owner] >= (count <= 2 ? Np_PickCount(l->mode, owner) : 4)) {
-            owner = 0;
-            while (owner < 7 && used[owner] >= (count <= 2 ? Np_PickCount(l->mode, owner) : 4)) ++owner;
+    if (!vs) a->size[1] = Np_TeamSize(l->mode);
+
+    int leader[2] = {-1, -1};
+    for (int i = 0; i < 8; ++i) {
+        int id = packed[i];
+        if (!id || id == LOBBY_CPU) continue;
+        int seat = dense[id-1], side = Side(l->mode, i);
+        a->control[i] = a->picker[i] = seat;
+        if (leader[side] < 0) leader[side] = seat;
+        used[seat] = 1;
+    }
+    /* Let the team's first player pick its bots. Spread excess picks so
+     * every device keeps at most four. A solo host has a virtual CPU picker. */
+    for (int i = 0; i < 8; ++i) {
+        if (packed[i] != LOBBY_CPU) continue;
+        int side = Side(l->mode, i), owner = leader[side];
+        if (owner < 0 || used[owner] >= 4) {
+            owner = count == 1 && (leader[side] < 0 || used[0] == 4);
+            while (used[owner] >= 4) ++owner;
         }
         a->picker[i] = owner;
         a->ordinal[i] = used[owner]++;

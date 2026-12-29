@@ -71,7 +71,7 @@ static void Permissions(int host)
     Press(&v,&l,SCREEN_IN_LEFT);
     Press(&v,&l,SCREEN_IN_LEFT);
     EditCard(&v,&l);
-    CHECK(l.mode == (host ? NP_SIMUL_3 : NP_SIMUL_2));
+    CHECK(l.mode == (host ? NP_TURNS : NP_SIMUL_2));
     Press(&v,&l,SCREEN_IN_DOWN);
     EditCard(&v,&l);
     CHECK(l.capacity == (host ? 3 : 2));
@@ -109,9 +109,9 @@ int main(void)
         for (int me = 0; me < 2; ++me) {
             NpLobby l = {.host=!me, .me=me, .mode=mode, .name={"HOST","GUEST"}};
             /* Include gaps left by kicks and switches. */
-            for (unsigned mask = 0; mask < (1u << Np_Seats(mode)); ++mask) {
+            for (unsigned mask = 0; mask < (1u << Np_LobbySeats(mode)); ++mask) {
                 int first = -1;
-                for (int i = 0; i < Np_Seats(mode); ++i) {
+                for (int i = 0; i < Np_LobbySeats(mode); ++i) {
                     l.slots[i] = mask & (1u << i) ? LOBBY_CPU : 0;
                     if (l.slots[i] && first < 0) first = i;
                 }

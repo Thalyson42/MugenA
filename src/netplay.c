@@ -885,8 +885,8 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         pick.vote = G32(&p);
         unsigned mode = G8(&p);
         pick.selected = G8(&p);
-        if (mode > NP_LAST_MODE || pick.selected >= Np_PickCount(mode, s->is_host) ||
-            (pick.locked && pick.selected + 1 != Np_PickCount(mode, s->is_host)) ||
+        if (mode > NP_LAST_MODE || pick.selected >= Np_PickerCount(s, mode, s->is_host) ||
+            (pick.locked && pick.selected + 1 != Np_PickerCount(s, mode, s->is_host)) ||
             (s->is_host && mode != s->cfg.mode) ||
             (!s->is_host && s->cfg.mode && mode != s->cfg.mode)) return;
         for (int i = 0; i < 3; ++i) {

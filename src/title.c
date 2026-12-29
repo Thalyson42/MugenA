@@ -1868,7 +1868,8 @@ static void Options_DrawTabs(OptionsState *st)
     if (ui->entered && ui->tab == TAB_VIDEO) {
         static const char *const tips[FORMAT_COUNT] = {
             "Adapt the stage view and soften the edges", "Classic 4:3 fight view",
-            "16:9 view with 4:3 fighter scale", "19.5:9 view with 4:3 fighter scale"
+            "16:9 view with 4:3 fighter scale", "19.5:9 view with 4:3 fighter scale",
+            "20:9 view with 4:3 fighter scale"
         };
         char resolution_tip[80];
         const char *tip = tips[g_androidAdaptScreen];

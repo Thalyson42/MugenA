@@ -1056,6 +1056,7 @@ int Stage_Activate(Stage *st)
         int requested = online ? Np_RenderWidth(Online_Selection()->cfg.logical_width) :
             g_androidAdaptScreen == FORMAT_16_9 ? (int)floor(h * 16.0/9 + .5) :
             g_androidAdaptScreen == FORMAT_19_5_9 ? (int)floor(h * 19.5/9 + .5) :
+            g_androidAdaptScreen == FORMAT_20_9 ? (int)floor(h * 20.0/9 + .5) :
             (int)fmax(base, g_androidWideWidth);
         if (!requested) return 0;
         int width = requested;
@@ -1705,6 +1706,12 @@ void Match_Start(void)
         for (t2 = 0; t2 < 2; t2++) {
             TeamSel *ts = &g->teams[t2];
             int other = g->teams[1 - t2].member_count;
+#ifdef MUGEN_PLATFORM_ANDROID
+            if (online && Np_Turns(Online_Selection()->cfg.mode)) {
+                ts->wins_needed = other;
+                continue;
+            }
+#endif
             if (turns) {
                 if (other >= 2) ts->wins_needed = OptionsExt_RoundsFor(&g_optExt, 2, ts->wins_needed, online);
             } else {
