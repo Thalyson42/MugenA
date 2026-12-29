@@ -587,6 +587,30 @@ static int portrait_panel(const Sprite *sp, int rect[4])
     return 0;
 }
 
+/* Keep a centered portrait within the same horizontal bands used by the
+ * mask. Where a corner narrows, its band limits either width or height. */
+static float portrait_mask_scale(const Pane *p, float width, float height, float scale)
+{
+    if (!p->vertices) return scale;
+    float cx = p->w * .5f, cy = p->h * .5f;
+    int bands = (int)fminf(64, ceilf(p->h / 3.f));
+    float band_h = (float)p->h / bands;
+    for (int b = 0; b < bands; b++) {
+        float cuts[MAX_POINTS];
+        int n = intersections(p, (b + .5f) * band_h, cuts);
+        float room = 0;
+        for (int j = 1; j < n; j += 2) {
+            if (cuts[j - 1] < cx && cx < cuts[j]) {
+                room = fmaxf(0, fminf(cx - cuts[j - 1], cuts[j] - cx) - 1);
+                break;
+            }
+        }
+        float distance = fmaxf(0, fabsf((b + .5f) * band_h - cy) - band_h * .5f);
+        scale = fminf(scale, fmaxf(2 * room / width, 2 * distance / height));
+    }
+    return scale;
+}
+
 static void masked_image(const Pane *p, SpriteSet *set, int index, int flip, int fit, int thumbnail, int portrait)
 {
     Sprite *sp = sprite(set, index);
@@ -595,21 +619,27 @@ static void masked_image(const Pane *p, SpriteSet *set, int index, int flip, int
     if (thumbnail && !thumbnail_rect(sp, rect)) return;
     int sheet = (portrait || thumbnail) && portrait_panel(sp, rect);
     int portrait_fit = sheet;
+    int fit_mask = 0;
     if (portrait && !sheet) {
         int visible[4];
-        if (thumbnail_rect(sp, visible) && visible[3] - visible[1] > 1.38f * (visible[2] - visible[0])) {
-            memcpy(rect, visible, sizeof(rect));
-            portrait_fit = 1;
+        if (thumbnail_rect(sp, visible)) {
+            float visible_width = visible[2] - visible[0], visible_height = visible[3] - visible[1];
+            portrait_fit = visible_height > 1.38f * visible_width;
+            /* The fill scale can crop a moderately tall sprite on a wide pane. */
+            fit_mask = !portrait_fit && visible_height > visible_width &&
+                       p->w * p->zoom * visible_height > 1.45f * p->h * visible_width;
+            if (portrait_fit || fit_mask) memcpy(rect, visible, sizeof(rect));
         }
     }
     float s = (float)g_game->motif_scale;
     float width = rect[2] - rect[0], height = rect[3] - rect[1];
     if (width <= 0 || height <= 0) return;
     if (thumbnail && (width < .7f * height || height < .7f * width)) fit = 1;
-    if (portrait_fit) fit = 1;
+    if (portrait_fit || fit_mask) fit = 1;
     float xscale = p->w / width, yscale = p->h / height;
     float size = fit ? fminf(xscale, yscale) : fmaxf(xscale, yscale) * p->zoom;
     if (portrait_fit) size *= .9f;
+    if (fit_mask) size = portrait_mask_scale(p, width, height, size) * .98f;
     PaneSprite image = {.set = set, .index = index};
     DrawParams *dp = DrawParams_Init(&image.params);
     dp->scale_x = (flip ? -size : size) * s;
