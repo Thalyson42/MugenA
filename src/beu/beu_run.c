@@ -4,6 +4,9 @@
 #include "beu_director.h"
 #include "beu_actor.h"
 #include "beu_world.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "pad_menu.h"
+#endif
 
 #define RUN_MAX_LOGGED 8
 
@@ -21,6 +24,108 @@ static int s_result;                    /* BEU_RESULT_*: how the level ended; ke
 static int s_snap_score, s_snap_lives;  /* what the attempt earned, kept for the flow after the level is freed */
 static int s_hud_lives, s_hud_score;    /* the campaign's lives and points before this level (HUD) */
 static int s_max_enemies = 6;           /* living enemies at once; the pack rule "maxenemies" (etapa 5) sets it */
+
+/* ---- local co-op (etapa 7) ---- */
+
+#define COOP_MAX 4
+static int s_players = 1;               /* heroes of this match (1..4): main players 1, 3, 5, 7 */
+static int s_dropin;                    /* the heroes after the first wait for their button */
+static int s_friendly;                  /* heroes hit each other */
+static int s_coop_ready;                /* the first tick has assigned the inputs */
+static unsigned char s_wait[COOP_MAX];  /* hero k is waiting for its player to join */
+static unsigned char s_prev_a[COOP_MAX];/* its join button was down at the previous tick */
+static const int *s_keys[COOP_MAX];     /* the input row of each hero */
+
+void Beu_Run_SetCoop(int players, int dropin, int friendlyfire)
+{
+    s_players = players < 1 ? 1 : players > COOP_MAX ? COOP_MAX : players;
+    s_dropin = dropin != 0;
+    s_friendly = friendlyfire != 0;
+}
+
+int Beu_Run_FriendlyFire(const Player *att, const Player *tgt)
+{
+    if (!s_friendly || !Beu_Run_Active() || att == tgt) return 0;
+    return att->helper == 0 && tgt->helper == 0 && att->team_side == 1 && tgt->team_side == 1 &&
+           att->index >= 1 && att->index <= 8 && tgt->index >= 1 && tgt->index <= 8;
+}
+
+/* The input row of hero k: the first two use the two rows of the engine, the others the gamepads (none: NULL). */
+static const int *KeysOfHero(int k)
+{
+    GameVars *g = g_game;
+    if (k < 2) return g->input_keys[k];
+#ifdef MUGEN_PLATFORM_ANDROID
+    return AndroidPad_ExtraKeys(k);
+#else
+    return g->input_keys[k & 1];
+#endif
+}
+
+static Player *HeroOf(int k)
+{
+    GameVars *g = g_game;
+    int idx = 1 + 2 * k;
+    Player *p = idx <= g->player_slots ? g->players[idx] : NULL;
+    return p != NULL && p->helper == 0 && p->team_side == 1 ? p : NULL;
+}
+
+/* First tick: every hero gets its input row; with drop-in the heroes after the first wait to be joined. */
+static void CoopStart(void)
+{
+    int k;
+    for (k = 0; k < COOP_MAX; ++k) {
+        Player *p = k < s_players ? HeroOf(k) : NULL;
+        s_wait[k] = 0;
+        s_prev_a[k] = 0;
+        s_keys[k] = NULL;
+        if (p == NULL) continue;
+        s_keys[k] = KeysOfHero(k);
+        if (s_keys[k] != NULL) { p->input_keys = s_keys[k]; p->ai = 0; }
+        if (k > 0 && (s_dropin || s_keys[k] == NULL)) {
+            s_wait[k] = 1;
+            if (p->active) Players_SetActive(p->index, 0);
+        }
+    }
+    s_coop_ready = 1;
+}
+
+/* A waiting hero comes in beside the first one still standing, at full life, when its player presses A. */
+static void CoopJoin(Player *p, int k)
+{
+    GameVars *g = g_game;
+    Player *lead = NULL;
+    int i;
+    for (i = 0; i < COOP_MAX && lead == NULL; ++i) {
+        Player *h = HeroOf(i);
+        if (h != NULL && h->active && h->alive && !s_wait[i]) lead = h;
+    }
+    Player_Reset(p);
+    p->team_side = 1;
+    p->ai = 0;
+    p->input_keys = s_keys[k];
+    Input_Clear(&p->input);
+    p->pos.x = lead != NULL ? lead->pos.x - 12.0 * lead->facing : g->screen_left + g_gameCoord[0] / 320.0 * 40.0;
+    p->pos.y = 0;
+    p->pos.z = lead != NULL ? lead->pos.z : 0;
+    p->facing = lead != NULL ? lead->facing : 1;
+    Players_SetActive(p->index, 1);
+    s_wait[k] = 0;
+}
+
+static void CoopTick(void)
+{
+    int k;
+    if (!s_coop_ready) CoopStart();
+    for (k = 1; k < s_players; ++k) {
+        Player *p = HeroOf(k);
+        int down;
+        if (!s_wait[k] || p == NULL || s_keys[k] == NULL) continue;
+        down = (Input_HeldMask(s_keys[k]) & (1u << KEY_A)) != 0;
+        if (down && !s_prev_a[k]) CoopJoin(p, k);
+        s_prev_a[k] = (unsigned char)down;
+    }
+}
 
 void Beu_Run_SetCampaign(int lives, int score_before)
 {
@@ -144,6 +249,7 @@ int Beu_Run_Start(const char *path)
     s_tick = 0;
     s_result = BEU_RESULT_NONE;
     s_snap_score = s_snap_lives = 0;
+    s_coop_ready = 0;
     Log_Printf("BeatEmUp: fase \"%s\" iniciada: %d secao(oes), %d onda(s), %d evento(s)\n", lv->name, lv->section_count, lv->wave_count, lv->event_count);
     return 1;
 }
@@ -194,6 +300,7 @@ void Beu_Run_Tick(void)
     int have = 0;
 
     if (!Beu_Run_Active() || g == NULL) return;
+    CoopTick();
     memset(&in, 0, sizeof in);
     for (i = g->players_first; i <= g->players_last; i++) {
         Player *p = g->players[i];
@@ -353,6 +460,15 @@ void Beu_Run_DrawHud(void)
         char line[64];
         snprintf(line, sizeof line, "LIVES %d   SCORE %d", s_hud_lives, s_hud_score + s_snap_score);
         Font_DrawText(line, g->font_small, 8, g_targetHeight - 8, FONT_ALIGN_LEFT, 0, 0x100, 0x100, 0x100);
+    }
+    {
+        int k;
+        for (k = 1; k < s_players; ++k) {
+            char line[32];
+            if (!s_wait[k]) continue;
+            snprintf(line, sizeof line, "P%d PRESS A", k + 1);
+            Font_DrawText(line, g->font_small, g_targetWidth * k / (s_players + 1) + 20, g_targetHeight - 24, FONT_ALIGN_CENTER, 0, 0xC0, 0xC0, 0x40);
+        }
     }
     if (s_dir.done)
         Font_DrawText("LEVEL CLEAR", g->font_medium, g_targetWidth / 2, g_targetHeight / 2, FONT_ALIGN_CENTER, 0, 0x100, 0x100, 0x100);

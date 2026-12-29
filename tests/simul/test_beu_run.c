@@ -191,6 +191,57 @@ int main(void)
     Beu_Run_SetPending("level.def");
     Beu_Run_StartPending();
     CHECK(Beu_Run_Active() && !Beu_Run_LevelDone());
+
+    /* local co-op: four heroes (main players 1, 3, 5, 7), drop-in, friendly fire */
+    {
+        static int pad2[16];
+        Player *p3, *p5, *p7;
+        int ff_before;
+        g_game->player_slots = 20;
+        p3 = mk(3, 1, 100); p5 = mk(5, 1, 100); p7 = mk(7, 1, 100);
+        h->facing = 1;
+        h->pos.z = 7;
+        g_stub_pads[2] = pad2;
+        g_stub_pads[3] = NULL;                          /* no fourth gamepad */
+        Beu_Run_Stop();
+        Beu_Run_SetCoop(4, 1, 1);
+        Beu_Run_SetPending("level.def");
+        Beu_Run_StartPending();
+        CHECK(Beu_Run_Active());
+        Tick(1);
+        CHECK(h->input_keys == g_game->input_keys[0] && p3->input_keys == g_game->input_keys[1] && p5->input_keys == pad2);
+        CHECK(h->active && !p3->active && !p5->active && !p7->active);      /* drop-in: only the first hero is there */
+        g_stub_drawn_n = 0;
+        Beu_Run_DrawHud();
+        CHECK(Stubs_Drew("P2 PRESS A") && Stubs_Drew("P4 PRESS A"));
+        g_stub_held_keys = g_game->input_keys[1];
+        g_stub_held_mask = 1u << KEY_A;
+        Tick(1);
+        CHECK(p3->active && p3->pos.z == 7 && p3->pos.x == h->pos.x - 12 && p3->facing == 1);
+        Tick(3);                                        /* still held: nothing more happens */
+        CHECK(p3->active && !p5->active);
+        g_stub_held_keys = pad2;
+        Tick(1);
+        CHECK(p5->active);
+        g_stub_held_keys = NULL;
+        g_stub_held_mask = 1u << KEY_A;
+        Tick(2);
+        CHECK(!p7->active);                             /* its pad is not there: it never joins */
+        g_stub_drawn_n = 0;
+        Beu_Run_DrawHud();
+        CHECK(!Stubs_Drew("P2 PRESS A") && Stubs_Drew("P4 PRESS A"));
+
+        /* friendly fire: only between heroes, and only when the pack allows it */
+        CHECK(Beu_Run_FriendlyFire(h, p3) && !Beu_Run_FriendlyFire(h, h));
+        e = mk(9, 2, 200);
+        CHECK(!Beu_Run_FriendlyFire(h, e));
+        Beu_Run_SetCoop(4, 1, 0);
+        ff_before = Beu_Run_FriendlyFire(h, p3);
+        CHECK(!ff_before);
+        Beu_Run_SetCoop(1, 0, 0);
+        g_game->player_slots = 0;
+    }
+
     Beu_SetActive(0);
     CHECK(!Beu_Run_Active());
 

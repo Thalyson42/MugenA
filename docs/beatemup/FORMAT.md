@@ -3,7 +3,7 @@
 Este arquivo descreve o que o motor **já lê**. O plano completo está em [PLAN.md](PLAN.md). Cada etapa acrescenta aqui os
 arquivos que passa a ler. Versão do formato: `beuversion = 1`.
 
-Estado: etapas 0 a 6. O jogo lê pacotes, fases, inimigos, itens, armas e props, e tem o fluxo do modo (menu, vidas, continues,
+Estado: etapas 0 a 7. O jogo lê pacotes, fases, inimigos, itens, armas e props, e tem o fluxo do modo (menu, vidas, continues,
 fim de fase). A HUD ainda é provisória.
 
 **Nada disso foi visto rodando.** Os testes de host cobrem as regras e os ganchos com dados simulados. Não foi testado em
@@ -523,14 +523,14 @@ No título, o item **Beat Em Up** (chave `menu.itemname.beatemup` em `[Title Inf
 
 1. **Pacote:** lista as pastas `beatemup/<nome>/` que têm `pack.def`. Sem nenhuma, a tela explica onde colocar. O pacote
    escolhido é validado (`Beu_Pack_Validate`); com erros, a primeira mensagem aparece na tela e todas vão para o log do jogo.
-2. **Herói:** os `player` do `pack.def` que forem encontrados. (Por enquanto um herói só; vários jogadores locais vêm na etapa 7.)
+2. **Jogadores e heróis:** o herói do jogador 1, quantos jogadores (1 a 4) e o herói de cada um (ver "Co-op local", etapa 7).
 3. **Fases em sequência.** Cada fase é uma partida comum do motor: o herói contra uma cópia de si mesmo que o modo desliga
    (o motor exige dois times), um round só, sem tela de versus. O cenário vem do `stage` do `level.def`. O fim do round
    é decidido pela fase: ganha quando o diretor termina a fase, perde quando acaba o `gameover` ou o herói cai.
    O caminho do herói precisa caber em 63 caracteres (limite da linha de comando do motor).
 
 Regras do `[Rules]` do pacote em ação: `lives`, `continues`, `maxenemies` (no máximo 16 vivos) e `life.mul` (vida dos inimigos).
-`friendlyfire` e `dropin` ainda não agem (etapa 7).
+`friendlyfire` e `dropin` agem desde a etapa 7.
 
 **Campanha** (`beu_flow.c`, puro, testado em `flow_tests`):
 
@@ -550,6 +550,32 @@ Limites desta etapa, ditos com franqueza:
 - A barra de vida do time 2 (a cópia do herói) pode aparecer na HUD de luta do motor; o "Round 1 / Fight" também.
 - `[Hud]` do pacote ainda não é lido.
 - Só host: a tela de menus, o fluxo no jogo e o item do título nunca rodaram em um aparelho.
+
+## Co-op local, etapa 7
+
+Até 4 heróis na mesma tela. No menu, depois do herói do jogador 1, vem **quantos jogadores** (1 a 4) e o herói de cada um
+(todos escolhem na lista do pacote, na ordem, pelo controle do jogador 1; o mesmo herói pode repetir, com paleta diferente).
+
+- **Times do motor.** Os heróis são um time "simul" do lado 1, com a numeração do próprio motor: jogadores 1, 3, 5 e 7. O oponente
+  que a partida exige (jogador 2, cópia do primeiro herói) continua desligado pelo modo.
+- **Controles.** Jogador 1: a linha de teclas/toque 1. Jogador 2: a linha 2 do motor. Jogadores 3 e 4: um **gamepad** cada
+  (`AndroidPad_ExtraKeys`); o menu não deixa escolher 3 ou 4 jogadores sem o gamepad conectado.
+- **`dropin = 1`** (padrão do pacote): só o jogador 1 começa; os outros ficam fora até apertarem **A** (a tela mostra
+  "P2 PRESS A"). Entram ao lado do primeiro herói ainda de pé, na mesma faixa de z, com a vida cheia, e **não gastam vida**.
+  **`dropin = 0`**: todos os escolhidos começam juntos.
+- **Câmera.** Já seguia os jogadores das pontas (etapa 2); quem não entrou não conta. As fronteiras e a trava de seção valem para todos.
+- **`friendlyfire = 1`:** os heróis se acertam. Vale para golpes e agarrões diretos; **projéteis e helpers não** (não passaram pelo mesmo teste).
+- **Vidas, pontos e continues são do grupo.** Um herói caído enquanto os outros vivem fica caído até o fim da fase. A fase só é
+  perdida (gasta uma vida e recomeça) quando todos os heróis em campo caem.
+
+Limites desta etapa:
+
+- Não há reaparecer no lugar: um herói caído não volta antes do fim da fase, nem apertando A.
+- Quem entra com A não escolhe herói na hora; usa o que foi escolhido no menu.
+- Os jogadores 3 e 4 só jogam com gamepad; o teclado físico só tem as duas linhas do motor.
+- A barra de vida dos heróis é a da luta do motor, que pode não mostrar os heróis 3 e 4 (não verifiquei na tela); a HUD própria do modo ainda não os desenha.
+- O custo de 4 heróis e vários inimigos ao mesmo tempo não foi medido (nada rodou em aparelho). A montagem dos times com 3 ou 4
+  heróis (`BuildTeams`) só foi conferida por compilação: os testes de host cobrem as entradas, o drop-in e o fogo amigo.
 
 ## Código
 

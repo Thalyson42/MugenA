@@ -8,6 +8,9 @@
 #include "beu_actor.h"
 #include "beu_world.h"
 #include "title.h"
+#ifdef MUGEN_PLATFORM_ANDROID
+#include "pad_menu.h"
+#endif
 
 /* ---- a generic text screen: a title, some lines, and optionally a list to choose from ---- */
 
@@ -133,7 +136,8 @@ static void Message1(const char *title, const char *text)
 
 static BeuPack *s_pack;                 /* the pack picked (heap) */
 static BeuCampaign s_camp;
-static char s_hero[BEU_PATH];           /* the hero's .def, relative to the game folder */
+static char s_hero[4][BEU_PATH];        /* the heroes' .def, relative to the game folder (one per local player) */
+static int s_nplayers = 1;              /* local players, 1..4 */
 static int s_playing;                   /* a campaign is on */
 static int s_base_chars;                /* GameVars.char_count before the campaign added its characters */
 
@@ -213,7 +217,7 @@ static int PickPack(PackChoice *pc, const BeuFs *fs, int *chosen)
 }
 
 /* Lists the pack's heroes that can be found. Returns the index into pack->players, or -1 for back. */
-static int PickHero(const BeuPack *pack, const BeuFs *fs, char *path, size_t path_n)
+static int PickHero(const BeuPack *pack, const BeuFs *fs, const char *title, char *path, size_t path_n)
 {
     char label[BEU_MAX_PLAYERS][MENU_TEXT];
     const char *item[BEU_MAX_PLAYERS];
@@ -232,7 +236,7 @@ static int PickHero(const BeuPack *pack, const BeuFs *fs, char *path, size_t pat
         return -1;
     }
     memset(&st, 0, sizeof st);
-    st.title = "Beat Em Up - Hero";
+    st.title = title;
     st.item = item;
     st.item_count = n;
     st.allow_back = 1;
@@ -240,6 +244,114 @@ static int PickHero(const BeuPack *pack, const BeuFs *fs, char *path, size_t pat
     if (pick < 0) return -1;
     Beu_ResolveRef(fs, pack->dir, pack->players[map[pick]].ref, BEU_REF_PLAYER, path, path_n);
     return map[pick];
+}
+
+/* Whether player k (0-based) has a device: the first two always do, the others need a gamepad. */
+static int HasDevice(int k)
+{
+#ifdef MUGEN_PLATFORM_ANDROID
+    return k < 2 || AndroidPad_ExtraKeys(k) != NULL;
+#else
+    (void)k;
+    return 1;
+#endif
+}
+
+/* How many players: 1 to 4. Returns the count, or 0 for back. Players past the second need a gamepad each. */
+static int PickPlayers(void)
+{
+    static const char *const item[] = { "1 player", "2 players", "3 players", "4 players" };
+    for (;;) {
+        MenuScreen st;
+        int pick, k, missing = -1;
+        memset(&st, 0, sizeof st);
+        st.title = "Beat Em Up - Players";
+        st.item = item;
+        st.item_count = 4;
+        st.allow_back = 1;
+        pick = RunMenu(&st);
+        if (pick < 0) return 0;
+        for (k = 2; k <= pick; ++k) if (!HasDevice(k)) { missing = k; break; }
+        if (missing < 0) return pick + 1;
+        {
+            char text[MENU_TEXT];
+            snprintf(text, sizeof text, "Player %d needs a gamepad connected", missing + 1);
+            Message1("Beat Em Up", text);
+        }
+    }
+}
+
+/* The index in GameVars.char_info of a hero, added when it is new (as QuickVs_SetupTeams does). -1: the file is missing. */
+static int CharInfoFor(const char *path)
+{
+    GameVars *g = g_game;
+    char dir[0x200], file[0x204], full[0x400];
+    CharInfo *info;
+    Ini *ini;
+    int i, k;
+
+    Path_Split(path, dir, file);
+    for (i = s_base_chars; i < g->char_count; ++i)
+        if (!_stricmp(g->char_info[i].dir, dir) && !_stricmp(g->char_info[i].def_file, file)) return i;
+    snprintf(full, sizeof full, "%s%s", dir, file);
+    ini = Ini_Open(full);
+    if (ini == NULL) return -1;
+    info = &g->char_info[g->char_count];
+    Ini_SelectGroup(ini, "Info");
+    Ini_Scanf(ini, "pal.defaults", "%i,%i,%i,%i", &info->pal_defaults[0], &info->pal_defaults[1], &info->pal_defaults[2], &info->pal_defaults[3]);
+    for (k = 0; k < 4; ++k)
+        if (info->pal_defaults[k] < 1 || info->pal_defaults[k] > 12) info->pal_defaults[k] = k + 1;
+    Ini_Free(ini);
+    snprintf(g->char_info[g->char_count].dir, sizeof g->char_info[0].dir, "%s", dir);
+    snprintf(g->char_info[g->char_count].def_file, sizeof g->char_info[0].def_file, "%s", file);
+    return g->char_count++;
+}
+
+/*
+ * The teams of the match: the heroes as one simul team on side 1 (main players 1, 3, 5, 7: the engine's own numbering for
+ * a team of up to four) and, as the match needs two sides, one copy of the first hero as the opponent (player 2), which
+ * the mode switches off (Beu_Run_Tick). Returns 0 when a hero's file cannot be read.
+ */
+static int BuildTeams(void)
+{
+    GameVars *g = g_game;
+    TeamMember *hm = &g->teams[0].members[0], *dm = &g->teams[1].members[0];
+    int ci[4], k;
+
+    for (k = 0; k < s_nplayers; ++k) {
+        ci[k] = CharInfoFor(s_hero[k]);
+        if (ci[k] < 0) return 0;
+    }
+    g->teams[0].member_count = g->teams[1].member_count = 1;
+    hm->mode = s_nplayers > 1 ? TEAM_SIMUL : TEAM_SINGLE;
+    hm->simul_mode = 1;
+    hm->count = s_nplayers;
+    for (k = 0; k < s_nplayers; ++k) {
+        TeamSlot *slot = &hm->slots[k];
+        slot->player = 1 + 2 * k;
+        slot->char_index = ci[k];
+        slot->pal = g->char_info[ci[k]].pal_defaults[k] - 1;
+        slot->side = k == 1 ? 1 : 0;
+        slot->ai = 0;
+    }
+    dm->mode = TEAM_SINGLE;
+    dm->simul_mode = 0;
+    dm->count = 1;
+    dm->slots[0].player = 2;
+    dm->slots[0].char_index = ci[0];
+    dm->slots[0].pal = g->char_info[ci[0]].pal_defaults[1] - 1;
+    dm->slots[0].side = 1;
+    dm->slots[0].ai = 0;
+    g->teams[0].char_count = s_nplayers;
+    g->teams[1].char_count = 1;
+    for (k = 0; k < 4; ++k) {
+        g->player_sides[k] = k & 1;
+        g->unused_12378[k] = 1;
+    }
+    memcpy(&g->match_members[0], hm, sizeof(TeamMember));
+    memcpy(&g->match_members[1], dm, sizeof(TeamMember));
+    g->team_variant = 0;
+    return 1;
 }
 
 /* Engine state that the level setup (BEU_FLOW_LEVEL) and the results rely on. */
@@ -272,13 +384,26 @@ int Beu_Menu_Run(void)
         Beu_LogDiag(diag);
         if (diag->errors > 0) { ShowFirstError("This pack has errors", diag); continue; }
         if (pack->level_count == 0) { Message1("Beat Em Up", "This pack has no levels"); continue; }
-        if (PickHero(pack, &fs, hero, sizeof hero) < 0) continue;
+        {
+            char title[32];
+            int n, k, back = 0;
+            if (PickHero(pack, &fs, "Beat Em Up - Player 1", hero, sizeof hero) < 0) continue;
+            n = PickPlayers();
+            if (n == 0) continue;
+            snprintf(s_hero[0], sizeof s_hero[0], "%s", hero);
+            for (k = 1; k < n && !back; ++k) {
+                snprintf(title, sizeof title, "Beat Em Up - Player %d", k + 1);
+                if (PickHero(pack, &fs, title, hero, sizeof hero) < 0) back = 1;
+                else snprintf(s_hero[k], sizeof s_hero[k], "%s", hero);
+            }
+            if (back) continue;
+            s_nplayers = n;
+        }
 
         free(s_pack);
         s_pack = (BeuPack *)malloc(sizeof *s_pack);
         if (s_pack == NULL) break;
         *s_pack = *pack;
-        snprintf(s_hero, sizeof s_hero, "%s", hero);
         BeuCampaign_Init(&s_camp, &s_pack->rules, s_pack->level_count);
         s_base_chars = g_game->char_count;
         s_playing = 1;
@@ -316,7 +441,8 @@ int Beu_Menu_StartLevel(void)
 
     if (!s_playing || s_pack == NULL || g == NULL || cl == NULL) return BEU_FLOW_MENU;
     if (s_camp.level < 0 || s_camp.level >= s_pack->level_count) return LevelFail("Beat Em Up", "No such level");
-    if (strlen(s_hero) >= sizeof cl->player[0]) return LevelFail("Beat Em Up", "The hero's path is too long (63 characters at most)");
+    for (i = 0; i < s_nplayers; ++i)
+        if (strlen(s_hero[i]) >= sizeof cl->player[0]) return LevelFail("Beat Em Up", "The hero's path is too long (63 characters at most)");
     Beu_EngineFs(&fs);
     lv = (BeuLevel *)calloc(1, sizeof *lv);
     diag = (BeuDiag *)calloc(1, sizeof *diag);
@@ -339,20 +465,17 @@ int Beu_Menu_StartLevel(void)
     free(lv);
     free(diag);
 
-    /* the match: the hero against a copy of itself that the mode switches off (Beu_Run_Tick), one round, no versus screen */
+    /* the match: the heroes against a copy of the first one that the mode switches off (Beu_Run_Tick), one round, no versus screen */
     g->char_count = s_base_chars;
     for (i = 0; i < 4; ++i) cl->player[i][0] = '\0';
-    snprintf(cl->player[0], sizeof cl->player[0], "%s", s_hero);
-    snprintf(cl->player[1], sizeof cl->player[1], "%s", s_hero);
     cl->stage[0] = '\0';
     cl->rounds = 1;
-    for (i = 0; i < 2; ++i) {
-        g->teams[i].char_count = 0;
-        g->teams[i].member_count = 1;
+    if (!BuildTeams()) {
+        Message1("Beat Em Up", "A hero's character file could not be read");
+        Finish();
+        return BEU_FLOW_MENU;
     }
-    g->team_variant = 0;
-    QuickVs_SetupTeams();
-    g = g_game;
+    g->fight.round.match_wins = cl->rounds;
     g->game_mode = GAME_MODE_BEATEMUP;
     g->arcade_side = 0;
     g->survival_side = 0;
@@ -365,6 +488,7 @@ int Beu_Menu_StartLevel(void)
     snprintf(g->select_stage, sizeof g->select_stage, "%s", stage);
     ApplyRules(&s_pack->rules);
     Beu_Run_SetCampaign(s_camp.lives, s_camp.score);
+    Beu_Run_SetCoop(s_nplayers, s_pack->rules.dropin, s_pack->rules.friendlyfire);
     Beu_Run_SetPending(s_pack->levels[s_camp.level].path);
     return 11;
 }

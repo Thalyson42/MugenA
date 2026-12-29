@@ -182,3 +182,12 @@ int g_stub_rects;
 unsigned Video_MapRGB(int r, int g, int b) { return (unsigned)((r << 16) | (g << 8) | b); }
 static void StubFillRect(int x1, int y1, int x2, int y2, unsigned c) { (void)x1; (void)y1; (void)x2; (void)y2; (void)c; ++g_stub_rects; }
 GfxRectFn g_gfxFillRect = StubFillRect;
+
+/* the held buttons of an input row: the test sets the row and the mask */
+const int *g_stub_held_keys;
+unsigned g_stub_held_mask;
+unsigned Input_HeldMask(const int *keys) { return keys != NULL && keys == g_stub_held_keys ? g_stub_held_mask : 0; }
+
+/* gamepads of players 3.. (NULL = not connected) */
+const int *g_stub_pads[8];
+const int *AndroidPad_ExtraKeys(int player) { return player >= 2 && player < 8 ? g_stub_pads[player] : NULL; }

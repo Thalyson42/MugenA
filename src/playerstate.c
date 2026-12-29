@@ -1219,6 +1219,9 @@ int Player_CanHit(Player *att, Player *tgt)
     } else {
         ok = (hd->affectteam & (unsigned int)tgt->team_side) != 0;
     }
+    if (!ok && Beu_IsActive() && Beu_Run_FriendlyFire(att, tgt)) {
+        ok = 1;                 /* beat 'em up: the pack allows heroes to hit each other */
+    }
     if (!ok) {
         return 0;
     }

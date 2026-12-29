@@ -8,6 +8,9 @@ extern const char *g_stub_default_text;      /* served for any unknown *.def (ex
 extern char g_stub_drawn[8][64];
 extern int g_stub_drawn_n;
 extern int g_stub_rects;
+extern const int *g_stub_held_keys;
+extern unsigned g_stub_held_mask;
+extern const int *g_stub_pads[8];
 extern int g_stub_created, g_stub_freed, g_stub_chars_loaded, g_stub_chars_freed, g_stub_resets;
 extern char g_stub_char_dir[256], g_stub_char_def[256];
 extern int g_stub_char_fail;

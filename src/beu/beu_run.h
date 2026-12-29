@@ -38,6 +38,10 @@ int Beu_Run_AttemptScore(void);         /* points earned in that attempt (enemie
 int Beu_Run_AttemptLives(void);         /* extra lives picked up in that attempt */
 /* The campaign's lives and points before this level, for the HUD line. */
 void Beu_Run_SetCampaign(int lives, int score_before);
+/* Local co-op: how many heroes (1..4: main players 1, 3, 5, 7), whether the later ones join with a button, whether heroes hit each other. */
+void Beu_Run_SetCoop(int players, int dropin, int friendlyfire);
+/* Whether the pack's rule lets att hit tgt although they are on the same side (a hero hitting a hero). */
+int Beu_Run_FriendlyFire(const struct Player *att, const struct Player *tgt);
 /* Round_RunState: decides the round from the level: won (level done), lost (heroes down or "gameover"), or going on.
  * ko[side] as the engine computed it (1 all down, 0 someone standing, -1 nobody); the mode overrides side 2 and may side 1. */
 void Beu_Run_RoundKo(int ko[3]);
