@@ -507,19 +507,28 @@ int MotifUI_OnlineTitle(void)
     return draw_online_art(2, 0, 492, 20, 1);
 }
 
-int MotifUI_OnlineIcon(OnlineIcon icon, float x, float y)
+static int draw_online_icon(OnlineIcon icon, float x, float y, float scale)
 {
     float size = icon <= ONLINE_ICON_Z ? 52 : 40;
-    float scale = icon <= ONLINE_ICON_Z ? .68f : .75f;
     return draw_online_art(1, icon, x - size * scale * .5f, y - size * scale * .5f, scale);
+}
+
+int MotifUI_OnlineIcon(OnlineIcon icon, float x, float y)
+{
+    return draw_online_icon(icon, x, y, icon <= ONLINE_ICON_Z ? .68f : .75f);
 }
 
 void MotifUI_OnlineRow(int active, float x, float y, float scale)
 {
-    x -= 286 * scale;
-    y -= 50 * scale;
-    if (!draw_online_art(0, !active, x, y, scale))
-        MotifUI_Row(active ? 2 : 3, x, y, scale);
+    float left = x - 286 * scale, top = y - 50 * scale;
+    if (!draw_online_art(0, !active, left, top, scale)) {
+        MotifUI_Row(active ? 2 : 3, left, top, scale);
+        return;
+    }
+    if (active) {
+        draw_online_icon(ONLINE_ICON_LEFT, x - 220 * scale, y, .75f * scale);
+        draw_online_icon(ONLINE_ICON_RIGHT, x + 220 * scale, y, .75f * scale);
+    }
 }
 
 void MotifUI_Meter(int level) { MotifUI_Art(34, level < 0 ? 0 : level > 20 ? 20 : level, 445, 514); }

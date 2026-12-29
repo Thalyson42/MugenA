@@ -352,9 +352,10 @@ static void DrawWaiting(const LobbyView *v, const NpLobby *l, int active)
         }
         if (selected && g_motifOptions.enabled) MotifUI_OnlineRow(1, 165, y, .45f);
         int removable = v->browsing && l->host && id != l->me;
-        LobbyText(l->name[id], removable ? 177 : 165, y, removable ? 172 : 203, 23,
+        int width = removable ? (selected ? 142 : 172) : (selected ? 174 : 203);
+        LobbyText(l->name[id], removable ? 177 : 165, y, width, 23,
                   selected ? 1 : id == l->me ? 2 : 0);
-        if (removable) LobbyText("X", 76, y, 16, 17, 1);
+        if (removable) LobbyText("X", selected ? 85 : 76, y, 16, 17, 1);
     }
     if (!n || rows[0] < 0) LobbyText("EMPTY", 165, LIST_Y+94, 184, 23, 2);
 }
@@ -382,8 +383,10 @@ void LobbyView_Draw(const LobbyView *v, const NpLobby *l, uint32_t now)
             if (id == LOBBY_CPU) snprintf(text, sizeof(text), "CPU  %d", k+1);
             else if (id) snprintf(text, sizeof(text), "%s", l->name[id-1]);
             else snprintf(text, sizeof(text), "OPEN");
-            LobbyText(text, x, y, 231, id ? 25 : 21, selected ? 1 : id && id != l->me+1 ? 0 : 2);
-            if (l->host && id > 1 && !auto_cpu) LobbyText("X", x-138, y, 24, 24, 1);
+            int removable = l->host && id > 1 && !auto_cpu;
+            int width = selected && removable ? 200 : 231;
+            LobbyText(text, x, y, width, id ? 25 : 21, selected ? 1 : id && id != l->me+1 ? 0 : 2);
+            if (removable) LobbyText("X", x - (selected ? 117 : 138), y, 24, 24, 1);
         }
         if (auto_cpu) {
             snprintf(text, sizeof(text), "CPU NUMBER  %d", slots);
