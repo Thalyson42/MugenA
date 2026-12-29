@@ -55,4 +55,8 @@ int Beu_Actor_Tick(struct Player *p);       /* Ai_Tick: runs the brain of an ene
 int Beu_Actor_IsActor(const struct Player *p);
 int Beu_Actor_Reserved(int index);          /* Helper_Create: this slot belongs to an enemy */
 
+struct BeuIO;
+/* Visits the enemy pool and the actors' bookkeeping for the rollback snapshot (beu_io.h). */
+void Beu_Actors_Visit(struct BeuIO *io);
+
 #endif

@@ -56,4 +56,8 @@ void Beu_Run_ClampHero(struct Player *p);
 /* Placeholder HUD: the blinking "GO" arrow and level messages, drawn with the engine's fonts. */
 void Beu_Run_DrawHud(void);
 
+struct BeuIO;
+/* Visits the run counters, the director and the co-op join state for the rollback snapshot (beu_io.h). */
+void Beu_Run_Visit(struct BeuIO *io);
+
 #endif

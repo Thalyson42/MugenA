@@ -17,7 +17,7 @@
 #define CD_WIRE_ENTRY 7             /* id16, flags8, hash32 */
 #define CD_TEXT 120
 
-enum { CD_ENTITY_SHARED = 1, CD_ENTITY_STAGE, CD_ENTITY_CHAR };
+enum { CD_ENTITY_SHARED = 1, CD_ENTITY_STAGE, CD_ENTITY_CHAR, CD_ENTITY_PACK };
 
 typedef struct CdEntry {
     uint16_t id;                    /* hash of the label: how the two devices pair entries up */

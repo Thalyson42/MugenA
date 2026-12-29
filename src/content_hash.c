@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <cgltf.h>
+#include "beu/beu_content.h"
 
 static char s_motif_dir[0x200];
 static char s_fightfx_air[0x200];
@@ -194,5 +195,16 @@ uint32_t Content_Stage(const char *stage, CdManifest *out)
         }
     }
     Ini_Free(ini);
+    return Finish(&m, out);
+}
+
+uint32_t Content_Pack(const char *pack_dir, CdManifest *out)
+{
+    CdManifest m;
+    char real[512];
+    Cd_Clear(&m);
+    if (pack_dir == NULL || *pack_dir == '\0') { Cd_Add(&m, "pack.def", "", 0, 0, 1); return Finish(&m, out); }
+    Mugen_ResolvePath(pack_dir, real, sizeof(real));
+    BeuContent_Pack(real[0] ? real : pack_dir, &m);
     return Finish(&m, out);
 }

@@ -191,3 +191,9 @@ unsigned Input_HeldMask(const int *keys) { return keys != NULL && keys == g_stub
 /* gamepads of players 3.. (NULL = not connected) */
 const int *g_stub_pads[8];
 const int *AndroidPad_ExtraKeys(int player) { return player >= 2 && player < 8 ? g_stub_pads[player] : NULL; }
+
+/* Online glue: the tests choose whether a session is running and keep the hooks the mode installs. */
+int g_stub_online;
+const OnlineModeHooks *g_stub_mode_hooks;
+int Online_Active(void) { return g_stub_online; }
+void OnlineState_SetModeHooks(const OnlineModeHooks *hooks) { g_stub_mode_hooks = hooks; }

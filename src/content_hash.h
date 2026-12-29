@@ -14,4 +14,10 @@ uint32_t Content_Shared(CdManifest *m);
 uint32_t Content_Character(const char *dir, const char *def_file, int is_zip, CdManifest *m);
 uint32_t Content_Stage(const char *stage_relative_path, CdManifest *m);
 
+/* Beat 'em up pack ("beatemup/<pack>", as the game finds it): every file of the pack that the simulation reads -- pack.def,
+ * levels, enemy, item and prop definitions with their scripts and animations -- one entry each, so a mismatch names the file.
+ * Music, cinematics' media and sprite sheets are not part of it (they do not change what happens). Also 0 when the pack is
+ * missing or has no pack.def. */
+uint32_t Content_Pack(const char *pack_dir, CdManifest *m);
+
 #endif

@@ -124,5 +124,5 @@ int Cd_Describe(const CdManifest *mine, const CdManifest *theirs, char *out, siz
 
 const char *Cd_EntityName(int kind)
 {
-    return kind == CD_ENTITY_SHARED ? "arquivos compartilhados" : kind == CD_ENTITY_STAGE ? "cenario" : kind == CD_ENTITY_CHAR ? "personagem" : "conteudo";
+    return kind == CD_ENTITY_SHARED ? "arquivos compartilhados" : kind == CD_ENTITY_STAGE ? "cenario" : kind == CD_ENTITY_CHAR ? "personagem" : kind == CD_ENTITY_PACK ? "pacote beat em up" : "conteudo";
 }

@@ -26,6 +26,19 @@ enum {
 };
 
 struct ScreenLoop;
+/* State a game mode keeps outside GameVars and the Player slots (the beat 'em up director, enemy pool and items). While
+ * active() is non-zero the mode's bytes go into every snapshot, its hash is mixed into OnlineState_Hash, the players'
+ * depth (pos.z, vel.z) is hashed and recovered, and the resync export carries the bytes. Without hooks, or while inactive,
+ * nothing changes: snapshots, hashes and recovery words are exactly the ones of the plain fighting game. */
+typedef struct OnlineModeHooks {
+    int (*active)(void);
+    size_t (*size)(void);                                           /* upper bound of save() */
+    int (*save)(void *buf, size_t cap, size_t *written);            /* 0 ok */
+    int (*load)(const void *buf, size_t len, int apply);            /* 0 ok; apply = 0 only checks the bytes */
+    uint32_t (*hash)(void);
+} OnlineModeHooks;
+void OnlineState_SetModeHooks(const OnlineModeHooks *hooks);
+
 /* The screen whose done / fade / tick counters the fight changes (they go into the snapshot too). */
 void OnlineState_SetScreen(struct ScreenLoop *screen);
 

@@ -23,7 +23,8 @@ set(BEU_SRC "${ROOT}/src/beu/beu.c" "${ROOT}/src/beu/beu_diag.c" "${ROOT}/src/be
     "${ROOT}/src/beu/beu_engine.c" "${ROOT}/src/beu/beu_pack.c" "${ROOT}/src/beu/beu_expr.c" "${ROOT}/src/beu/beu_level.c"
     "${ROOT}/src/beu/beu_director.c" "${ROOT}/src/beu/beu_run.c"
     "${ROOT}/src/beu/beu_enemy.c" "${ROOT}/src/beu/beu_ai.c" "${ROOT}/src/beu/beu_pool.c" "${ROOT}/src/beu/beu_actor.c"
-    "${ROOT}/src/beu/beu_item.c" "${ROOT}/src/beu/beu_world.c" "${ROOT}/src/beu/beu_flow.c")
+    "${ROOT}/src/beu/beu_item.c" "${ROOT}/src/beu/beu_world.c" "${ROOT}/src/beu/beu_flow.c"
+    "${ROOT}/src/beu/beu_io.c" "${ROOT}/src/beu/beu_state.c")
 
 add_executable(beu_engine_tests test_beu_engine.c ${BEU_SRC})
 add_executable(beu_run_tests test_beu_run.c beu_stubs.c ${BEU_SRC})
@@ -32,6 +33,11 @@ target_compile_options(beu_actor_tests PRIVATE -ffunction-sections -fdata-sectio
 target_link_options(beu_actor_tests PRIVATE -Wl,--gc-sections)
 target_link_libraries(beu_actor_tests PRIVATE m)
 add_test(NAME beu_actor_tests COMMAND beu_actor_tests)
+add_executable(beu_state_tests test_beu_state.c beu_stubs.c ${BEU_SRC})
+target_compile_options(beu_state_tests PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(beu_state_tests PRIVATE -Wl,--gc-sections)
+target_link_libraries(beu_state_tests PRIVATE m)
+add_test(NAME beu_state_tests COMMAND beu_state_tests)
 add_executable(beu_world_tests test_beu_world.c beu_stubs.c ${BEU_SRC})
 target_compile_options(beu_world_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(beu_world_tests PRIVATE -Wl,--gc-sections)
@@ -108,7 +114,7 @@ add_test(NAME online_state_tests COMMAND online_state_tests)
 target_sources(motif_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(pause_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(screen_format_tests PRIVATE ${OPTIONS_GLUE})
-foreach(test beu_engine_tests beu_run_tests beu_actor_tests beu_world_tests cns_tests engine_tests motif_tests pause_tests screen_format_tests online_state_tests lobby_view_tests)
+foreach(test beu_engine_tests beu_state_tests beu_run_tests beu_actor_tests beu_world_tests cns_tests engine_tests motif_tests pause_tests screen_format_tests online_state_tests lobby_view_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"
         "${ROOT}/third_party/glew-1.5.4/include" "${ROOT}/third_party/sdl12-compat/include/SDL" "${ROOT}/third_party/lua-5.1.4/src"
         "${ROOT}/third_party/libpng-1.2.38" "${ROOT}/third_party/minizip-0.15" "${ROOT}/third_party/cgltf-1.14" "${ROOT}/third_party/stb")

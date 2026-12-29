@@ -31,6 +31,10 @@ static const Range g_ranges[] = {
 };
 #define RANGE_COUNT (sizeof(g_ranges) / sizeof(g_ranges[0]))
 
+static const OnlineModeHooks *s_mode;
+void OnlineState_SetModeHooks(const OnlineModeHooks *hooks) { s_mode = hooks; }
+static int ModeOn(void) { return s_mode != NULL && s_mode->active != NULL && s_mode->active(); }
+
 static ScreenLoop *s_screen;
 void OnlineState_SetScreen(ScreenLoop *screen) { s_screen = screen; }
 
@@ -350,6 +354,7 @@ size_t OnlineState_Reserve(void)
     GameVars *g = g_game;
     size_t n = 64, i;
 
+    if (ModeOn()) n += 16 + s_mode->size();
     for (i = 0; i < RANGE_COUNT; i++) n += g_ranges[i].to - g_ranges[i].from;
     Bg *bg = g->stage_bg;
     if (bg) n += 16 + bg->ctrl_count * 4 + (bg->elems ? bg->elems->capacity : 0) *
@@ -433,6 +438,14 @@ int OnlineState_SaveSized(void *buf, size_t cap, size_t *written)
     SaveDrawList(&w, g->explods);
     SaveDrawList(&w, g->sysexplods);
     KaSave(&w, g->anims ? g->anims->list : NULL);
+    /* The mode's block: a flag, and when set the length and the bytes. */
+    Wu32(&w, ModeOn());
+    if (ModeOn() && !w.err) {
+        size_t n = 0;
+        if (w.used + 4 > w.cap) w.err = ONLINE_STATE_OVERFLOW;
+        else if (s_mode->save(w.p + w.used + 4, w.cap - w.used - 4, &n) != 0) w.err = ONLINE_STATE_OVERFLOW;
+        else { uint32_t len = (uint32_t)n; memcpy(w.p + w.used, &len, 4); w.used += 4 + n; }
+    }
     Wu32(&w, MAGIC);
     if (written) *written = w.err ? 0 : w.used;
     return w.err;
@@ -525,6 +538,16 @@ int OnlineState_Load(const void *buf, size_t len)
     {
         const unsigned char *ob; size_t nb;
         KaLoad(&r, g->anims ? g->anims->list : NULL, &ob, &nb);
+    }
+    {
+        uint32_t has = Ru32(&r);
+        if (!r.err && has != (uint32_t)ModeOn()) r.err = ONLINE_STATE_MISMATCH;
+        if (!r.err && has) {
+            uint32_t len = Ru32(&r);
+            const void *d = r.err ? NULL : Rget(&r, len);
+            if (d == NULL) { if (!r.err) r.err = ONLINE_STATE_CORRUPT; }
+            else if (s_mode->load(d, len, 0) != 0 || s_mode->load(d, len, 1) != 0) r.err = ONLINE_STATE_CORRUPT;
+        }
     }
     if (!r.err && Ru32(&r) != MAGIC) r.err = ONLINE_STATE_CORRUPT;
     return r.err;
@@ -692,6 +715,7 @@ static void RecoveryPlayer(RecoveryValues *v, Player *p, int slots)
     REC_RANGE(p->power, 0, p->power_max);
     RecoveryDouble(v, &p->pos.x); RecoveryDouble(v, &p->pos.y);
     RecoveryDouble(v, &p->vel.x); RecoveryDouble(v, &p->vel.y);
+    if (ModeOn()) { RecoveryDouble(v, &p->pos.z); RecoveryDouble(v, &p->vel.z); }
     REC_INT(p->state_time); REC_INT(p->hitpause_time); REC_INT(p->move_contact);
     REC_INT(p->gethit_damage); REC_INT(p->gethit_hitcount);
     REC_INT(p->gethit_shaketime); REC_INT(p->gethit_hittime);
@@ -831,6 +855,33 @@ static int ApplyHelperPlan(const HelperPlan *plan)
     return pending == 0;
 }
 
+#define RECOVERY_MODE_MAX 24576u    /* bytes of mode state a resync can carry */
+
+/* The mode's bytes as words: a flag, the byte length, then the bytes packed four to a word (the last one zero padded). The
+ * checking pass (apply = 0) only validates; the applying pass loads. */
+static void RecoveryMode(RecoveryValues *v)
+{
+    static uint8_t bytes[RECOVERY_MODE_MAX];
+    int on = ModeOn();
+    REC_MATCH(on);
+    if (!on || v->error) return;
+    size_t n = 0;
+    if (v->out != NULL) {
+        if (s_mode->size() > sizeof(bytes) || s_mode->save(bytes, sizeof(bytes), &n) != 0) { v->error = 1; return; }
+    }
+    uint32_t len = RecoveryWord(v, (uint32_t)n);
+    if (v->error || len > sizeof(bytes)) { v->error = 1; return; }
+    n = len;
+    for (size_t i = 0; i < n; i += 4) {
+        uint32_t w = 0;
+        if (v->out != NULL) for (size_t k = 0; k < 4 && i + k < n; ++k) w |= (uint32_t)bytes[i + k] << (8 * k);
+        w = RecoveryWord(v, w);
+        if (v->in != NULL) for (size_t k = 0; k < 4 && i + k < n; ++k) bytes[i + k] = (uint8_t)(w >> (8 * k));
+    }
+    if (v->error) return;
+    if (v->in != NULL && s_mode->load(bytes, n, v->apply) != 0) v->error = 1;
+}
+
 static int RecoveryWalk(RecoveryValues *v)
 {
     GameVars *g = g_game;
@@ -856,6 +907,7 @@ static int RecoveryWalk(RecoveryValues *v)
         ++bodies;
     }
     RecoveryExplods(v, g->explods);
+    RecoveryMode(v);
     return !v->error && bodies >= 2;
 }
 
@@ -891,6 +943,7 @@ uint32_t OnlineState_Hash(void)
     Hs s;
     int i, k;
 
+    int mode = ModeOn();
     s.h = 2166136261u;
     HV(&s, g->frames); HV(&s, g->round_no); HV(&s, g->round_state); HV(&s, g->round_state_time); HV(&s, g->round_time);
     HV(&s, g->round_ticks); HV(&s, g->round_winner); HV(&s, g->win_type); HV(&s, g->rounds_won[0]); HV(&s, g->rounds_won[1]);
@@ -927,6 +980,7 @@ uint32_t OnlineState_Hash(void)
         if (p == NULL || !p->active) { int z = 0; HV(&s, z); continue; }
         HV(&s, p->id); HV(&s, p->index); HV(&s, p->life); HV(&s, p->power); HV(&s, p->facing);
         HV(&s, p->pos.x); HV(&s, p->pos.y); HV(&s, p->vel.x); HV(&s, p->vel.y);
+        if (mode) { HV(&s, p->pos.z); HV(&s, p->vel.z); }     /* depth only exists in the beat 'em up mode */
         HV(&s, p->state_no); HV(&s, p->prev_state_no); HV(&s, p->state_time); HV(&s, p->statetype); HV(&s, p->movetype);
         HV(&s, p->physics); HV(&s, p->ctrl); HV(&s, p->hitpause_time); HV(&s, p->alive); HV(&s, p->ko_time);
         HV(&s, p->nohit_time); HV(&s, p->hitby_attr); HV(&s, p->nothitby_attr); HV(&s, p->move_contact);
@@ -980,6 +1034,7 @@ uint32_t OnlineState_Hash(void)
             if (e->anim) { HV(&s, e->anim->action); HV(&s, e->anim->elem_index); HV(&s, e->anim->time); HV(&s, e->anim->ticks); }
         }
     }
+    if (mode) { uint32_t mh = s_mode->hash(); HV(&s, mh); }
     DBGH(&s, "end");
     return s.h;
 }

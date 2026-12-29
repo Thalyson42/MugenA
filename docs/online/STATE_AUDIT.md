@@ -44,6 +44,30 @@ initialization continues importing the character's learned history.
 - Character Lua constants are load-time data. Per-frame Lua callbacks, if added,
   require their own state adapter. Local console commands remain blocked online.
 
+## Game-mode state (beat 'em up)
+
+A mode that keeps simulation state outside `GameVars` and the `Player` slots registers hooks with
+`OnlineState_SetModeHooks` (`OnlineModeHooks`: active, size, save, load, hash). While `active()` is non-zero:
+
+- `OnlineState_Reserve` adds the mode's size; every snapshot ends with a flag, a length and the mode's bytes before the
+  final magic word. `OnlineState_Load` refuses a snapshot whose flag differs from the live mode, checks the block with a dry
+  run (`load(..., apply = 0)`) and only then applies it.
+- `OnlineState_Hash` mixes the mode's hash and also hashes `pos.z` and `vel.z` of every active player (the fighting game has
+  no depth, so without a mode these are not hashed and the hash is unchanged).
+- The recovery words carry the same two coordinates per player and, after the explods, a flag, the byte length and the mode's
+  bytes packed four per word (up to `RECOVERY_MODE_MAX`, 24 KB). Import runs the check pass first, so a block the mode refuses
+  applies nothing.
+
+The beat 'em up mode (`src/beu/beu_state.c`) covers: the level director, the enemy pool with its AI brains, queue and attack
+tokens, the item/prop world with its generators and what each hero holds, and the run counters (`s_tick`, message, frozen
+camera, result, co-op join state). The `BeuDirOut` action list holds pointers into the level and only lives within one tick,
+so it is not part of the state. Deterministic by construction: fixed seeds, no `rand()` or clock in the mode's code. With an
+online session active the co-op drop-in (which reads a local button) is disabled so both devices start with every hero in.
+Tests: `beu_state_tests` (replay equality, one-bit sweep over every byte of the block), `online_state_tests` (hooks, z, recovery).
+
+Not covered: there is no online lobby for the mode yet, nothing has run on devices, and the mode's extra cost per frame has
+not been measured.
+
 ## Verification and limits
 
 Host regression tests exercise the real background tick/controller code and CPU

@@ -5,6 +5,7 @@
 #include "beu_engine.h"
 #include "beu_enemy.h"
 #include "beu_item.h"
+#include "beu_io.h"
 
 #define MAX_IKINDS 16
 #define MAX_PKINDS 8
@@ -50,6 +51,27 @@ static struct {
     int score;
     const BeuLevel *lv;
 } S;
+
+void Beu_World_Visit(BeuIO *io)
+{
+    int i;
+    BeuIO_Layout(io, S.ikind_count);
+    BeuIO_Layout(io, S.pkind_count);
+    BeuIO_World(io, &S.w);
+    for (i = 0; i < BEU_WORLD_SLOTS; ++i) {
+        BeuIO_Int(io, &S.pidx[i]);
+        BeuIO_Int(io, &S.block[i]);
+        BeuIO_Double(io, &S.fvx[i]);
+        BeuIO_Double(io, &S.fvy[i]);
+        BeuIO_Double(io, &S.fvz[i]);
+    }
+    for (i = 0; i < MAX_HEROES; ++i) {
+        BeuIO_Gear(io, &S.gear[i]);
+        BeuIO_Uint(io, &S.held[i]);
+    }
+    BeuIO_Int(io, &S.placed_level);
+    BeuIO_Int(io, &S.score);
+}
 
 static int s_no_keys[KEY_COUNT];
 

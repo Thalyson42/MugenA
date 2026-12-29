@@ -48,4 +48,8 @@ void Beu_Weapon_Drop(struct Player *p);
 void Beu_Weapon_Throw(struct Player *p);
 void Beu_Weapon_Break(struct Player *p);
 
+struct BeuIO;
+/* Visits the items, props, thrown weapons and what every hero holds for the rollback snapshot (beu_io.h). */
+void Beu_World_Visit(struct BeuIO *io);
+
 #endif

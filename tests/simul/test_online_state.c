@@ -495,6 +495,120 @@ static void test_roundtrip(void)
 #define FRAMES 3600
 static uint32_t ref[FRAMES];
 
+/* ---- a game mode's own state (the beat 'em up director, pool and items) rides along through hooks ---- */
+
+typedef struct { int counter; int arr[4]; } FakeMode;
+static FakeMode g_fake;
+static int g_fake_on;
+static int FakeActive(void) { return g_fake_on; }
+static size_t FakeSize(void) { return sizeof(FakeMode); }
+static int FakeSave(void *b, size_t cap, size_t *w) { if (cap < sizeof(g_fake)) return -1; memcpy(b, &g_fake, sizeof(g_fake)); *w = sizeof(g_fake); return 0; }
+static int FakeLoad(const void *b, size_t len, int apply)
+{
+    FakeMode m;
+    if (len != sizeof(m)) return -1;
+    memcpy(&m, b, sizeof(m));
+    if ((unsigned)m.counter == 0xDEADBEEFu) return -1;     /* an out-of-range field: refused before anything changes */
+    if (apply) g_fake = m;
+    return 0;
+}
+static uint32_t FakeHash(void) { uint32_t h = 2166136261u; const uint8_t *p = (const uint8_t *)&g_fake; for (size_t i = 0; i < sizeof(g_fake); ++i) h = (h ^ p[i]) * 16777619u; return h; }
+static const OnlineModeHooks fake_hooks = { FakeActive, FakeSize, FakeSave, FakeLoad, FakeHash };
+
+static void test_mode_hooks(void)
+{
+    static uint8_t buf[1 << 20], other[1 << 20];
+    static uint32_t words[RB_RECOVERY_WORDS], plain_words[RB_RECOVERY_WORDS];
+    size_t cap_plain, cap_mode;
+    uint32_t h_plain, h_mode, h_z;
+    int n_plain, n, i;
+
+    Setup();
+    g_fake_on = 0;
+    OnlineState_SetModeHooks(&fake_hooks);
+    /* hooks installed but the mode idle: exactly the plain game */
+    cap_plain = OnlineState_Reserve();
+    h_plain = OnlineState_Hash();
+    n_plain = OnlineState_Export(NULL, plain_words, RB_RECOVERY_WORDS);
+    CHECK(n_plain > 0);
+    g_game->players[1]->pos.z = 7;
+    CHECK(OnlineState_Hash() == h_plain);                    /* depth is not hashed outside the mode */
+    g_game->players[1]->pos.z = 0;
+
+    g_fake_on = 1;
+    g_fake.counter = 0x5A5A1234; g_fake.arr[2] = 9;
+    cap_mode = OnlineState_Reserve();
+    CHECK(cap_mode >= cap_plain + sizeof(FakeMode));
+    h_mode = OnlineState_Hash();
+    CHECK(h_mode != h_plain);
+    g_fake.arr[2] = 10;
+    CHECK(OnlineState_Hash() != h_mode);                     /* the mode's own state is in the hash */
+    g_fake.arr[2] = 9;
+    CHECK(OnlineState_Hash() == h_mode);
+    g_game->players[1]->pos.z = 7;
+    h_z = OnlineState_Hash();
+    CHECK(h_z != h_mode);                                    /* and so is every player's depth */
+    g_game->players[2]->vel.z = 1;
+    CHECK(OnlineState_Hash() != h_z);
+    g_game->players[1]->pos.z = 0; g_game->players[2]->vel.z = 0;
+
+    /* snapshot: the mode's block is saved and restored with the players */
+    CHECK(OnlineState_Save(buf, cap_mode) == ONLINE_STATE_OK);
+    g_fake.counter = 1; g_fake.arr[0] = 77;
+    g_game->players[1]->pos.z = 5;
+    CHECK(OnlineState_Load(buf, cap_mode) == ONLINE_STATE_OK);
+    CHECK(g_fake.counter == 0x5A5A1234 && g_fake.arr[0] == 0 && g_fake.arr[2] == 9 && g_game->players[1]->pos.z == 0);
+    CHECK(OnlineState_Hash() == h_mode);
+    {   /* too small a buffer reports overflow */
+        size_t used = 0;
+        CHECK(OnlineState_SaveSized(other, cap_mode, &used) == ONLINE_STATE_OK && used > 0);
+        CHECK(OnlineState_SaveSized(other, used - 1, &used) == ONLINE_STATE_OVERFLOW);
+    }
+    /* a snapshot of the plain game does not load into the mode, and the reverse */
+    g_fake_on = 0;
+    CHECK(OnlineState_Save(other, cap_plain) == ONLINE_STATE_OK);
+    g_fake_on = 1;
+    CHECK(OnlineState_Load(other, cap_plain) != ONLINE_STATE_OK && OnlineState_Hash() == h_mode);
+    g_fake_on = 0;
+    CHECK(OnlineState_Load(buf, cap_mode) != ONLINE_STATE_OK);
+    g_fake_on = 1;
+    /* a block the mode refuses leaves the mode's state alone */
+    {
+        FakeMode bad = g_fake;
+        bad.counter = (int)0xDEADBEEFu;
+        g_fake = bad;
+        CHECK(OnlineState_Save(other, cap_mode) == ONLINE_STATE_OK);
+        g_fake.counter = 0x5A5A1234;
+        CHECK(OnlineState_Load(other, cap_mode) == ONLINE_STATE_CORRUPT && g_fake.counter == 0x5A5A1234);
+    }
+
+    /* resync: the mode's bytes travel in the recovery words; depth too */
+    g_game->players[1]->pos.z = 3;
+    h_z = OnlineState_Hash();
+    n = OnlineState_Export(NULL, words, RB_RECOVERY_WORDS);
+    CHECK(n > n_plain);
+    g_fake.arr[3] = 4; g_fake.counter = 5; g_game->players[1]->pos.z = 9;
+    CHECK(OnlineState_Hash() != h_z);
+    CHECK(OnlineState_Import(NULL, words, n));
+    CHECK(OnlineState_Hash() == h_z && g_fake.counter == 0x5A5A1234 && g_fake.arr[3] == 0 && g_game->players[1]->pos.z == 3);
+    for (i = 0; i < n && words[i] != 0x5A5A1234u; ++i) {}
+    CHECK(i < n);
+    if (i < n) {
+        uint32_t keep = words[i];
+        g_fake.counter = 6;
+        words[i] = 0xDEADBEEFu;                              /* the mode refuses it: nothing is applied, not even the players */
+        g_game->players[1]->pos.z = 8;
+        CHECK(!OnlineState_Import(NULL, words, n) && g_fake.counter == 6 && g_game->players[1]->pos.z == 8);
+        words[i] = keep;
+    }
+    CHECK(!OnlineState_Import(NULL, words, n - 1));          /* short */
+    CHECK(!OnlineState_Import(NULL, plain_words, n_plain));  /* words of the plain game do not fit the mode */
+    g_fake_on = 0;
+    CHECK(!OnlineState_Import(NULL, words, n));              /* and the mode's words do not fit the plain game */
+    g_fake_on = 0;
+    OnlineState_SetModeHooks(NULL);
+}
+
 static void test_rollback_over_real_structs(void)
 {
     RbSession s[2];
@@ -990,6 +1104,7 @@ int main(void)
     test_console_isolation();
     test_explod_reuse();
     test_roundtrip();
+    test_mode_hooks();
     test_remaining_state();
     test_rollback_over_real_structs();
     test_simul_4_history();

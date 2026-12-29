@@ -1,6 +1,7 @@
 #include "mugen.h"
 #include "beu.h"
 #include "beu_actor.h"
+#include "beu_io.h"
 #include "beu_engine.h"
 #include "beu_enemy.h"
 #include "beu_pool.h"
@@ -39,6 +40,18 @@ static struct {
     int last_life[BEU_POOL_SLOTS];  /* life at the previous tick, to notice who was hit */
     int hit_slot, hit_tick;         /* the enemy hit most recently (-1 none) and when */
 } S;
+
+void Beu_Actors_Visit(BeuIO *io)
+{
+    int i;
+    BeuIO_Layout(io, S.kind_count);
+    BeuIO_Pool(io, &S.pool);
+    BeuIO_Int(io, &S.score);
+    BeuIO_Int(io, &S.tick);
+    for (i = 0; i < BEU_POOL_SLOTS; ++i) BeuIO_Int(io, &S.last_life[i]);
+    BeuIO_IntR(io, &S.hit_slot, -1, BEU_POOL_SLOTS - 1);
+    BeuIO_Int(io, &S.hit_tick);
+}
 
 static int s_no_keys[KEY_COUNT];
 static int s_life_mul = 100;            /* percent of the enemies' life (pack rule life.mul) */

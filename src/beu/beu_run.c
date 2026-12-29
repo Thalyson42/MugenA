@@ -4,6 +4,10 @@
 #include "beu_director.h"
 #include "beu_actor.h"
 #include "beu_world.h"
+#include "beu_io.h"
+#include "beu_state.h"
+#include <string.h>
+#include "online.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "pad_menu.h"
 #endif
@@ -70,10 +74,47 @@ static Player *HeroOf(int k)
     return p != NULL && p->helper == 0 && p->team_side == 1 ? p : NULL;
 }
 
+void Beu_Run_Visit(BeuIO *io)
+{
+    int i;
+    BeuIO_Layout(io, s_lv != NULL ? s_lv->section_count : 0);
+    BeuIO_Layout(io, s_players);
+    BeuIO_Director(io, &s_dir);
+    BeuIO_DirOut(io, &s_out);
+    BeuIO_Int(io, &s_frozen);
+    BeuIO_Float(io, &s_frozen_l);
+    BeuIO_Float(io, &s_frozen_r);
+    if (io->mode == BEU_IO_LOAD) {
+        BeuIO_Bytes(io, s_message, sizeof(s_message));
+        if (io->ok && io->apply) s_message[sizeof(s_message) - 1] = 0;
+    } else {
+        /* Only the text up to its end counts: what an older, longer message left behind is not state. */
+        char text[sizeof(s_message)];
+        size_t n = strnlen(s_message, sizeof(s_message) - 1);
+        memset(text, 0, sizeof(text));
+        memcpy(text, s_message, n);
+        BeuIO_Bytes(io, text, sizeof(text));
+    }
+    BeuIO_Int(io, &s_message_left);
+    BeuIO_Uint(io, &s_tick);
+    BeuIO_IntR(io, &s_result, BEU_RESULT_NONE, BEU_RESULT_LOST);
+    BeuIO_Int(io, &s_snap_score);
+    BeuIO_Int(io, &s_snap_lives);
+    BeuIO_IntR(io, &s_coop_ready, 0, 1);
+    for (i = 0; i < COOP_MAX; ++i) { BeuIO_Byte(io, &s_wait[i]); BeuIO_Byte(io, &s_prev_a[i]); }
+}
+
 /* First tick: every hero gets its input row; with drop-in the heroes after the first wait to be joined. */
 static void CoopStart(void)
 {
     int k;
+    /* Online, the session decides who drives which hero and everyone starts in: a local button press (drop-in) is not
+     * something both devices see, so it cannot be part of the simulation. */
+    if (Online_Active()) {
+        for (k = 0; k < COOP_MAX; ++k) { s_wait[k] = 0; s_prev_a[k] = 0; s_keys[k] = NULL; }
+        s_coop_ready = 1;
+        return;
+    }
     for (k = 0; k < COOP_MAX; ++k) {
         Player *p = k < s_players ? HeroOf(k) : NULL;
         s_wait[k] = 0;
@@ -192,6 +233,7 @@ int Beu_Run_Start(const char *path)
     GameVars *g = g_game;
 
     Beu_Run_Stop();
+    Beu_State_Register();
     if (!Beu_IsActive() || path == NULL || path[0] == '\0' || g == NULL || g->stage.unit == 0.0) return 0;
     s = Stream_OpenFile(path, "rb");
     if (s == NULL) {

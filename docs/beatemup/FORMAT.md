@@ -577,6 +577,52 @@ Limites desta etapa:
 - O custo de 4 heróis e vários inimigos ao mesmo tempo não foi medido (nada rodou em aparelho). A montagem dos times com 3 ou 4
   heróis (`BuildTeams`) só foi conferida por compilação: os testes de host cobrem as entradas, o drop-in e o fogo amigo.
 
+## Online com rollback, etapa 8
+
+O estado do modo entra no rollback do motor (`src/online_state.c`). Esta etapa cobre **o estado e a conferência de conteúdo**; o
+caminho para criar uma partida online escolhendo pacote, fase e heróis **não** existe ainda (ver limites).
+
+**O que entra no snapshot, no hash e na recuperação.** Os corpos de heróis, inimigos, itens e props já são slots de `Player` e
+viajam com o snapshot normal. O que o modo guarda em variáveis próprias vai num bloco à parte, escrito por um único visitante
+(`beu_io.[ch]`, usado por `beu_state.[ch]`): o **diretor** (seção, tempos, variáveis, ondas e eventos já disparados), o **pool de
+inimigos** (fila de nascimentos, cérebros, fichas de ataque, gerador de sorteio), o **mundo** (itens, props, armas no ar,
+o que cada herói segura, gerador de sorteio) e os contadores da fase (pontos, mensagem, câmera travada, resultado). Cada campo
+passa por uma chamada que grava em bytes little-endian, então o mesmo código serve para gravar, ler, calcular o hash e medir o
+tamanho: um campo gravado é sempre também lido e incluído no hash.
+
+- Só age com `Beu_Run_Active()`. Com o modo desligado, snapshot, hash e palavras de recuperação são exatamente os do jogo de luta.
+- Com o modo ligado o hash passa a incluir **`pos.z` e `vel.z`** de todos os jogadores (o jogo de luta não tem profundidade), e a
+  recuperação (resync) leva essas duas coordenadas e os bytes do bloco do modo.
+- Ao carregar, o bloco é conferido **antes** de aplicar (valores fora da faixa, tamanho, versão e layout: número de seções, de
+  slots, de tipos e de heróis diferentes do local recusam o bloco). Um snapshot do jogo de luta não carrega no modo e vice-versa.
+- Os cérebros dos inimigos, a fila e as fichas são só inteiros e sorteio com semente fixa (`0x2545F491` e `0x1B873593`), sem
+  `rand()` nem relógio, então os dois aparelhos chegam ao mesmo estado com as mesmas entradas.
+
+**Co-op online.** Com sessão online ativa, o drop-in por botão fica desligado (o botão local não é visto pelos dois aparelhos):
+todos os heróis escolhidos começam em campo, e quem comanda cada um é a camada online.
+
+**Manifesto do pacote (`Content_Pack`, `src/beu/beu_content.[ch]`).** Um item por arquivo do pacote que a simulação lê:
+`pack.def`, fases, definições e scripts de inimigos, itens e props (`.def .item .cns .cmd .air .st .level .txt`). A lista é
+ordenada pelo caminho dentro do pacote (minúsculo), então não depende da pasta nem da ordem do sistema de arquivos. Música, mídia
+de cinematics e imagens (`.sff`, `.ogg`...) não entram: não mudam o que acontece. Quando o conteúdo difere, `Cd_Describe` diz
+qual arquivo ("thug.cns (enemies/thug/thug.cns): conteudo diferente"). Pacote sem `pack.def` conta como ausente.
+
+Limites desta etapa (nada disto rodou em aparelho nem em partida real; só testes de host):
+
+- **Não há lobby online do modo.** Falta o protocolo para o anfitrião escolher pacote, fase e heróis, e a troca do manifesto do
+  pacote no aperto de mão (`Content_Pack` existe e é testada, mas nada a chama ainda). Sem isso, o modo não é jogado online.
+- O manifesto tem no máximo 48 itens; acima disso os últimos viram "outros" (a soma ainda muda, mas o nome do arquivo não aparece).
+  Inimigos que o pacote pega de `chars/` não estão na lista do pacote; valeria conferi-los com `Content_Character`.
+- A recuperação (resync) leva até 24 KB do bloco do modo; o bloco atual tem cerca de 5,9 KB (5868 bytes no teste).
+- Heróis 3 e 4 por gamepad online dependem de como a camada online distribui as entradas; não foi tratado aqui.
+- O custo extra de salvar/hashear o bloco por quadro não foi medido (o bloco é pequeno; o corpo dos atores é o que pesa).
+- `beu_io` não conserta um estado inconsistente: se dois aparelhos divergirem, o hash de checkpoint acusa e o resync copia o do anfitrião.
+
+Testes: `tests/beu/test_io.c` (`io_tests`: bytes, ida e volta, hash, faixas, layout), `tests/beu/test_content.c`
+(`content_tests`: manifesto), `tests/simul/test_beu_state.c` (`beu_state_tests`: snapshot no meio da fase, replay idêntico com o
+mesmo estado dos corpos, **desync forçado**: um bit mudado em cada byte do bloco sempre muda o hash ou é recusado) e as
+verificações novas em `tests/simul/test_online_state.c` (ganchos do modo, hash com z, recuperação).
+
 ## Código
 
 | Arquivo | Função |
@@ -600,7 +646,10 @@ Limites desta etapa:
 | `src/beu/beu_run.[ch]` | Fase rodando no jogo: lê o arquivo pelo motor, alimenta o diretor, limites da câmera e dos heróis, HUD provisório. |
 | `src/beu/beu_flow.[ch]` | Campanha: vidas, continues, pontos, qual fase vem depois (puro, só inteiros). |
 | `src/beu/beu_menu.[ch]` | Telas de pacote/herói/resultados e a ligação com o fluxo do jogo (estados 22 e 23, depois da partida). |
+| `src/beu/beu_io.[ch]` | Visitante de estado: grava, lê, calcula o hash e mede o tamanho do estado do modo (bytes little-endian, faixas conferidas). |
+| `src/beu/beu_state.[ch]` | Bloco de estado do modo para o rollback e o gancho em `online_state.c`. |
+| `src/beu/beu_content.[ch]` | Manifesto dos arquivos do pacote para a conferência de conteúdo online. |
 | `data/MugenA/beu_common.cns` | Estados comuns do modo. |
 | `src/select.h`, `src/title.[ch]`, `src/motif.c` | `GAME_MODE_BEATEMUP = 9`; item de título `TITLE_ITEM_BEATEMUP` (só Android, opt-in). |
 
-Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`), `tests/beu/test_level.c` (`level_tests`: condições, `level.def` com casos inválidos, diretor) e `tests/simul/test_beu_run.c` e `test_beu_actor.c` (código real de `beu_run.c` e `beu_actor.c` sobre `Player` em memória, com as funções de jogador do motor trocadas por `beu_stubs.c`) e `tests/beu/test_actors.c` (`actor_tests`: seção do inimigo, cérebro, fichas, pool), `tests/beu/test_items.c` (`item_tests`: `.item`, regra de pegar, armas, objetos do chão) e `tests/beu/test_flow.c` (`flow_tests`: campanha) e `tests/simul/test_beu_world.c` (`beu_world_tests`: código real de `beu_world.c` sobre `Player` em memória; `test_cns.c` também lê `tests/simul/data/weapon.cns` com os triggers e controladores de arma).
+Testes: `tests/beu/test_beu.c` (`beu_tests`), `tests/beu/test_depth.c` (`depth_tests`), `tests/simul/test_beu_engine.c` (código real de `beu_engine.c` sobre `Player` em memória) e `tests/simul/test_cns.c` (o parser real de estados lendo `beu_common.cns`), `tests/beu/test_level.c` (`level_tests`: condições, `level.def` com casos inválidos, diretor) e `tests/simul/test_beu_run.c` e `test_beu_actor.c` (código real de `beu_run.c` e `beu_actor.c` sobre `Player` em memória, com as funções de jogador do motor trocadas por `beu_stubs.c`) e `tests/beu/test_actors.c` (`actor_tests`: seção do inimigo, cérebro, fichas, pool), `tests/beu/test_items.c` (`item_tests`: `.item`, regra de pegar, armas, objetos do chão) e `tests/beu/test_flow.c` (`flow_tests`: campanha) e `tests/simul/test_beu_state.c` (`beu_state_tests`: estado do modo no rollback) e `tests/simul/test_beu_world.c` (`beu_world_tests`: código real de `beu_world.c` sobre `Player` em memória; `test_cns.c` também lê `tests/simul/data/weapon.cns` com os triggers e controladores de arma).
