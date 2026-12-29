@@ -88,8 +88,7 @@ def rle8(indices):
 
 def sound():
     tones = [(960, 1440, .08), (660, 1320, .26), (620, 355, .15)]
-    data = bytearray(512)
-    struct.pack_into('<12sIII', data, 0, b'ElecbyteSnd', 0x100, len(tones), 512)
+    entries = []
     for i, (f1, f2, length) in enumerate(tones):
         t = np.arange(int(length*22050))/22050
         samples = (np.sin(t*f1*2*np.pi)+.6*np.sin(t*f2*2*np.pi))*np.exp(-5*t/length)
@@ -97,9 +96,14 @@ def sound():
         with wave.open(wav, 'wb') as w:
             w.setparams((1, 2, 22050, 0, 'NONE', ''))
             w.writeframes((samples*9200).astype('<i2').tobytes())
-        pcm = wav.getvalue()
-        nxt = len(data)+16+len(pcm) if i+1 < len(tones) else 0
-        data += struct.pack('<4I', nxt, len(pcm), 1, i) + pcm
+        entries.append((1, i, wav.getvalue()))
+    for i, name in enumerate(('mirror-crack.wav', 'mirror-shatter.wav')):
+        entries.append((2, i, (HERE/'sounds'/name).read_bytes()))
+    data = bytearray(512)
+    struct.pack_into('<12sIII', data, 0, b'ElecbyteSnd', 0x100, len(entries), 512)
+    for i, (group, number, pcm) in enumerate(entries):
+        nxt = len(data)+16+len(pcm) if i+1 < len(entries) else 0
+        data += struct.pack('<4I', nxt, len(pcm), group, number) + pcm
     (DEST/'system.snd').write_bytes(data)
 
 
@@ -202,6 +206,9 @@ def export(browser, url):
 
 
 if __name__ == '__main__':
+    if '--sound-only' in sys.argv:
+        sound()
+        sys.exit(0)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ART))
     with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         threading.Thread(target=server.serve_forever, daemon=True).start()

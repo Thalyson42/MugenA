@@ -5,6 +5,8 @@ typedef struct TitleExtras {
     int horizontal, slide, distance, item, since, prefer_preview;
     SysElem transition;
     int spin_ticks, transition_ticks, departure;
+    int transition_crack[3], transition_break[3]; /* frame, sound group, sound number */
+    unsigned transition_sounds_played;
     SysElem roll;
     int roll_offset;
     /* The wheel is exported in visible row order, including legacy 11-row packs. */

@@ -65,6 +65,9 @@ menu.transition.anim = 110
 menu.transition.scale = 1,1
 menu.transition.spin = 11
 menu.transition.time = 98
+; Tick offsets from the start of Action 110.
+menu.transition.crack.snd = 30,2,0
+menu.transition.break.snd = 66,2,1
 menu.preview.arcade.spr = 100,0
 menu.preview.arcade.offset = 270,0
 menu.preview.versus.spr = 100,1

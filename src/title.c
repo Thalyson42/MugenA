@@ -68,6 +68,14 @@ static void Title_PlaySnd(const int *snd)
     Sound_PlaySystem(g_game->motif_snd, snd[0], -1, snd[1], 100.0);
 }
 
+static void Title_TransitionSound(TitleExtras *extras, const int *cue, unsigned flag, int frame)
+{
+    if (cue[0] >= 0 && frame >= cue[0] && !(extras->transition_sounds_played & flag)) {
+        Title_PlaySnd(cue + 1);
+        extras->transition_sounds_played |= flag;
+    }
+}
+
 /* Starts the screen fade out (unless one is running) and makes the screen loop end after it. */
 static void Title_FadeOut(ScreenLoop *screen, int time)
 {
@@ -247,10 +255,14 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         return 1;
     }
     if (g_titleExtras.departure >= 0) {
-        int elapsed = screen->ticks - g_titleExtras.departure;
-        if (key == SDLK_ESCAPE || g_quitRequested ||
-            elapsed >= g_titleExtras.spin_ticks + g_titleExtras.transition_ticks)
+        TitleExtras *extras = &g_titleExtras;
+        int frame = screen->ticks - extras->departure - extras->spin_ticks;
+        if (key == SDLK_ESCAPE || g_quitRequested || frame >= extras->transition_ticks) {
             Title_FadeOut(screen, ti->fadeout_time);
+        } else {
+            Title_TransitionSound(extras, extras->transition_crack, 1, frame);
+            Title_TransitionSound(extras, extras->transition_break, 2, frame);
+        }
         return 1;
     }
     if (!st->box_shown && !st->chosen) {
@@ -298,6 +310,7 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     if (chosen && !g->demo_mode && st->item != TITLE_ITEM_EXIT &&
         g_titleExtras.transition_ticks && Motif_HasArt(&g_titleExtras.transition)) {
         g_titleExtras.departure = screen->ticks;
+        g_titleExtras.transition_sounds_played = 0;
     } else {
         Title_FadeOut(screen, ti->fadeout_time);
     }
