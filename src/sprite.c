@@ -47,6 +47,70 @@ static int Sprite_TextureStep(int size, int max_size)
 }
 
 #ifdef MUGEN_PLATFORM_ANDROID
+static int Sprite_SelectPixelVisible(const unsigned char *pixel, int stride)
+{
+    if (stride == 1) return pixel[0] != 0;
+    if (stride == 4) return pixel[3] >= 16;
+    return (pixel[0] | pixel[1] | pixel[2]) != 0;
+}
+
+/* Some screenpacks supply two mirrored portraits with nameplates and
+ * miniature sprites below them. The center gutter and the first blank
+ * band identify a single portrait without relying on the fighter's name. */
+static void Sprite_PortraitPanel(Sprite *spr, const unsigned char *pixels, int w, int h, int stride)
+{
+    int half = w / 2;
+    const int gutter = w / 64;
+    if (half < 80 || h < 160 || spr->thumbnail[2] <= 0) return;
+    size_t either = 0, both = 0;
+    int gutter_ink = 0;
+    for (int y = 0; y < h; y++) {
+        const unsigned char *row = pixels + (size_t)y * w * stride;
+        for (int x = 0; x < half; x++) {
+            int left = Sprite_SelectPixelVisible(row + x * stride, stride);
+            int right = Sprite_SelectPixelVisible(row + (w - x - 1) * stride, stride);
+            either += left || right;
+            both += left && right;
+            if (x >= half - gutter) gutter_ink += left + right;
+        }
+    }
+    if (gutter_ink > h * gutter / 16 || either == 0 || both < either * .9) return;
+
+    int row_threshold = half / 30;
+    int first_row = -1, last_dense = -1, split = -1;
+    for (int y = 0; y < h; y++) {
+        const unsigned char *row = pixels + (size_t)y * w * stride;
+        int filled = 0;
+        for (int x = 0; x < half; x++)
+            filled += Sprite_SelectPixelVisible(row + x * stride, stride);
+        if (filled <= row_threshold) continue;
+        if (first_row < 0) first_row = y;
+        if (last_dense - first_row >= h / 3 && y - last_dense > h / 80 &&
+            y < h - h / 10) {
+            split = last_dense + 1;
+            break;
+        }
+        last_dense = y;
+    }
+    if (split < 0) return;
+
+    int left = half, top = split, right = 0;
+    for (int y = 0; y < split; y++) {
+        const unsigned char *row = pixels + (size_t)y * w * stride;
+        for (int x = 0; x < half; x++) {
+            if (!Sprite_SelectPixelVisible(row + x * stride, stride)) continue;
+            if (x < left) left = x;
+            if (x >= right) right = x + 1;
+            if (y < top) top = y;
+        }
+    }
+    if (right - left < half / 2 || split - top < h / 3) return;
+    spr->portrait[0] = left;
+    spr->portrait[1] = top;
+    spr->portrait[2] = right;
+    spr->portrait[3] = split;
+}
+
 static void Sprite_ThumbnailBounds(Sprite *spr, const unsigned char *pixels, size_t size, int w, int h, int bpp)
 {
     int stride = (bpp + 7) / 8;
@@ -57,13 +121,10 @@ static void Sprite_ThumbnailBounds(Sprite *spr, const unsigned char *pixels, siz
     int first_index = -1, distinct = 0;
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++, pixels += stride) {
+            if (!Sprite_SelectPixelVisible(pixels, stride)) continue;
             if (stride == 1) {
-                if (!pixels[0]) continue;
                 if (first_index < 0) first_index = pixels[0];
                 else if (first_index != pixels[0]) distinct = 1;
-            } else if ((stride == 4 && pixels[3] < 16) ||
-                       (stride == 3 && !(pixels[0] | pixels[1] | pixels[2]))) {
-                continue;
             }
             if (x < left) left = x;
             if (x >= right) right = x + 1;
@@ -138,8 +199,11 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
     }
     spr->format = format;
 #ifdef MUGEN_PLATFORM_ANDROID
-    if ((flags & SPRITE_INIT_THUMBNAIL) && format == SPRITE_FORMAT_RAW)
+    if ((flags & SPRITE_INIT_THUMBNAIL) && format == SPRITE_FORMAT_RAW) {
         Sprite_ThumbnailBounds(spr, data, size, w, h, bpp);
+        if (flags & SPRITE_INIT_PORTRAIT)
+            Sprite_PortraitPanel(spr, data, w, h, (bpp + 7) / 8);
+    }
     /* Wide scenery and smaller Hires/tiled panels. Analyse once, before
      * software storage or GPU upload loses the original alpha information. */
     if (!(flags & SPRITE_INIT_NO_OPACITY) && format==SPRITE_FORMAT_RAW && w>=128 && h>0)

@@ -570,8 +570,10 @@ SpriteSet *Sff1_LoadSelected(Stream *s, const Sff1Header *hdr, const int *select
 #endif
         Sprite spr;
         unsigned int flags = SPRITE_INIT_OWN | SPRITE_INIT_DECODE;
-        if (sub->group == 9000 || (sub->group == 0 && sub->number == 0))
+        if (sub->group == 9000 || sub->group == 0)
             flags |= SPRITE_INIT_THUMBNAIL;
+        if (sub->group == 9000 && sub->number == 1)
+            flags |= SPRITE_INIT_PORTRAIT;
         if (!Sprite_Init(flags, &spr, SPRITE_FORMAT_RAW,
                          pixels, size, w, h, bpp, sub->x, sub->y)) goto fail;
 #ifdef MUGEN_PLATFORM_ANDROID
@@ -784,8 +786,10 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
 
     for (i = 0; i < hdr->sprite_count; i++) {
         const Sff2SpriteNode *node = &sprite_nodes[i];
-        unsigned int preview = !load_all && (node->group == 9000 || (node->group == 0 && node->number == 0))
+        unsigned int preview = !load_all && (node->group == 9000 || node->group == 0)
                                ? SPRITE_INIT_THUMBNAIL | SPRITE_INIT_DECODE : 0;
+        if (preview && node->group == 9000 && node->number == 1)
+            preview |= SPRITE_INIT_PORTRAIT;
         if (!load_all) {
             const int *p;
             for (p = select;; p += 2) {

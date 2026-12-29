@@ -547,12 +547,20 @@ typedef struct {
     SpriteSet *set;
     int index;
     DrawParams params;
+    int clip[4];
 } PaneSprite;
 
 static void draw_clipped_sprite(void *data, int left, int top, int right, int bottom)
 {
     PaneSprite *image = data;
-    (void)left; (void)top; (void)right; (void)bottom;
+    if (image->clip[2] > image->clip[0]) {
+        if (left < image->clip[0]) left = image->clip[0];
+        if (top < image->clip[1]) top = image->clip[1];
+        if (right > image->clip[2]) right = image->clip[2];
+        if (bottom > image->clip[3]) bottom = image->clip[3];
+        if (right <= left || bottom <= top) return;
+        Gfx_SetClipRect(left, top, right, bottom);
+    }
     Sprite_Draw(image->set, image->index, &image->params);
 }
 
@@ -568,17 +576,40 @@ static int thumbnail_rect(const Sprite *sp, int rect[4])
     return rect[2] - rect[0] > 1 && rect[3] - rect[1] > 1 && (sp->bpp > 8 || sp->pal_index >= 0);
 }
 
-static void masked_image(const Pane *p, SpriteSet *set, int index, int flip, int fit, int thumbnail)
+static int portrait_panel(const Sprite *sp, int rect[4])
+{
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (sp->portrait[2] > 0) {
+        if (rect) memcpy(rect, sp->portrait, sizeof(sp->portrait));
+        return 1;
+    }
+#endif
+    return 0;
+}
+
+static void masked_image(const Pane *p, SpriteSet *set, int index, int flip, int fit, int thumbnail, int portrait)
 {
     Sprite *sp = sprite(set, index);
     if (sp->w <= 0 || sp->h <= 0) return;
     int rect[4] = {0, 0, sp->w, sp->h};
     if (thumbnail && !thumbnail_rect(sp, rect)) return;
+    int sheet = (portrait || thumbnail) && portrait_panel(sp, rect);
+    int portrait_fit = sheet;
+    if (portrait && !sheet) {
+        int visible[4];
+        if (thumbnail_rect(sp, visible) && visible[3] - visible[1] > 1.38f * (visible[2] - visible[0])) {
+            memcpy(rect, visible, sizeof(rect));
+            portrait_fit = 1;
+        }
+    }
     float s = (float)g_game->motif_scale;
     float width = rect[2] - rect[0], height = rect[3] - rect[1];
+    if (width <= 0 || height <= 0) return;
     if (thumbnail && (width < .7f * height || height < .7f * width)) fit = 1;
+    if (portrait_fit) fit = 1;
     float xscale = p->w / width, yscale = p->h / height;
     float size = fit ? fminf(xscale, yscale) : fmaxf(xscale, yscale) * p->zoom;
+    if (portrait_fit) size *= .9f;
     PaneSprite image = {.set = set, .index = index};
     DrawParams *dp = DrawParams_Init(&image.params);
     dp->scale_x = (flip ? -size : size) * s;
@@ -589,6 +620,14 @@ static void masked_image(const Pane *p, SpriteSet *set, int index, int flip, int
     if (!fit) {
         dp->angle = p->angle;
         dp->shear_x = p->shear;
+    }
+    if (sheet) {
+        float half_w = width * size * s * .5f, half_h = height * size * s * .5f;
+        float cx = (origin + p->w * .5f) * s, cy = (p->y + p->h * .5f) * s;
+        image.clip[0] = (int)ceilf(cx - half_w);
+        image.clip[1] = (int)ceilf(cy - half_h);
+        image.clip[2] = (int)floorf(cx + half_w);
+        image.clip[3] = (int)floorf(cy + half_h);
     }
     masked_pane(p, draw_clipped_sprite, &image);
 }
@@ -603,7 +642,7 @@ static void draw_pane(int id, SpriteSet *set, int index, int flip, int focus, in
     if (id == STAGE_PANE) {
         draw_stage_preview(pane);
     } else if (index >= 0) {
-        masked_image(pane, set, index, flip, 0, id >= ui.grid);
+        masked_image(pane, set, index, flip, 0, id >= ui.grid, id < 20);
     }
     draw_art(11, id, x, y, 1, 162);
     if (ui.shine > 0) {
@@ -653,10 +692,16 @@ static void actor(const Pane *p, int cell, int team, int ticks, int palette)
         int key = find(set, frame->group, frame->number);
         if (key < 0) continue;
         Sprite *sp = sprite(set, key);
-        scale = fmaxf(scale, fmaxf(sp->h, sp->w));
+        int rect[4] = {0, 0, sp->w, sp->h};
+        if (!thumbnail_rect(sp, rect)) {
+            rect[0] = rect[1] = 0;
+            rect[2] = sp->w;
+            rect[3] = sp->h;
+        }
+        scale = fmaxf(scale, fmaxf(rect[2] - rect[0], rect[3] - rect[1]));
         /* Reserve the widest frame at the screen edge so the axis stays
          * fixed throughout the action, including when facing left. */
-        extent = fmaxf(extent, (sp->x ? sp->x : sp->w * .5f) - frame->dx);
+        extent = fmaxf(extent, (sp->x ? sp->x - rect[0] : (rect[2] - rect[0]) * .5f) - frame->dx);
         if (!pose || pose->end <= time) {
             pose = frame;
             index = key;
@@ -666,8 +711,10 @@ static void actor(const Pane *p, int cell, int team, int ticks, int palette)
     float s = (float)g_game->motif_scale, factor = p->actor[2] / scale;
     float dir = team ? -1 : 1;
     Sprite *sp = sprite(set, index);
-    float ax = sp->x ? 0 : -sp->w * .5f;
-    float ay = sp->y ? 0 : -sp->h;
+    int rect[4];
+    int trimmed = thumbnail_rect(sp, rect);
+    float ax = sp->x ? 0 : trimmed ? -(rect[0] + rect[2]) * .5f : -sp->w * .5f;
+    float ay = sp->y ? 0 : trimmed ? -rect[3] : -sp->h;
     float margin = extent * factor + 5;
     float x = team ? fminf(p->actor[0], g_game->motif_coord[0] - margin) : fmaxf(p->actor[0], margin);
     /* P1, P2, the grid and the portrait can share this very sprite. */
@@ -893,7 +940,7 @@ static void draw_stage_preview(const Pane *p)
 {
     if (!ui.stage) return;
     if (ui.stage_image >= 0) {
-        masked_image(p, ui.stage, ui.stage_image, 0, 1, 0);
+        masked_image(p, ui.stage, ui.stage_image, 0, 1, 0, 0);
         return;
     }
     /* Keep the native camera height. Wider artwork can extend into the wings
@@ -912,6 +959,20 @@ static int grid_icon(SpriteSet *set)
 {
     int icon = find(set, 9000, 0), alternate = find(set, 9000, 100);
     int rect[4];
+    int face = find(set, 9000, 1);
+    if (face >= 0 && portrait_panel(sprite(set, face), NULL)) {
+        /* The skinny icons found beside this style of portrait sheet
+         * can also hold several pieces. Prefer a separate face sprite. */
+        if (alternate >= 0 && thumbnail_rect(sprite(set, alternate), rect) &&
+            rect[2] - rect[0] >= .7f * (rect[3] - rect[1]))
+            return alternate;
+        int face_icon = find(set, 9000, 3);
+        if (face_icon >= 0 && thumbnail_rect(sprite(set, face_icon), rect)) return face_icon;
+        if (icon >= 0 && thumbnail_rect(sprite(set, icon), rect) &&
+            rect[2] - rect[0] >= .7f * (rect[3] - rect[1]))
+            return icon;
+        return face;
+    }
     int alternate_ok = alternate >= 0 && thumbnail_rect(sprite(set, alternate), rect);
     int icon_ok = icon >= 0 && thumbnail_rect(sprite(set, icon), rect);
     if (icon_ok) {

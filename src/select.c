@@ -553,7 +553,7 @@ static int Select_LineHasHidden(const char *line)
 int Select_LoadDef(void)
 {
     static const int sprite_select[] = {
-        9000, 0, 9000, 1, 9000, 2, 9000, 10, 9000, 20, 9000, 100, 9000, 101, 0, 0, -1
+        9000, 0, 9000, 1, 9000, 2, 9000, 3, 9000, 10, 9000, 20, 9000, 100, 9000, 101, 0, 0, -1
     };
     char name[0x200];
     char word[0x200];

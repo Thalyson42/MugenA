@@ -27,6 +27,7 @@
 #define SPRITE_INIT_NO_TEXTURE  0x08    /* never upload to a texture */
 #define SPRITE_INIT_NO_OPACITY  0x10    /* skip background coverage analysis for fighter cache textures */
 #define SPRITE_INIT_THUMBNAIL   0x20    /* record visible pixel bounds before uploading a select sprite */
+#define SPRITE_INIT_PORTRAIT    0x40    /* look for mirrored pieces in a select portrait sheet */
 
 /* Largest texture side when the renderer is not RENDER_MODE_GL (g_glMaxTextureSize otherwise). */
 #define SPRITE_MAX_TEXTURE_SIZE 0x100000
@@ -58,6 +59,7 @@ typedef struct Sprite {
     int mostly_opaque;      /* at least 99% of pixels are fully opaque before upload */
     unsigned short opaque_rows[SPRITE_OPAQUE_BANDS][2]; /* full-width [start, end) opaque bands */
     int thumbnail[4];       /* visible left, top, right, bottom; right -1 for unusable, 0 if unchecked */
+    int portrait[4];        /* single panel of a mirrored sheet, or zero when no sheet is detected */
     struct SpriteStreamImage *stream_image; /* shared by linked sprites */
 #endif
 } Sprite;
