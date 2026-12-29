@@ -282,7 +282,7 @@ void LobbyView_Input(LobbyView *v, NpLobby *l, unsigned in, uint32_t now)
 
 static void Button(const char *label, int x, int y, int active, float scale)
 {
-    if (g_motifOptions.enabled) MotifUI_OnlineRow(active, x, y, scale);
+    if (g_motifOptions.enabled) MotifUI_OnlineRow(active, 0, x, y, scale);
     LobbyText(label, x, y, (int)(385*scale), (int)(40*scale), active ? 1 : 0);
 }
 
@@ -350,12 +350,11 @@ static void DrawWaiting(const LobbyView *v, const NpLobby *l, int active)
             Button("JOIN LOBBY", 165, START_Y, selected, .46f);
             continue;
         }
-        if (selected && g_motifOptions.enabled) MotifUI_OnlineRow(1, 165, y, .45f);
+        if (selected && g_motifOptions.enabled) MotifUI_OnlineRow(1, 0, 165, y, .45f);
         int removable = v->browsing && l->host && id != l->me;
-        int width = removable ? (selected ? 142 : 172) : (selected ? 174 : 203);
-        LobbyText(l->name[id], removable ? 177 : 165, y, width, 23,
+        LobbyText(l->name[id], removable ? 177 : 165, y, removable ? 172 : 203, 23,
                   selected ? 1 : id == l->me ? 2 : 0);
-        if (removable) LobbyText("X", selected ? 85 : 76, y, 16, 17, 1);
+        if (removable) LobbyText("X", 76, y, 16, 17, 1);
     }
     if (!n || rows[0] < 0) LobbyText("EMPTY", 165, LIST_Y+94, 184, 23, 2);
 }
@@ -379,14 +378,12 @@ void LobbyView_Draw(const LobbyView *v, const NpLobby *l, uint32_t now)
             int slot = Slot(l->mode, side, k);
             int id = auto_cpu ? LOBBY_CPU : l->slots[slot], y = SeatY(slots,k);
             int selected = !auto_cpu && active == SEAT+slot;
-            if (id && g_motifOptions.enabled) MotifUI_OnlineRow(selected, x, y, .66f);
+            if (id && g_motifOptions.enabled) MotifUI_OnlineRow(selected, 0, x, y, .66f);
             if (id == LOBBY_CPU) snprintf(text, sizeof(text), "CPU  %d", k+1);
             else if (id) snprintf(text, sizeof(text), "%s", l->name[id-1]);
             else snprintf(text, sizeof(text), "OPEN");
-            int removable = l->host && id > 1 && !auto_cpu;
-            int width = selected && removable ? 200 : 231;
-            LobbyText(text, x, y, width, id ? 25 : 21, selected ? 1 : id && id != l->me+1 ? 0 : 2);
-            if (removable) LobbyText("X", x - (selected ? 117 : 138), y, 24, 24, 1);
+            LobbyText(text, x, y, 231, id ? 25 : 21, selected ? 1 : id && id != l->me+1 ? 0 : 2);
+            if (l->host && id > 1 && !auto_cpu) LobbyText("X", x-138, y, 24, 24, 1);
         }
         if (auto_cpu) {
             snprintf(text, sizeof(text), "CPU NUMBER  %d", slots);

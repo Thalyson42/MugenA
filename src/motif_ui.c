@@ -518,14 +518,14 @@ int MotifUI_OnlineIcon(OnlineIcon icon, float x, float y)
     return draw_online_icon(icon, x, y, icon <= ONLINE_ICON_Z ? .68f : .75f);
 }
 
-void MotifUI_OnlineRow(int active, float x, float y, float scale)
+void MotifUI_OnlineRow(int active, int arrows, float x, float y, float scale)
 {
     float left = x - 286 * scale, top = y - 50 * scale;
     if (!draw_online_art(0, !active, left, top, scale)) {
         MotifUI_Row(active ? 2 : 3, left, top, scale);
         return;
     }
-    if (active) {
+    if (active && arrows) {
         draw_online_icon(ONLINE_ICON_LEFT, x - 220 * scale, y, .75f * scale);
         draw_online_icon(ONLINE_ICON_RIGHT, x + 220 * scale, y, .75f * scale);
     }

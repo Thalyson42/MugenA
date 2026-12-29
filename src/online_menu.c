@@ -849,8 +849,11 @@ static void PollKeyboard(OnlineMenuState *st)
     if (kind == ENTRY_NAME && Lobby_NameValid(text)) strcpy(st->player, text);
     else if (kind == ENTRY_PORT) {
         int port = atoi(text);
-        if (port > 0 && port <= 65535) st->setup.port = port;
-        st->field = 0;
+        if (port > 0 && port <= 65535) {
+            st->setup.port = port;
+            st->status = NP_IDLE;
+        }
+        if (st->sel == 0) st->field = 0;
     } else if (kind == ENTRY_IP) {
         if (!NpUdp_ParseIPv4(text, st->octets)) { st->status = -2; return; }
         if (st->direct) Keyboard(st, ENTRY_PORT);
@@ -1051,13 +1054,16 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
             return 1;
         }
         if (in & SCREEN_IN_Z) { Keyboard(st, st->field == 4 ? ENTRY_PORT : ENTRY_IP); return 1; }
-        int fields = st->direct ? 5 : 4;
+        const int fields = 5;
         if (in & SCREEN_IN_LEFT) st->field = (st->field + fields-1) % fields;
         if (in & SCREEN_IN_RIGHT) st->field = (st->field + 1) % fields;
         int delta = !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN) -
                     10 * !!(in & SCREEN_IN_C);
-        if (st->field == 4) ChangePort(st, !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN), in);
-        else if (delta) {
+        if (st->field == 4) {
+            int port = st->setup.port;
+            ChangePort(st, !!(in & SCREEN_IN_UP) - !!(in & SCREEN_IN_DOWN), in);
+            if (st->setup.port != port) st->status = NP_IDLE;
+        } else if (delta) {
             st->octets[st->field] = (uint8_t)(st->octets[st->field] + delta);
             st->status = NP_IDLE;
         }
@@ -1115,9 +1121,9 @@ static void DrawRematch(const OnlineMenuState *st)
         MotifUI_Art(1, 0, 0, 0);
         MotifUI_OnlineText(result, 640, 184, 414, 70, 1);
         MotifUI_OnlineText(status, 640, 274, 422, 30, 2);
-        MotifUI_OnlineRow(!st->sel, 640, 368, 1);
+        MotifUI_OnlineRow(!st->sel, 1, 640, 368, 1);
         MotifUI_OnlineText(action, 640, 366, 355, 38, !st->sel);
-        MotifUI_OnlineRow(st->sel, 640, 466, .9f);
+        MotifUI_OnlineRow(st->sel, 1, 640, 466, .9f);
         MotifUI_OnlineText(st->reselect ? "MAIN MENU" : "B  MAIN MENU", 640, 464, 348, 32, st->sel);
         if (st->reselect) MotifUI_MenuHints();
     } else {
@@ -1140,10 +1146,10 @@ void LobbyText(const char *s, int x, int y, int width, int height, int bank)
                        0, bank == 2 ? 90 : 256, bank == 1 ? 196 : 242, bank == 1 ? 66 : 256);
 }
 
-static void LobbyRow(const char *s, int y, int active)
+static void LobbyRow(const char *s, int y, int active, int arrows)
 {
     float k = active ? 1.f : .9f;
-    if (g_motifOptions.enabled) MotifUI_OnlineRow(active, 640, y, k);
+    if (g_motifOptions.enabled) MotifUI_OnlineRow(active, arrows, 640, y, k);
     LobbyText(s, 640, y, 395, active ? 38 : 33, active ? 1 : 0);
 }
 
@@ -1222,7 +1228,7 @@ static void DrawHostSettings(const OnlineMenuState *st, int internet)
     int visible = fields - 2 * single;
     for (int row = 0; row < visible; ++row) {
         int field = row + 2 * (single && row > 0);
-        LobbyRow(rows[field], CenteredRowY(row, visible, 340, 81), field == st->field);
+        LobbyRow(rows[field], CenteredRowY(row, visible, 340, 81), field == st->field, 1);
     }
     if (st->status < 0)
         LobbyText(st->status == -1 ? "CANNOT OPEN PORT" : "CHECK GAME FILES", 640, 603, 440, 24, 1);
@@ -1251,7 +1257,7 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
         if (lobby.me >= 0) LobbyView_Draw(&st->view, &lobby, timeGetTime());
         else {
             DrawOnlineTitle();
-            LobbyRow("CONNECTING", 340, 0);
+            LobbyRow("CONNECTING", 340, 0, 1);
             ONLINE_HINTS(665, {ONLINE_ICON_B, 57, "BACK"});
         }
         return 1;
@@ -1261,7 +1267,7 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
     if (st->network_menu) {
         for (int i = 0; i < NETWORK_COUNT; ++i)
             LobbyRow(i == NETWORK_COUNT-1 ? st->player : networks[i],
-                     CenteredRowY(i, NETWORK_COUNT, 345, 94), i == st->sel);
+                     CenteredRowY(i, NETWORK_COUNT, 345, 94), i == st->sel, 0);
         return 1;
     }
 #ifdef MUGEN_EOS
@@ -1272,13 +1278,13 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
             int selected = n > 0 && st->room_index >= n ? n - 1 : st->room_index;
             int first = selected / 4 * 4;
             int visible = n - first > 4 ? 4 : n - first;
-            if (n <= 0) LobbyRow(EosRoom_Status(), 340, 0);
+            if (n <= 0) LobbyRow(EosRoom_Status(), 340, 0, 1);
             for (int i = 0; i < visible; ++i) {
                 int index = first + i;
                 const EosListing *r = EosRoom_Result(index);
                 if (!r) break;
                 snprintf(detail, sizeof(detail), "%s  %d/%d  %s", Lobby_ModeName(r->mode), r->members, r->capacity, r->code);
-                LobbyRow(detail, CenteredRowY(i, visible, 345, 86), index == selected);
+                LobbyRow(detail, CenteredRowY(i, visible, 345, 86), index == selected, 1);
             }
             ONLINE_HINTS(670, {ONLINE_ICON_A, 53, "JOIN"}, {ONLINE_ICON_Z, 99, "REFRESH"},
                          {ONLINE_ICON_B, 57, "BACK"});
@@ -1288,7 +1294,7 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
             DrawHostSettings(st, 1);
         } else if (st->editing) {
             LobbyText("ROOM CODE", 640, 234, 350, 32, 0);
-            if (g_motifOptions.enabled) MotifUI_OnlineRow(1, 640, 340, 1);
+            if (g_motifOptions.enabled) MotifUI_OnlineRow(1, 1, 640, 340, 1);
             for (int i = 0; i < ROOM_DIGITS; i++) {
                 char digit[] = { st->code[i], 0 };
                 int active = st->field == i;
@@ -1300,14 +1306,14 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
         } else if (st->connecting) {
             const char *msg = st->status == NP_MISMATCH ? "VERSION MISMATCH" :
                 st->status == NP_DISCONNECTED ? "CONNECTION LOST" : EosRoom_Status();
-            LobbyRow(msg, 252, 0);
+            LobbyRow(msg, 252, 0, 1);
             LobbyText("ROOM CODE", 640, 339, 315, 26, 2);
-            LobbyRow(st->code, 409, 0);
+            LobbyRow(st->code, 409, 0, 1);
             ONLINE_HINTS(665, {ONLINE_ICON_B, 57, "BACK"});
         } else {
             static const char *const entries[] = { "HOST MATCH", "JOIN BY CODE", "BROWSE ROOMS", "BACK" };
             for (int i = 0; i < 4; ++i)
-                LobbyRow(entries[i], CenteredRowY(i, 4, 345, 86), st->sel == i);
+                LobbyRow(entries[i], CenteredRowY(i, 4, 345, 86), st->sel == i, 0);
             LobbyText(st->message ? st->message : st->status < 0 ? "CHECK GAME FILES" : "VERSUS AND CO-OP", 640, 540, 380, 28, 2);
         }
         return 1;
@@ -1318,9 +1324,9 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
         return 1;
     }
     if (st->editing) {
-        int address_y = st->direct ? 294 : 340;
+        const int address_y = 294;
         LobbyText("HOST IP", 640, address_y - 98, 356, 36, 2);
-        if (g_motifOptions.enabled) MotifUI_OnlineRow(st->field != 4, 640, address_y, 1);
+        if (g_motifOptions.enabled) MotifUI_OnlineRow(st->field != 4, 1, 640, address_y, 1);
         for (int i = 0; i < 4; ++i) {
             int x = 496 + i * 96;
             int active = st->field == i;
@@ -1330,15 +1336,14 @@ static int Menu_Draw(ScreenLoop *screen, OnlineMenuState *st)
             if (i < 3) LobbyText(".", x + 48, address_y + 4, 24, 37, 2);
         }
         snprintf(detail, sizeof(detail), "UDP PORT  %d", st->setup.port);
-        if (st->direct) LobbyRow(detail, 394, st->field == 4);
-        else LobbyText(detail, 640, 432, 356, 28, 2);
+        LobbyRow(detail, 394, st->field == 4, 1);
         ONLINE_HINTS(655, {ONLINE_ICON_Z, st->field == 4 ? 109 : 80, st->field == 4 ? "EDIT PORT" : "EDIT IP"});
         ONLINE_HINTS(695, {ONLINE_ICON_LEFT, 79, "SELECT"}, {ONLINE_ICON_UP, 148, "CHANGE BY 1"});
     } else {
         LobbyText(st->direct ? "DIRECT IPV4" : "LOCAL NETWORK", 640, 143, 382, 28, 2);
         static const char *const entries[] = { "HOST MATCH", "JOIN BY IP", "BACK" };
         for (int i = 0; i < 3; ++i)
-            LobbyRow(entries[i], CenteredRowY(i, 3, 350, 94), st->sel == i);
+            LobbyRow(entries[i], CenteredRowY(i, 3, 350, 94), st->sel == i, 0);
         snprintf(detail, sizeof(detail), st->direct ? "FORWARD UDP PORT  %d" : "VERSUS AND CO-OP     PORT  %d", st->setup.port);
     }
     const char *note = st->message ? st->message : st->status == -1 ? "CANNOT OPEN PORT" :
@@ -1587,7 +1592,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         else g_gfxFillRect(0, 0, g_targetWidth-1, g_targetHeight-1, Video_MapRGB(6, 14, 36));
         DrawOnlineTitle();
         LobbyText("MATCH MODE", 640, 153, 432, 40, 1);
-        LobbyRow(Lobby_ModeName(NP_PENDING), 340, 0);
+        LobbyRow(Lobby_ModeName(NP_PENDING), 340, 0, 1);
         for (int i = 0; i < HOST_FORMAT_COUNT; ++i) {
             if (lobby_formats[i].width != np->cfg.logical_width) continue;
             char label[48];
@@ -1632,7 +1637,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     else snprintf(label, sizeof(label), "P%d  %s", slot + 1, status);
     const char *detail = np->state == NP_MISMATCH ? Online_ContentDetail() : "";
     if (MotifUI_SelectionEnabled()) {
-        MotifUI_OnlineRow(0, 640, 657.5f, .67f);
+        MotifUI_OnlineRow(0, 1, 640, 657.5f, .67f);
         MotifUI_OnlineText(label, 640, 656, 328, 23, side + 1);
         if (*detail) {
             char line[56];
