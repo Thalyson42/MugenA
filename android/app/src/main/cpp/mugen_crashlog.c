@@ -91,10 +91,9 @@ static void crash_handler(int sig, siginfo_t *si, void *uctx)
     }
     _Unwind_Backtrace(crash_unwind, &b);
     crash_say("END OF CRASH NOTE\n");
-    /* SA_RESETHAND restored the default action: returning re-runs the fault (or raise() for aborts), so Android still reports it */
-    if (sig == SIGABRT) {
-        raise(sig);
-    }
+    /* Leave now. Returning would re-run the fault and, behind Android's signal chain, call this handler again forever (a
+     * 3 MB mugen.log and a frozen screen were the result). The cost: no tombstone, the note above is the report. */
+    _exit(128 + sig);
 }
 
 void Mugen_CrashLogInstall(const char *log_path)

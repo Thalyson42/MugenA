@@ -20,6 +20,7 @@
 #include "beu/beu_engine.h"
 #include "beu/beu_run.h"
 #include "beu/beu_actor.h"
+#include "beu/beu_world.h"
 #include "pad_menu.h"
 #include "options_ext.h"
 #include "stage_coverage.h"
@@ -1213,6 +1214,9 @@ void Helpers_Alloc(void)
             break;      /* never reached: HelperMax is limited to MUGEN_HELPER_MAX_LIMIT, so no helper slot is lost */
         }
         p = g->players[idx];
+        if (p != NULL && Beu_IsActive() && (Beu_Actor_Reserved(idx) || Beu_World_Reserved(idx))) {
+            continue;       /* beat 'em up: the enemy, prop and item players made at stage load keep their character (a device crashed on data == NULL) */
+        }
         if (p != NULL) {
             Players_SetActive(p->index, 0);
             g->players[idx]->data = NULL;
