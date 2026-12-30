@@ -437,6 +437,7 @@ int Beu_Menu_StartLevel(void)
     BeuLevel *lv;
     BeuDiag *diag;
     char stage[BEU_PATH];
+    char level_path[BEU_PATH];
     char title[48];
     int ok, i;
 
@@ -448,7 +449,10 @@ int Beu_Menu_StartLevel(void)
     lv = (BeuLevel *)calloc(1, sizeof *lv);
     diag = (BeuDiag *)calloc(1, sizeof *diag);
     if (lv == NULL || diag == NULL) { free(lv); free(diag); return LevelFail("Beat Em Up", "Out of memory"); }
-    ok = Beu_Level_Load(lv, &fs, s_pack->levels[s_camp.level].path, diag);
+    /* pack.def writes the level as "levels/1/level.def": resolve it against the pack folder like the validator does */
+    if (!Beu_ResolveRef(&fs, s_pack->dir, s_pack->levels[s_camp.level].path, BEU_REF_FILE, level_path, sizeof level_path))
+        snprintf(level_path, sizeof level_path, "%s/%s", s_pack->dir, s_pack->levels[s_camp.level].path);
+    ok = Beu_Level_Load(lv, &fs, level_path, diag);
     if (ok) ok = Beu_Level_Validate(lv, &fs, s_pack->dir, diag);
     if (ok) ok = Beu_ResolveRef(&fs, s_pack->dir, lv->stage, BEU_REF_STAGE, stage, sizeof stage);
     Beu_LogDiag(diag);
@@ -490,7 +494,7 @@ int Beu_Menu_StartLevel(void)
     ApplyRules(&s_pack->rules);
     Beu_Run_SetCampaign(s_camp.lives, s_camp.score);
     Beu_Run_SetCoop(s_nplayers, s_pack->rules.dropin, s_pack->rules.friendlyfire);
-    Beu_Run_SetPending(s_pack->levels[s_camp.level].path);
+    Beu_Run_SetPending(level_path);
     return 11;
 }
 
