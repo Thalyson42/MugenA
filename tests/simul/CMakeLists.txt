@@ -38,6 +38,11 @@ target_compile_options(beu_state_tests PRIVATE -ffunction-sections -fdata-sectio
 target_link_options(beu_state_tests PRIVATE -Wl,--gc-sections)
 target_link_libraries(beu_state_tests PRIVATE m)
 add_test(NAME beu_state_tests COMMAND beu_state_tests)
+# The sample pack played end to end (needs the pack made by tools/beu/make_sample_pack.py: see the test fixtures below).
+add_executable(beu_sample_tests test_beu_sample.c beu_stubs.c ${BEU_SRC})
+target_compile_options(beu_sample_tests PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(beu_sample_tests PRIVATE -Wl,--gc-sections)
+target_link_libraries(beu_sample_tests PRIVATE m)
 add_executable(beu_world_tests test_beu_world.c beu_stubs.c ${BEU_SRC})
 target_compile_options(beu_world_tests PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(beu_world_tests PRIVATE -Wl,--gc-sections)
@@ -114,7 +119,7 @@ add_test(NAME online_state_tests COMMAND online_state_tests)
 target_sources(motif_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(pause_tests PRIVATE ${OPTIONS_GLUE})
 target_sources(screen_format_tests PRIVATE ${OPTIONS_GLUE})
-foreach(test beu_engine_tests beu_state_tests beu_run_tests beu_actor_tests beu_world_tests cns_tests engine_tests motif_tests pause_tests screen_format_tests online_state_tests lobby_view_tests)
+foreach(test beu_engine_tests beu_sample_tests beu_state_tests beu_run_tests beu_actor_tests beu_world_tests cns_tests engine_tests motif_tests pause_tests screen_format_tests online_state_tests lobby_view_tests)
     target_include_directories(${test} PRIVATE "${ROOT}/src" "${ROOT}/src/platform/stubs" "${ROOT}/src/platform/stubs/SDL_ext"
         "${ROOT}/third_party/glew-1.5.4/include" "${ROOT}/third_party/sdl12-compat/include/SDL" "${ROOT}/third_party/lua-5.1.4/src"
         "${ROOT}/third_party/libpng-1.2.38" "${ROOT}/third_party/minizip-0.15" "${ROOT}/third_party/cgltf-1.14" "${ROOT}/third_party/stb")
@@ -127,3 +132,16 @@ foreach(test beu_engine_tests beu_state_tests beu_run_tests beu_actor_tests beu_
     target_link_libraries(${test} PRIVATE m)
 endforeach()
 add_test(NAME engine_tests COMMAND engine_tests)
+
+# Generate the sample pack once, then run the tests that read it.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    set(SAMPLE_GAME "${CMAKE_CURRENT_BINARY_DIR}/sample-game")
+    add_test(NAME sample_pack_generate COMMAND ${Python3_EXECUTABLE} "${ROOT}/tools/beu/make_sample_pack.py" "${SAMPLE_GAME}")
+    add_test(NAME sample_pack_check COMMAND ${Python3_EXECUTABLE} "${ROOT}/tools/beu/check_sample_pack.py" "${SAMPLE_GAME}")
+    add_test(NAME beu_sample_tests COMMAND beu_sample_tests "${SAMPLE_GAME}")
+    add_test(NAME cns_sample_tests COMMAND cns_tests beu_common.cns "${SAMPLE_GAME}/beatemup/sample")
+    set_tests_properties(sample_pack_generate PROPERTIES FIXTURES_SETUP sample_pack)
+    set_tests_properties(sample_pack_check beu_sample_tests cns_sample_tests PROPERTIES FIXTURES_REQUIRED sample_pack)
+    set_tests_properties(cns_sample_tests PROPERTIES WORKING_DIRECTORY "${ROOT}/data/MugenA")
+endif()

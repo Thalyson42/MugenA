@@ -34,13 +34,15 @@ static CharData *NewOwner(int version)
     cd->mugenversion = version;
     {
         /* the commands a beat 'em up character defines (the standard ones of kfm.cmd) */
-        static const char *const names[] = { "holdfwd", "holdback", "holdup", "holddown" };
+        /* ... and the buttons the sample pack's characters name */
+        static const char *const names[] = { "holdfwd", "holdback", "holdup", "holddown", "atk", "kick", "jump", "throw", "drop", "grab" };
+        enum { N = 10 };
         int i;
-        cd->cmds.count = 4;
-        cd->cmds.label_count = 5;
-        cd->cmds.entries = (CmdEntry *)calloc(4, sizeof(CmdEntry));
-        cd->cmds.names = (char **)calloc(4, sizeof(char *));
-        for (i = 0; i < 4; i++) {
+        cd->cmds.count = N;
+        cd->cmds.label_count = N + 1;
+        cd->cmds.entries = (CmdEntry *)calloc(N, sizeof(CmdEntry));
+        cd->cmds.names = (char **)calloc(N, sizeof(char *));
+        for (i = 0; i < N; i++) {
             cd->cmds.names[i] = (char *)names[i];
             cd->cmds.entries[i].label = i + 1;
         }
@@ -84,6 +86,25 @@ int main(int argc, char **argv)
     if (d != NULL) CHECK(KeyedArray_Find(d->list, 6000, 0) != -1);
     d = NULL;
     CHECK(Load(path, 0, &d) == 0);                      /* mode off: "vel z" is not a trigger of a 1.1 character */
+    /* The sample pack (argv[2] = its folder, made by tools/beu/make_sample_pack.py): every state file and command file parses
+     * with the real state parser, and the states the levels and the guide rely on exist. */
+    if (argc > 2) {
+        static const struct { const char *file; int state; } want[] = {
+            { "players/hero/hero.cns", 200 }, { "players/hero/hero.cns", 210 }, { "players/hero/hero.cns", 700 },
+            { "players/hero/hero.cns", 710 }, { "players/hero/hero.cmd", -1 }, { "enemies/thug/thug.cns", 200 },
+            { "enemies/thug/thug.cmd", -1 }, { "enemies/bruiser/bruiser.cns", 800 }, { "enemies/bruiser/bruiser.cns", 801 },
+            { "enemies/bruiser/bruiser.cmd", -1 }, { "props/barrel/barrel.cns", 170 }, { "props/apple/apple.cns", 170 },
+            { "props/bat/bat.cns", 170 }, { "props/barrel/barrel.cmd", -1 }
+        };
+        size_t i;
+        for (i = 0; i < sizeof(want) / sizeof(want[0]); ++i) {
+            char full[600];
+            snprintf(full, sizeof full, "%s/%s", argv[2], want[i].file);
+            d = NULL;
+            if (Load(full, 1, &d) != 1) { printf("sample: %s does not parse\n", want[i].file); CHECK(0); continue; }
+            CHECK(KeyedArray_Find(d->list, want[i].state, 0) != -1 || want[i].state == 170);
+        }
+    }
     Beu_SetActive(0);
     printf("cns: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail != 0;

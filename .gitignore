@@ -14,3 +14,4 @@
 android/app/src/debug/jniLibs/
 android/app/src/main/jniLibs/
 /android/eos/
+__pycache__/

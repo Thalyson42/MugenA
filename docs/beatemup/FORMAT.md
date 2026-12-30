@@ -3,7 +3,7 @@
 Este arquivo descreve o que o motor **já lê**. O plano completo está em [PLAN.md](PLAN.md). Cada etapa acrescenta aqui os
 arquivos que passa a ler. Versão do formato: `beuversion = 1`.
 
-Estado: etapas 0 a 7. O jogo lê pacotes, fases, inimigos, itens, armas e props, e tem o fluxo do modo (menu, vidas, continues,
+Estado: etapas 0 a 9. Para aprender a montar um pacote, comece pelo [GUIA (em inglês)](GUIDE.md). O jogo lê pacotes, fases, inimigos, itens, armas e props, e tem o fluxo do modo (menu, vidas, continues,
 fim de fase). A HUD ainda é provisória.
 
 **Nada disso foi visto rodando.** Os testes de host cobrem as regras e os ganchos com dados simulados. Não foi testado em
@@ -622,6 +622,28 @@ Testes: `tests/beu/test_io.c` (`io_tests`: bytes, ida e volta, hash, faixas, lay
 (`content_tests`: manifesto), `tests/simul/test_beu_state.c` (`beu_state_tests`: snapshot no meio da fase, replay idêntico com o
 mesmo estado dos corpos, **desync forçado**: um bit mudado em cada byte do bloco sempre muda o hash ou é recusado) e as
 verificações novas em `tests/simul/test_online_state.c` (ganchos do modo, hash com z, recuperação).
+
+## Pacote de exemplo e guia, etapa 9
+
+- **Guia de autoria (inglês):** [GUIDE.md](GUIDE.md), um tutorial por tipo de conteúdo (pacote, cenário, fase, herói, inimigo e
+  chefe, itens, props, cinemática), com trechos tirados do pacote de exemplo.
+- **Pacote de exemplo:** `python3 tools/beu/make_sample_pack.py <pasta do jogo>` escreve `<pasta do jogo>/beatemup/sample/`
+  (2 fases, 1 herói, o inimigo `thug`, o chefe `bruiser`, barril, maçã, taco, cenário de rua, cinemática). Arte geométrica de
+  propósito; a saída é determinística e **não** vai para o repositório.
+- **Conferência dos binários:** `tools/beu/check_sample_pack.py <pasta do jogo>` (SFF v1, PCX, SND/WAV, animações, referências
+  dos `.def`). Precisa de Python 3 e Pillow. É independente do leitor do motor.
+- **Testes** (CMake de `tests/beu` e `tests/simul`, com Python): `sample_pack_make` e `sample_pack_validate` (o validador sem erros nem avisos),
+  `cns_sample_tests` (o parser real de estados lê os `.cns`/`.cmd` do pacote), `beu_sample_tests` (simulação automática das
+  duas fases com um herói roteirizado: fim de fase, inimigos derrotados, props quebrados, cura, pontos, chefe com barra, e duas
+  execuções com o mesmo hash por quadro).
+
+Limites, ditos com franqueza:
+
+- O pacote nunca foi carregado pelo jogo de verdade nem em aparelho. A simulação usa funções de jogador falsas: os inimigos andam
+  em direção ao herói pelo teste, e nenhum estado MUGEN é executado.
+- O leitor real de SFF do motor só foi exercitado em parte (cabeçalho e PCX, não a paleta); por isso existe o conferidor em Python.
+- Cinemática, música, tremor e paleta de eventos continuam sem execução; `[Hud]` não é lido.
+- O pacote de exemplo não vem dentro do aplicativo: é gerado e copiado para a pasta do jogo.
 
 ## Código
 

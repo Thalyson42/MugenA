@@ -47,3 +47,13 @@ add_test(NAME item_tests COMMAND item_tests)
 add_test(NAME flow_tests COMMAND flow_tests)
 add_test(NAME io_tests COMMAND io_tests)
 add_test(NAME content_tests COMMAND content_tests)
+
+# The sample pack: generated, checked as files, and validated by the same validator authors use.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    set(SAMPLE_GAME "${CMAKE_CURRENT_BINARY_DIR}/sample-game")
+    add_test(NAME sample_pack_make COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/beu/make_sample_pack.py" "${SAMPLE_GAME}")
+    add_test(NAME sample_pack_validate COMMAND beu_validate "${SAMPLE_GAME}")
+    set_tests_properties(sample_pack_make PROPERTIES FIXTURES_SETUP beu_sample_pack)
+    set_tests_properties(sample_pack_validate PROPERTIES FIXTURES_REQUIRED beu_sample_pack)
+endif()
