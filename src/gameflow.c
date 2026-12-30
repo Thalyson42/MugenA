@@ -408,6 +408,7 @@ typedef struct MatchState {
 int Match_Init(ScreenLoop *screen, void *state)
 {
     ((MatchState *)state)->unused_00 = 0;
+    if (Beu_IsActive() && !g_game->match_loaded) return 0;
     Log_Printf("Match loop init\n");
     return 1;
 }

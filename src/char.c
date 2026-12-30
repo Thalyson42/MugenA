@@ -478,14 +478,14 @@ void PlayerCache_Release(int index, int serial)
     }
 }
 
-/* 0x004358E0: frees every cached character (saving learned AI data first). */
-void PlayerCache_Clear(void)
+/* Frees cached characters from a roster index onward, saving learned AI first. */
+void PlayerCache_ClearFrom(int first)
 {
     GameVars *g = g_game;
     char path[0x200];
     int i;
 
-    for (i = 0; i < g->char_count; i++) {
+    for (i = first; i < g->char_count; i++) {
         if (g->char_info[i].data != NULL) {
             PlayerCache_SaveAi(&g->char_info[i], path);
             Char_Free(g->char_info[i].data);
@@ -494,6 +494,12 @@ void PlayerCache_Clear(void)
             g->chars_cached--;
         }
     }
+}
+
+/* 0x004358E0 */
+void PlayerCache_Clear(void)
+{
+    PlayerCache_ClearFrom(0);
 }
 
 /* 0x004359E0: 1 when a character can be loaded without growing the cache. */

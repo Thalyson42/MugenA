@@ -222,7 +222,7 @@ static void LogDiag(const BeuDiag *d)
     if (d->dropped > 0) Log_Printf("BeatEmUp: ... mais %d aviso(s) omitido(s)\n", d->dropped);
 }
 
-int Beu_Run_Start(const char *path)
+static int StartLevel(const char *path, const char *pack)
 {
     Stream *s;
     long size;
@@ -273,13 +273,16 @@ int Beu_Run_Start(const char *path)
     BeuDirector_Init(&s_dir, s_lv);
     {
         char pack_dir[BEU_PATH];
-        PackDirOf(path, pack_dir, sizeof pack_dir);
-        if (!Beu_Actors_Build(s_lv, pack_dir, s_max_enemies)) {
+        if (pack == NULL) {
+            PackDirOf(path, pack_dir, sizeof pack_dir);
+            pack = pack_dir;
+        }
+        if (!Beu_Actors_Build(s_lv, pack, s_max_enemies)) {
             Log_Printf("BeatEmUp: %s: os inimigos da fase nao puderam ser preparados; a fase nao vai rodar\n", path);
             Beu_Run_Stop();
             return 0;
         }
-        if (!Beu_World_Build(s_lv, pack_dir)) {
+        if (!Beu_World_Build(s_lv, pack)) {
             Log_Printf("BeatEmUp: %s: os itens e props da fase nao puderam ser preparados; a fase nao vai rodar\n", path);
             Beu_Run_Stop();
             return 0;
@@ -296,17 +299,27 @@ int Beu_Run_Start(const char *path)
     return 1;
 }
 
-static char s_pending[BEU_PATH];
+int Beu_Run_Start(const char *path)
+{
+    return StartLevel(path, NULL);
+}
 
-void Beu_Run_SetPending(const char *path)
+static char s_pending[BEU_PATH];
+static char s_pending_pack[BEU_PATH];
+
+void Beu_Run_SetPending(const char *path, const char *pack)
 {
     snprintf(s_pending, sizeof s_pending, "%s", path ? path : "");
+    snprintf(s_pending_pack, sizeof s_pending_pack, "%s", pack ? pack : "");
 }
 
 void Beu_Run_StartPending(void)
 {
-    if (Beu_IsActive() && s_pending[0]) Beu_Run_Start(s_pending);
-    else Beu_Run_Stop();
+    if (Beu_IsActive() && s_pending[0]) {
+        StartLevel(s_pending, s_pending_pack[0] ? s_pending_pack : NULL);
+    } else {
+        Beu_Run_Stop();
+    }
 }
 
 int Beu_Run_LevelDone(void) { return Beu_Run_Active() && s_dir.done; }

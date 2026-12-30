@@ -244,6 +244,28 @@ int Select_InitCharInfo(void)
     return Precache_Init(g->precache) != 0;
 }
 
+int Select_ReserveCharInfo(int count)
+{
+    GameVars *g = g_game;
+    int old_capacity = g->char_capacity;
+    int capacity;
+    CharInfo *info;
+    int *order;
+
+    if (count <= old_capacity) return 1;
+    capacity = (count + 7) & ~7;
+    info = realloc(g->char_info, capacity * sizeof(*info));
+    if (info == NULL) return 0;
+    g->char_info = info;
+    order = realloc(g->char_info_2, (capacity + 90) * sizeof(*order));
+    if (order == NULL) return 0;
+    g->char_info_2 = order;
+    memset(info + old_capacity, 0, (capacity - old_capacity) * sizeof(*info));
+    memset(order + old_capacity + 90, 0, (capacity - old_capacity) * sizeof(*order));
+    g->char_capacity = capacity;
+    return 1;
+}
+
 /* Comma-separated list of up to 30 ints ("arcade.maxmatches"); missing entries keep their value. */
 static void Select_ReadIntList(const char *s, int *out)
 {
@@ -612,24 +634,9 @@ int Select_LoadDef(void)
         }
         zip[0] = '\0';
         g = g_game;
-        if (g->char_count >= g->char_capacity) {
-            CharInfo *info;
-            int *order;
-            g->char_capacity += 8;
-            info = realloc(g->char_info, g->char_capacity * sizeof(CharInfo));
-            if (info == NULL) {
-                Select_OutOfMemory();
-                return 0;
-            }
-            memset(&info[g->char_capacity - 8], 0, 8 * sizeof(CharInfo));
-            g->char_info = info;
-            order = realloc(g->char_info_2, g->char_capacity * sizeof(int) + 90 * sizeof(int));
-            if (order == NULL) {
-                Select_OutOfMemory();
-                return 0;
-            }
-            memset(&order[g->char_capacity - 8], 0, 8 * sizeof(int));
-            g->char_info_2 = order;
+        if (!Select_ReserveCharInfo(g->char_count + 1)) {
+            Select_OutOfMemory();
+            return 0;
         }
         ci = &g->char_info[g->char_count];
         memset(ci, 0, sizeof(CharInfo));

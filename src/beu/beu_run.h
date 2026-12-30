@@ -19,8 +19,8 @@ int Beu_Run_Start(const char *path);
 void Beu_Run_Stop(void);
 int Beu_Run_Active(void);
 
-/* The level the next match loads (set by the mode's menu, etapa 5; "" = none). matchload starts it after the stage is loaded. */
-void Beu_Run_SetPending(const char *path);
+/* Level and pack folder for the next match. A NULL path clears the pending level. */
+void Beu_Run_SetPending(const char *path, const char *pack);
 void Beu_Run_StartPending(void);
 
 /* Limit of living enemies at once for the next level (pack rule maxenemies; default 6, 1 to 16). */

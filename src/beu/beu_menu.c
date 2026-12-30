@@ -145,8 +145,14 @@ static int s_base_chars;                /* GameVars.char_count before the campai
 static void Finish(void)
 {
     GameVars *g = g_game;
-    if (s_playing && g != NULL) g->char_count = s_base_chars;
+    if (s_playing && g != NULL) {
+        PlayerCache_ClearFrom(s_base_chars);
+        g->char_count = s_base_chars;
+    }
+    free(s_pack);
+    s_pack = NULL;
     s_playing = 0;
+    Beu_Run_SetPending(NULL, NULL);
 #ifdef MUGEN_PLATFORM_ANDROID
     if (g != NULL) g->game_mode = TITLE_ITEM_BEATEMUP;     /* the title cursor comes back on this row */
 #endif
@@ -298,6 +304,7 @@ static int CharInfoFor(const char *path)
     ini = Ini_Open(full);
     if (ini == NULL) return -1;
     info = &g->char_info[g->char_count];
+    memset(info, 0, sizeof(*info));
     Ini_SelectGroup(ini, "Info");
     Ini_Scanf(ini, "pal.defaults", "%i,%i,%i,%i", &info->pal_defaults[0], &info->pal_defaults[1], &info->pal_defaults[2], &info->pal_defaults[3]);
     for (k = 0; k < 4; ++k)
@@ -401,7 +408,10 @@ int Beu_Menu_Run(void)
             s_nplayers = n;
         }
 
-        free(s_pack);
+        if (!Select_ReserveCharInfo(g_game->char_count + s_nplayers)) {
+            Message1("Beat Em Up", "Out of memory");
+            break;
+        }
         s_pack = (BeuPack *)malloc(sizeof *s_pack);
         if (s_pack == NULL) break;
         *s_pack = *pack;
@@ -432,19 +442,16 @@ static int LevelFail(const char *title, const char *text)
 int Beu_Menu_StartLevel(void)
 {
     GameVars *g = g_game;
-    CmdLineArgs *cl = g_cmdline;
     BeuFs fs;
     BeuLevel *lv;
     BeuDiag *diag;
     char stage[BEU_PATH];
     char level_path[BEU_PATH];
     char title[48];
-    int ok, i;
+    int ok;
 
-    if (!s_playing || s_pack == NULL || g == NULL || cl == NULL) return BEU_FLOW_MENU;
+    if (!s_playing || s_pack == NULL || g == NULL) return BEU_FLOW_MENU;
     if (s_camp.level < 0 || s_camp.level >= s_pack->level_count) return LevelFail("Beat Em Up", "No such level");
-    for (i = 0; i < s_nplayers; ++i)
-        if (strlen(s_hero[i]) >= sizeof cl->player[0]) return LevelFail("Beat Em Up", "The hero's path is too long (63 characters at most)");
     Beu_EngineFs(&fs);
     lv = (BeuLevel *)calloc(1, sizeof *lv);
     diag = (BeuDiag *)calloc(1, sizeof *diag);
@@ -471,16 +478,11 @@ int Beu_Menu_StartLevel(void)
     free(diag);
 
     /* the match: the heroes against a copy of the first one that the mode switches off (Beu_Run_Tick), one round, no versus screen */
-    g->char_count = s_base_chars;
-    for (i = 0; i < 4; ++i) cl->player[i][0] = '\0';
-    cl->stage[0] = '\0';
-    cl->rounds = 1;
     if (!BuildTeams()) {
         Message1("Beat Em Up", "A hero's character file could not be read");
         Finish();
         return BEU_FLOW_MENU;
     }
-    g->fight.round.match_wins = cl->rounds;
     g->game_mode = GAME_MODE_BEATEMUP;
     g->arcade_side = 0;
     g->survival_side = 0;
@@ -494,7 +496,7 @@ int Beu_Menu_StartLevel(void)
     ApplyRules(&s_pack->rules);
     Beu_Run_SetCampaign(s_camp.lives, s_camp.score);
     Beu_Run_SetCoop(s_nplayers, s_pack->rules.dropin, s_pack->rules.friendlyfire);
-    Beu_Run_SetPending(level_path);
+    Beu_Run_SetPending(level_path, s_pack->dir);
     return 11;
 }
 
@@ -546,6 +548,8 @@ int Beu_Menu_AfterMatch(int next)
     int act, res;
 
     if (!s_playing) { Finish(); return next; }
+    if (!g_game->match_loaded)
+        return LevelFail("Beat Em Up", "The level could not start. Check the game log.");
     if (next == 11) return 11;                  /* the pause menu restarted the match: the same level again */
     res = Beu_Run_Result();
     if (res == BEU_RESULT_NONE) {               /* left from the pause menu */

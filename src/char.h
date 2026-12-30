@@ -1,6 +1,9 @@
 #ifndef MUGEN_CHAR_H
 #define MUGEN_CHAR_H
 
+/* Evict cached character data at or after the given roster index. */
+void PlayerCache_ClearFrom(int first);
+
 /*
  * Character data types (char.c): the constants block shared by CharData and
  * Player, the command set read from the .cmd file and the small player

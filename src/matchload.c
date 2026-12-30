@@ -103,14 +103,21 @@ void Match_LoadAssets(void)
     GameVars *g = g_game;
 
     g->player_id_next = 0;
+    if (Beu_IsActive()) {
+        g->match_loaded = 0;
+        g->match_has_result = 0;
+    }
     Log_Printf("Loading match assets...\n");
     g_game->match_load_ticks = (int)Timer_GetTicks();
     if (!Stage_Load(&g_game->stage)) {
+        if (Beu_IsActive()) return;
         Error_Exit();
     }
     Beu_LoadStageDepth(&g_game->stage);     /* beat 'em up: the stage's belt (defaults when the mode is off) */
-    Beu_Run_StartPending();                 /* beat 'em up: the level of this match, if the mode is on */
+    Beu_Run_StartPending();
+    if (Beu_IsActive() && !Beu_Run_Active()) return;
     if (!Stage_Activate(&g_game->stage)) {
+        if (Beu_IsActive()) return;
         Error_Exit();
     }
     if (!Match_LoadTeamFaces()) {
@@ -1717,6 +1724,10 @@ void Match_Start(void)
         for (t2 = 0; t2 < 2; t2++) {
             TeamSel *ts = &g->teams[t2];
             int other = g->teams[1 - t2].member_count;
+            if (Beu_IsActive()) {
+                ts->wins_needed = 1;
+                continue;
+            }
 #ifdef MUGEN_PLATFORM_ANDROID
             if (online && Np_Turns(Online_Selection()->cfg.mode)) {
                 ts->wins_needed = other;

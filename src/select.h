@@ -3,6 +3,9 @@
 
 
 #include "platform/platform.h"
+
+/* Reserve room for both character metadata and arcade order. */
+int Select_ReserveCharInfo(int count);
 /*
  * Character select screen: select.def (characters, stages, arcade order),
  * the [Select Info] layout of the motif, the select screen state machine and

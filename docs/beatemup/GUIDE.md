@@ -320,7 +320,7 @@ there is **no lobby for the mode yet**. Keep pack content identical on all devic
 
 - Heroes, enemies, items and props share slots: at most 28 actors, 24 world objects per level, and 4 slots stay free for helpers.
   The level refuses to run, and the log says how many fit, if the numbers do not add up (raise `HelperMax`).
-- Level numbers are integers in stage units. The hero's path must fit in 63 characters.
+- Level numbers are integers in stage units. Resolved content paths must fit in 127 characters.
 - Sprites and sounds: SFF v1 or v2 and SND/WAV as in MUGEN. Characters in `.zip` files are not searched.
 - The sample's art is placeholder geometry made by a script; replace it freely.
 

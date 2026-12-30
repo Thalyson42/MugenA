@@ -185,10 +185,10 @@ int main(void)
     }
 
     /* no pending level: the next match runs without one */
-    Beu_Run_SetPending("");
+    Beu_Run_SetPending(NULL, NULL);
     Beu_Run_StartPending();
     CHECK(!Beu_Run_Active());
-    Beu_Run_SetPending("level.def");
+    Beu_Run_SetPending("level.def", NULL);
     Beu_Run_StartPending();
     CHECK(Beu_Run_Active() && !Beu_Run_LevelDone());
 
@@ -205,7 +205,7 @@ int main(void)
         g_stub_pads[3] = NULL;                          /* no fourth gamepad */
         Beu_Run_Stop();
         Beu_Run_SetCoop(4, 1, 1);
-        Beu_Run_SetPending("level.def");
+        Beu_Run_SetPending("level.def", NULL);
         Beu_Run_StartPending();
         CHECK(Beu_Run_Active());
         Tick(1);

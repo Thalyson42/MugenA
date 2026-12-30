@@ -84,12 +84,15 @@ int main(void)
     CHECK(strstr(g_stub_log, "beatemup/demo/levels/1/level.def:6: error: inimigo \"thug\" nao encontrado"));
     CHECK(!Beu_Actors_Ready() && g_stub_chars_loaded == 0);
 
-    /* the enemy file: loaded once, with the section [BeatEmUp] read; the pack's folder comes from the level path */
+    /* A level in a differently named directory still loads enemies and items from the selected pack. */
     Stubs_AddFile("beatemup/demo/enemies/thug/thug.def", THUG);
     Stubs_AddFile("beatemup/demo/items/apple.item", "[Item]\nname = Apple\n[Effect]\nlife = 30\n");
     Stubs_AddFile("beatemup/demo/props/apple/apple.def", "[Info]\nname = apple\n");
     g_stub_log[0] = 0;
-    CHECK(Beu_Run_Start("beatemup/demo/levels/1/level.def") && Beu_Run_Active() && Beu_Actors_Ready());
+    Stubs_AddFile("beatemup/demo/campaign/1/level.def", LEVEL);
+    Beu_Run_SetPending("beatemup/demo/campaign/1/level.def", "beatemup/demo");
+    Beu_Run_StartPending();
+    CHECK(Beu_Run_Active() && Beu_Actors_Ready());
     CHECK(g_stub_chars_loaded == 2 && Beu_World_Ready());   /* the thug, and the apple its drop needs */
     CHECK(strstr(g_stub_log, "1 tipo(s) de inimigo, 2 ator(es) reservados nos slots 19 a 20"));
     CHECK(g_stub_created == 5);                          /* max 2 enemies at once although the level spawns 3, and 3 apple slots */
