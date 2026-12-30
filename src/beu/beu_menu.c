@@ -2,6 +2,7 @@
 #include "beu.h"
 #include "beu_menu.h"
 #include "beu_pack.h"
+#include "beu_ini.h"
 #include "beu_level.h"
 #include "beu_flow.h"
 #include "beu_run.h"
