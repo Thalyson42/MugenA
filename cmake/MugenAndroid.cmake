@@ -324,6 +324,7 @@ add_library(mugen SHARED
   android/app/src/main/cpp/mugen_sdl_probe.c
   android/app/src/main/cpp/mugen_d003_stubs.c
   android/app/src/main/cpp/mugen_gl_stubs.c
+  android/app/src/main/cpp/mugen_crashlog.c
   $<TARGET_OBJECTS:mugen_core>
   $<TARGET_OBJECTS:mugen_sdl12_probe>)
 if(MUGEN_ANDROID_DIAG)

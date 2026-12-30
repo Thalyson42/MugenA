@@ -7,6 +7,10 @@
 /* Number of mugen.log lines kept in memory for the error dialog. */
 #define LOG_MIRROR_LINES 64
 
+#ifdef __ANDROID__
+void Mugen_CrashLogInstall(const char *log_path);   /* android/app/src/main/cpp/mugen_crashlog.c */
+#endif
+
 /* 0x0040C3F0 */
 int Log_Init(void)
 {
@@ -36,6 +40,9 @@ int Log_Init(void)
         return 0;
     }
     Log_SetMirror(mirror);
+#ifdef __ANDROID__
+    Mugen_CrashLogInstall("mugen.log");     /* a fatal signal leaves its backtrace at the end of mugen.log */
+#endif
     Log_Printf("---------------------------------------------------\n"
                "M.U.G.E.N ver %i.%i.%i %s (%i.%02i.%02i) status log\n"
                "---------------------------------------------------\n",
