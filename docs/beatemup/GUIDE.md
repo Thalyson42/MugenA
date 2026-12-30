@@ -14,8 +14,12 @@ official MUGEN documentation.
 ```
 python3 tools/beu/make_sample_pack.py <game folder>        # writes <game folder>/beatemup/sample/
 python3 tools/beu/check_sample_pack.py <game folder>       # independent check of the binary files (needs Pillow)
-build/beu-tests/beu_validate <game folder> <game folder>/beatemup/sample
+build/beu-tests/beu_validate <game folder>
 ```
+
+If your game folder has no `data/common1.cns`, the characters fail to load ("Character ... failed to load" right after "Loading common
+states common1.cns"). Add `--common1 <path to MUGEN's common1.cns>`: the script then copies it next to every character, which is the
+first place the engine looks. The file is MUGEN's own and is never stored in this repository.
 
 The script writes everything: sprites (geometric art, on purpose), sounds, state files, stage, two levels and a cinematic. The
 output is deterministic and is **not** committed to the repository. To make your own pack, copy the folder and edit it, or edit the

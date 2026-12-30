@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates the sample pack of the MugenA beat 'em up mode: beatemup/sample/ inside a game folder.
 
-    python3 tools/beu/make_sample_pack.py <game folder>
+    python3 tools/beu/make_sample_pack.py <game folder> [--common1 <path to MUGEN's common1.cns>]
 
 Everything is made here, from nothing: the sprites are rectangles and ellipses drawn in code (SFF v1.01 files with PCX
 images), the sounds are synthesized tones (SND files), the text files are written from templates. No third-party art, sound
@@ -1166,7 +1166,19 @@ def prop_air(pictures):
     return "\n".join(out)
 
 
-def main(root):
+def copy_common1(root, source):
+    """Puts a copy of the game's common1.cns next to every character (the engine looks next to the character first, so the pack then
+    works in a game folder that has no data/common1.cns). The file is MUGEN's own and is never stored in the repository."""
+    with open(source, "rb") as f:
+        data = f.read()
+    pack = os.path.join(root, "beatemup", PACK)
+    for folder, _, files in os.walk(pack):
+        if any(name.endswith(".def") and name != "pack.def" for name in files) and any(name.endswith(".cns") for name in files):
+            with open(os.path.join(folder, "common1.cns"), "wb") as out:
+                out.write(data)
+
+
+def main(root, common1=None):
     write(root, "pack.def", PACK_DEF)
     write(root, "README.txt", README)
     hero = hero_files()
@@ -1198,7 +1210,14 @@ def main(root):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: make_sample_pack.py <game folder>")
-    main(sys.argv[1])
+    args = sys.argv[1:]
+    common1 = None
+    if len(args) == 3 and args[1] == "--common1":
+        common1 = args[2]
+        args = args[:1]
+    if len(args) != 1:
+        sys.exit("usage: make_sample_pack.py <game folder> [--common1 <path to common1.cns>]")
+    main(args[0], common1)
+    if common1:
+        copy_common1(args[0], common1)
     print("sample pack written to %s" % os.path.join(sys.argv[1], "beatemup", PACK))

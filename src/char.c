@@ -839,6 +839,8 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
             }
         } else {
             if (!File_Find(buf, path, NULL, NULL)) {
+                /* the original gave no message here; the dialog then only said "failed to load" */
+                Log_Printf("not found: put %s next to the character or in the game's data folder\n", buf);
                 return NULL;
             }
             ini = Ini_OpenMode(path, mode);
