@@ -102,7 +102,10 @@ int Game_LoopDeinit(ScreenLoop *screen)
 {
     PalGroups_ResetAll();
     Match_FreeAssets();
-    if (g_sndActive == 1) {
+    if (screen->kind == 1) {
+        /* Let the title transition finish ringing on the next screen. */
+        Sound_StopAllExcept(SOUND_OWNER_TITLE_SHATTER);
+    } else if (g_sndActive == 1) {
         Mix_HaltChannel(-1);
     }
     SysDraw_Clear(g_game->explods);

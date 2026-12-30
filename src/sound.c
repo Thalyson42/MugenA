@@ -926,6 +926,19 @@ void Sound_Stop(int id)
     }
 }
 
+void Sound_StopAllExcept(int owner)
+{
+    if (g_sndActive != 1) return;
+    int slot = Sound_FindSlot(owner);
+    int keep = slot < 0 ? -1 : g_sndSlots[slot].channel;
+    if (keep < 0 || !Mix_Playing(keep)) {
+        Mix_HaltChannel(-1);
+        return;
+    }
+    for (int channel = 0; channel < g_sndMixChannels; ++channel)
+        if (channel != keep) Mix_HaltChannel(channel);
+}
+
 /* 0x0046EE30: 1 if owner id has a sound playing; -1 when sound is inactive. */
 int Sound_IsPlaying(int id)
 {

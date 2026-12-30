@@ -68,10 +68,10 @@ static void Title_PlaySnd(const int *snd)
     Sound_PlaySystem(g_game->motif_snd, snd[0], -1, snd[1], 100.0);
 }
 
-static void Title_TransitionSound(TitleExtras *extras, const int *cue, unsigned flag, int frame)
+static void Title_TransitionSound(TitleExtras *extras, const int *cue, unsigned flag, int frame, int owner)
 {
     if (cue[0] >= 0 && frame >= cue[0] && !(extras->transition_sounds_played & flag)) {
-        Title_PlaySnd(cue + 1);
+        Sound_PlaySystem(g_game->motif_snd, cue[1], owner, cue[2], 100.0);
         extras->transition_sounds_played |= flag;
     }
 }
@@ -260,8 +260,8 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         if (key == SDLK_ESCAPE || g_quitRequested || frame >= extras->transition_ticks) {
             Title_FadeOut(screen, ti->fadeout_time);
         } else {
-            Title_TransitionSound(extras, extras->transition_crack, 1, frame);
-            Title_TransitionSound(extras, extras->transition_break, 2, frame);
+            Title_TransitionSound(extras, extras->transition_crack, 1, frame, -1);
+            Title_TransitionSound(extras, extras->transition_break, 2, frame, SOUND_OWNER_TITLE_SHATTER);
         }
         return 1;
     }

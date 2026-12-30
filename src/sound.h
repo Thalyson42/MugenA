@@ -215,6 +215,9 @@ MUGEN_ASSERT_SIZE(SndSubHeader, 0x10);
 /* Number of entries in g_sndSlots. */
 #define SOUND_SLOT_COUNT 0x100
 
+enum { SOUND_OWNER_TITLE_SHATTER = -2 };
+void Sound_StopAllExcept(int owner);
+
 /*
  * A playing (or prepared) sound effect. owner identifies who started it
  * (Sound_Play id; -1 = nobody); channel is the SDL_mixer channel or -1.
