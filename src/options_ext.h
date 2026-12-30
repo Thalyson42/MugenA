@@ -16,8 +16,8 @@ typedef struct {
     int win_rounds_simul;   /* Team Simul (Arcade, Versus, Co-op): 0 = automatic (one win per opposing member) */
     int win_rounds_turns;   /* Team Turns: 0 = automatic */
     int audio_ducking;      /* 1: the BGM drops while an announcer or fighter voice plays */
-    int msaa;               /* 0 (off), 2, 4 or 8 samples; applied the next time the video mode is created */
-    int shaders;            /* 1: the screen shader passes (soft edges of Smart Fit) are drawn */
+    int msaa;               /* 0 (off), 2, 4 or 8 samples for the render target */
+    int shaders;            /* 0 (off), Scale2x or Scale4x */
     int vsync;              /* 1: the presentation waits for the vertical sync */
 } OptionsExt;
 
@@ -64,7 +64,7 @@ typedef struct { double gain; int hold; } DuckState;
 void Duck_Reset(DuckState *d);
 void Duck_Trigger(DuckState *d, int enabled);
 /* Returns the new gain (1.0 = untouched BGM). */
-double Duck_Step(DuckState *d, int enabled);
+double Duck_Step(DuckState *d, int percent);
 
 extern DuckState g_duck;
 /* Engine glue (options_ext.c): voice started / per tick / match end. */

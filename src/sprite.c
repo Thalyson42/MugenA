@@ -46,6 +46,106 @@ static int Sprite_TextureStep(int size, int max_size)
     return (int)(v / (unsigned int)max_size);
 }
 
+#ifdef MUGEN_PLATFORM_ANDROID
+static int Sprite_SelectPixelVisible(const unsigned char *pixel, int stride)
+{
+    if (stride == 1) return pixel[0] != 0;
+    if (stride == 4) return pixel[3] >= 16;
+    return (pixel[0] | pixel[1] | pixel[2]) != 0;
+}
+
+/* Some screenpacks supply two mirrored portraits with nameplates and
+ * miniature sprites below them. The center gutter and the first blank
+ * band identify a single portrait without relying on the fighter's name. */
+static void Sprite_PortraitPanel(Sprite *spr, const unsigned char *pixels, int w, int h, int stride)
+{
+    int half = w / 2;
+    const int gutter = w / 64;
+    if (half < 80 || h < 160 || spr->thumbnail[2] <= 0) return;
+    size_t either = 0, both = 0;
+    int gutter_ink = 0;
+    for (int y = 0; y < h; y++) {
+        const unsigned char *row = pixels + (size_t)y * w * stride;
+        for (int x = 0; x < half; x++) {
+            int left = Sprite_SelectPixelVisible(row + x * stride, stride);
+            int right = Sprite_SelectPixelVisible(row + (w - x - 1) * stride, stride);
+            either += left || right;
+            both += left && right;
+            if (x >= half - gutter) gutter_ink += left + right;
+        }
+    }
+    if (gutter_ink > h * gutter / 16 || either == 0 || both < either * .9) return;
+
+    int row_threshold = half / 30;
+    int first_row = -1, last_dense = -1, split = -1;
+    for (int y = 0; y < h; y++) {
+        const unsigned char *row = pixels + (size_t)y * w * stride;
+        int filled = 0;
+        for (int x = 0; x < half; x++)
+            filled += Sprite_SelectPixelVisible(row + x * stride, stride);
+        if (filled <= row_threshold) continue;
+        if (first_row < 0) first_row = y;
+        if (last_dense - first_row >= h / 3 && y - last_dense > h / 80 &&
+            y < h - h / 10) {
+            split = last_dense + 1;
+            break;
+        }
+        last_dense = y;
+    }
+    if (split < 0) return;
+
+    int left = half, top = split, right = 0;
+    for (int y = 0; y < split; y++) {
+        const unsigned char *row = pixels + (size_t)y * w * stride;
+        for (int x = 0; x < half; x++) {
+            if (!Sprite_SelectPixelVisible(row + x * stride, stride)) continue;
+            if (x < left) left = x;
+            if (x >= right) right = x + 1;
+            if (y < top) top = y;
+        }
+    }
+    if (right - left < half / 2 || split - top < h / 3) return;
+    spr->portrait[0] = left;
+    spr->portrait[1] = top;
+    spr->portrait[2] = right;
+    spr->portrait[3] = split;
+}
+
+static void Sprite_ThumbnailBounds(Sprite *spr, const unsigned char *pixels, size_t size, int w, int h, int bpp)
+{
+    int stride = (bpp + 7) / 8;
+    if ((stride != 1 && stride != 3 && stride != 4) || w < 1 || h < 1 ||
+        (size_t)w * h > size / stride) return;
+    int left = w, top = h, right = 0, bottom = 0;
+    size_t visible = 0;
+    int first_index = -1, distinct = 0;
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++, pixels += stride) {
+            if (!Sprite_SelectPixelVisible(pixels, stride)) continue;
+            if (stride == 1) {
+                if (first_index < 0) first_index = pixels[0];
+                else if (first_index != pixels[0]) distinct = 1;
+            }
+            if (x < left) left = x;
+            if (x >= right) right = x + 1;
+            if (y < top) top = y;
+            bottom = y + 1;
+            visible++;
+        }
+    }
+    size_t area = visible ? (size_t)(right - left) * (bottom - top) : 0;
+    if (visible < 4 || visible < area / 16 ||
+        (stride == 1 && !distinct && visible == (size_t)w * h)) {
+        spr->thumbnail[2] = -1;
+        return;
+    }
+    spr->thumbnail[0] = left;
+    spr->thumbnail[1] = top;
+    spr->thumbnail[2] = right;
+    spr->thumbnail[3] = bottom;
+}
+#endif
+
 /*
  * 0x004650A0: sets up spr from w x h pixels of bpp bits in data (size bytes,
  * stored in format), with x, y as axis. Flags (SPRITE_INIT_*):
@@ -99,9 +199,14 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
     }
     spr->format = format;
 #ifdef MUGEN_PLATFORM_ANDROID
+    if ((flags & SPRITE_INIT_THUMBNAIL) && format == SPRITE_FORMAT_RAW) {
+        Sprite_ThumbnailBounds(spr, data, size, w, h, bpp);
+        if (flags & SPRITE_INIT_PORTRAIT)
+            Sprite_PortraitPanel(spr, data, w, h, (bpp + 7) / 8);
+    }
     /* Wide scenery and smaller Hires/tiled panels. Analyse once, before
      * software storage or GPU upload loses the original alpha information. */
-    if (format==SPRITE_FORMAT_RAW && w>=128 && h>0)
+    if (!(flags & SPRITE_INIT_NO_OPACITY) && format==SPRITE_FORMAT_RAW && w>=128 && h>0)
         StageSpriteOpacity(spr,data,size,bpp);
 
 #endif
@@ -370,6 +475,9 @@ int SpriteSet_Free(SpriteSet *set)
     } else {
         set->shared->refs--;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    Sprite_StreamFree(set->stream_source);
+#endif
     free(set);
     return 1;
 }
@@ -455,6 +563,12 @@ void *Sprite_GetPixels(SpriteSet *set, int sprite)
     if (spr == NULL) {
         return NULL;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (spr->stream_image) {
+        const Sprite *cached = Sprite_StreamFetch(spr);
+        return cached && cached->format == SPRITE_FORMAT_RAW ? cached->pixels : NULL;
+    }
+#endif
     if (spr->format == SPRITE_FORMAT_RAW) {
         return spr->pixels;
     }
@@ -495,7 +609,7 @@ void Sprite_DrawWithPalette(SpriteSet *set, int sprite, int pal_index, const Dra
  */
 void Sprite_DrawSoft(SpriteSet *set, int sprite, const DrawParams *dp)
 {
-    const Sprite *spr;
+    Sprite *spr;
     const Sprite *target;
 
     if (g_targetBpp != SPRITE_SOFT_BPP) {
@@ -503,6 +617,16 @@ void Sprite_DrawSoft(SpriteSet *set, int sprite, const DrawParams *dp)
     }
     spr = Sprite_At(set, sprite);
     if (spr->bpp <= 8) {
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (spr->stream_image) {
+            const Sprite *cached = Sprite_StreamFetch(spr);
+            if (!cached) return;
+            spr->rows = cached->rows;
+            Sprite_DrawSoft8(dp, set, sprite);
+            spr->rows = NULL;
+            return;
+        }
+#endif
         Sprite_DrawSoft8(dp, set, sprite);
         return;
     }

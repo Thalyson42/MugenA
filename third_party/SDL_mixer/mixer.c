@@ -78,6 +78,8 @@ static struct _Mix_Channel {
 	Uint32 fade_length;
 	Uint32 ticks_fade;
 	effect_info *effects;
+	Mix_StreamRead stream_read;
+	void *stream_user;
 } *mix_channel = NULL;
 
 static effect_info *posteffects = NULL;
@@ -256,6 +258,8 @@ static void _Mix_channel_done_playing(int channel)
 	 *   inside audio callback.
 	 */
 	_Mix_remove_all_effects(channel, &mix_channel[channel].effects);
+	mix_channel[channel].stream_read = NULL;
+	mix_channel[channel].stream_user = NULL;
 }
 
 
@@ -335,7 +339,26 @@ static void SDLCALL mix_channels(void *udata, Uint8 *stream, int len)
 					}
 				}
 			}
-			if ( mix_channel[i].playing > 0 ) {
+			if (mix_channel[i].playing > 0 && mix_channel[i].stream_read) {
+				/* The producer fills a bounded ring off the audio thread. */
+				Uint8 buffer[4096];
+				int offset = 0;
+				while (offset < len) {
+					int need = len - offset;
+					if (need > (int)sizeof(buffer)) need = sizeof(buffer);
+					int got = mix_channel[i].stream_read(mix_channel[i].stream_user, buffer, need);
+					if (got < 0) {
+						mix_channel[i].playing = 0;
+						_Mix_channel_done_playing(i);
+						break;
+					}
+					if (!got) break;
+					mix_input = Mix_DoEffects(i, buffer, got);
+					SDL_MixAudio(stream + offset, mix_input, got, mix_channel[i].volume);
+					if (mix_input != buffer) SDL_free(mix_input);
+					offset += got;
+				}
+			} else if ( mix_channel[i].playing > 0 ) {
 				int index = 0;
 				int remaining = len;
 				while (mix_channel[i].playing > 0 && index < len) {
@@ -457,6 +480,8 @@ int Mix_OpenAudio(int frequency, Uint16 format, int nchannels, int chunksize)
 	/* Clear out the audio channels */
 	for ( i=0; i<num_channels; ++i ) {
 		mix_channel[i].chunk = NULL;
+		mix_channel[i].stream_read = NULL;
+		mix_channel[i].stream_user = NULL;
 		mix_channel[i].playing = 0;
 		mix_channel[i].looping = 0;
 		mix_channel[i].volume = SDL_MIX_MAXVOLUME;
@@ -512,6 +537,8 @@ int Mix_AllocateChannels(int numchans)
 		int i;
 		for(i=num_channels; i < numchans; i++) {
 			mix_channel[i].chunk = NULL;
+			mix_channel[i].stream_read = NULL;
+			mix_channel[i].stream_user = NULL;
 			mix_channel[i].playing = 0;
 			mix_channel[i].looping = 0;
 			mix_channel[i].volume = SDL_MIX_MAXVOLUME;
@@ -918,6 +945,24 @@ int Mix_PlayChannelTimed(int which, Mix_Chunk *chunk, int loops, int ticks)
 
 	/* Return the channel on which the sound is being played */
 	return(which);
+}
+
+int Mix_PlayChannelStream(int which, Mix_StreamRead read, void *user)
+{
+	if (which < 0 || which >= num_channels || !read) return -1;
+	SDL_LockAudio();
+	if (mix_channel[which].playing) _Mix_channel_done_playing(which);
+	mix_channel[which].chunk = NULL;
+	mix_channel[which].playing = 1;
+	mix_channel[which].looping = 0;
+	mix_channel[which].paused = 0;
+	mix_channel[which].fading = MIX_NO_FADING;
+	mix_channel[which].expire = 0;
+	mix_channel[which].start_time = SDL_GetTicks();
+	mix_channel[which].stream_read = read;
+	mix_channel[which].stream_user = user;
+	SDL_UnlockAudio();
+	return which;
 }
 
 /* Change the expiration delay for a channel */

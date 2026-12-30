@@ -556,7 +556,7 @@ static const int s_androidRes[VIDEO_RES_COUNT][2] = {
 const char *Options_FormatName(int format)
 {
     static const char *const names[FORMAT_COUNT] = {
-        "Smart Fit", "4:3", "16:9", "19.5:9"
+        "Smart Fit", "4:3", "16:9", "19.5:9", "20:9"
     };
     return names[(unsigned)format < FORMAT_COUNT ? format : FORMAT_SMART];
 }
@@ -694,7 +694,7 @@ static void Config_ReadOptionsExt(Ini *ini)
     }
     if (Ini_SelectGroup(ini, "Video") != -1) {
         Ini_GetInt(ini, "MSAA", &o->msaa);
-        Ini_GetInt(ini, "Shaders", &o->shaders);
+        Ini_GetInt(ini, "PixelFilter", &o->shaders);
         Ini_GetInt(ini, "VRetrace", &g_game->vretrace);
     }
     OptionsExt_Clamp(o);
@@ -743,7 +743,7 @@ static void Options_ExtWrite(Ini *ini)
     }
     if (Ini_SelectGroup(ini, "Video") != -1) {
         Options_ExtSet(ini, "MSAA", o->msaa);
-        Options_ExtSet(ini, "Shaders", o->shaders);
+        Options_ExtSet(ini, "PixelFilter", o->shaders);
         Options_ExtSet(ini, "VRetrace", o->vsync);
     }
 }

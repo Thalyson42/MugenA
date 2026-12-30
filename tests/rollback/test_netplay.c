@@ -476,19 +476,19 @@ static void TestDesync(void)
     }
 }
 
-enum { TEST_STATE_WORDS = 243 };
+static int test_state_words = 243;
 
 static int ExportLife(void *user, uint32_t *words, int capacity)
 {
-    if (capacity < TEST_STATE_WORDS) return 0;
+    if (capacity < test_state_words) return 0;
     words[0] = ((Toy *)user)->st.f[0].life;
-    for (int i = 1; i < TEST_STATE_WORDS; ++i) words[i] = (uint32_t)i ^ words[0];
-    return TEST_STATE_WORDS;
+    for (int i = 1; i < test_state_words; ++i) words[i] = (uint32_t)i ^ words[0];
+    return test_state_words;
 }
 
 static int ImportLife(void *user, const uint32_t *words, int count)
 {
-    if (count != TEST_STATE_WORDS) return 0;
+    if (count != test_state_words) return 0;
     for (int i = 1; i < count; ++i) if (words[i] != ((uint32_t)i ^ words[0])) return 0;
     ((Toy *)user)->st.f[0].life = (int32_t)words[0];
     return 1;
@@ -507,6 +507,7 @@ static void TestHostState(void)
     Chan ch;
     NpMatchConfig c = BaseCfg();
     for (int side = 0; side < 3; side++) {
+        test_state_words = side == 1 ? 20000 : 243;
         now_ms = 1000;
         Setup(&h, &g, &ch, &c, &c);
         ch.base_ms = 32;
@@ -515,6 +516,7 @@ static void TestHostState(void)
         g.rb.import_state = side == 2 ? ImportWrongLife : ImportLife;
         (side ? &h : &g)->rb.cb.step = DivergentStep;
         ch.drop_state = 2;
+        ch.loss_pct = side == 1 ? 10 : 0;
         ch.dup_pct = 15;
         ch.jitter_ms = 20;
         Run(&h, &g, 320);

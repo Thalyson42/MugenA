@@ -64,13 +64,13 @@ const forms = {...letterShapes,
 };
 const glyphs = Object.fromEntries(Object.entries(forms).map(([key,value])=>[key,new Path2D(value)]));
 const widths = {...letterWidths,Y:8,K:8,1:5};
-function type(text,x,y,h,fill='silver',max=900,angle=0) {
+function type(text,x,y,h,fill='silver',max=900,angle=0,tracking=1) {
   const word = new Path2D();
   let w = 0;
   for(const letter of text){
     if(letter===' ') { w+=3.6; continue; }
     word.addPath(glyphs[letter],new DOMMatrix().translate(w,0));
-    w+=(widths[letter] || 7)+1;
+    w+=(widths[letter] || 7)+tracking;
   }
   ctx.save();
   ctx.translate(x,y);ctx.rotate(angle);
@@ -92,6 +92,13 @@ function type(text,x,y,h,fill='silver',max=900,angle=0) {
     poly([[i+4.1,0],[i+4.5,0],[i-.5,10]],'#ffffffc9');
   }
   ctx.restore();
+}
+function pageButton(x,letter,color) {
+  circle(x,27,21,ink,ink,3);
+  circle(x,24,19,gradient(0,5,0,43,ice,color,ink),ink,2);
+  circle(x,24,15,gradient(0,9,0,38,'#375775','#0b1831','#152e47'),ink,1.5);
+  type(letter,x+3,23,18,color,20);
+  star(ctx,x-11,10,4);
 }
 let sparkles=[], panes=[];
 function glass(points, box, image, {color,depth=5,glint=0,grid=false}={}) {

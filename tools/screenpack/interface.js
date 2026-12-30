@@ -107,13 +107,6 @@ async () => {
   grid(101,184,3,-46);
   grid(125,371,3,-46);
 
-  function pageButton(x,letter,color) {
-    circle(x,27,21,ink,ink,3);
-    circle(x,24,19,gradient(0,5,0,43,ice,color,ink),ink,2);
-    circle(x,24,15,gradient(0,9,0,38,'#375775','#0b1831','#152e47'),ink,1.5);
-    type(letter,x+3,23,18,color,20);
-    star(ctx,x-11,10,4);
-  }
   for(let t=0;t<2;t++) {
     clear();
     const color=colors[t];

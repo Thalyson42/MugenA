@@ -69,6 +69,14 @@ static void Title_PlaySnd(const int *snd)
     Sound_PlaySystem(g_game->motif_snd, snd[0], -1, snd[1], 100.0);
 }
 
+static void Title_TransitionSound(TitleExtras *extras, const int *cue, unsigned flag, int frame, int owner)
+{
+    if (cue[0] >= 0 && frame >= cue[0] && !(extras->transition_sounds_played & flag)) {
+        Sound_PlaySystem(g_game->motif_snd, cue[1], owner, cue[2], 100.0);
+        extras->transition_sounds_played |= flag;
+    }
+}
+
 /* Starts the screen fade out (unless one is running) and makes the screen loop end after it. */
 static void Title_FadeOut(ScreenLoop *screen, int time)
 {
@@ -248,10 +256,14 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
         return 1;
     }
     if (g_titleExtras.departure >= 0) {
-        int elapsed = screen->ticks - g_titleExtras.departure;
-        if (key == SDLK_ESCAPE || g_quitRequested ||
-            elapsed >= g_titleExtras.spin_ticks + g_titleExtras.transition_ticks)
+        TitleExtras *extras = &g_titleExtras;
+        int frame = screen->ticks - extras->departure - extras->spin_ticks;
+        if (key == SDLK_ESCAPE || g_quitRequested || frame >= extras->transition_ticks) {
             Title_FadeOut(screen, ti->fadeout_time);
+        } else {
+            Title_TransitionSound(extras, extras->transition_crack, 1, frame, -1);
+            Title_TransitionSound(extras, extras->transition_break, 2, frame, SOUND_OWNER_TITLE_SHATTER);
+        }
         return 1;
     }
     if (!st->box_shown && !st->chosen) {
@@ -299,6 +311,7 @@ int Title_Update(ScreenLoop *screen, TitleState *st)
     if (chosen && !g->demo_mode && st->item != TITLE_ITEM_EXIT &&
         g_titleExtras.transition_ticks && Motif_HasArt(&g_titleExtras.transition)) {
         g_titleExtras.departure = screen->ticks;
+        g_titleExtras.transition_sounds_played = 0;
     } else {
         Title_FadeOut(screen, ti->fadeout_time);
     }
@@ -666,7 +679,7 @@ static int *Options_Value(GameVars *g, int n)
 }
 
 #if defined(MUGEN_PLATFORM_ANDROID)
-/* applies an Extra Config value that acts at once (VSync); MSAA waits for the next video mode */
+/* VSync changes the swap interval. The renderers read the other video options during drawing. */
 static void Options_ExtApply(int id)
 {
     if (id == OPT_VSYNC) {
@@ -684,11 +697,13 @@ extern void Mugen_AndroidChooseGameFolder(void); /* D-078: the system folder pic
 static int s_android_pads;
 #endif
 
+#ifndef MUGEN_PLATFORM_ANDROID
 /* Value of item n of the input menu for a side (item 1: joystick type). */
 static int *Options_InputValue(GameVars *g, int side, int n)
 {
     return &g->option_input[side][n];
 }
+#endif
 
 /* Value of item n of the team menu (team_1vs2_life, team_lose_on_ko, then option_team_unused). */
 static int *Options_TeamValue(GameVars *g, int n)
@@ -761,11 +776,16 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->main_items[OPTIONS_RETURN] = "Return to Main Menu";
     st->main_items[OPTIONS_DEFAULTS] = "Default Values";
     g->option_save = 0;
-    st->input_items[3] = "Default Values";
     st->input_items[0] = "Key Config";
+#ifdef MUGEN_PLATFORM_ANDROID
+    st->input_items[1] = "Joystick Config";
+    st->input_items[2] = "Return to Options";
+#else
     st->input_items[1] = "Joystick";
     st->input_items[2] = "Joystick Config";
+    st->input_items[3] = "Default Values";
     st->input_items[4] = "Return to Options";
+#endif
     st->team_items[0] = "Single VS Simul Advantage";
     st->team_items[1] = "If player KOed";
     st->team_items[2] = "Default Values";
@@ -784,7 +804,7 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     {
         static const char *const names[OPT_COUNT] = {
             "Win Rounds", "VS Screen Loading", "Turns Loading", "Win Rounds Simul", "Win Rounds Turns",
-            "Audio Ducking", "Stereo Effects", "Panning Range", "MSAA", "Shaders", "VSync"
+            "Audio Ducking", "Stereo Effects", "Panning Range", "MSAA", "Pixel Filter", "VSync"
         };
         int e;
         for (e = 0; e < OPT_COUNT; e++) st->extra_items[e] = names[e];
@@ -940,6 +960,7 @@ static void Options_EnterMenu(OptionsState *st, int menu)
     st->skip_draw = 1;
 }
 
+#ifndef MUGEN_PLATFORM_ANDROID
 /*
  * The joystick type of one side changed to v: every side that has a
  * joystick type gets its joystick map (and, quirk, the type v), the others
@@ -978,6 +999,7 @@ static void Options_SetJoystick(int v)
         }
     }
 }
+#endif
 
 /* Runs the key or joystick configuration from the input menu. */
 static void Options_RunKeyConfig(ScreenLoop *screen, const OptionInfo *oi, int joystick)
@@ -1011,12 +1033,11 @@ static const OptionLink option_tabs[TAB_COUNT][OPTION_ROWS_MAX + 1] = {
     {{"Master", OPTIONS_MENU_MAIN, OPTIONS_MASTER_VOLUME}, {"Wave SFX", OPTIONS_MENU_MAIN, OPTIONS_WAV_VOLUME},
      {"BGM", OPTIONS_MENU_MAIN, OPTIONS_BGM_VOLUME}, {"Audio Ducking", OPTIONS_MENU_EXTRA, OPT_AUDIO_DUCKING},
      {"Stereo Effects", OPTIONS_MENU_EXTRA, OPT_STEREO_EFFECTS}, {"Panning Range", OPTIONS_MENU_EXTRA, OPT_PANNING_RANGE}},
-    {{"Key Config", OPTIONS_MENU_INPUT, 0}, {"Joystick", OPTIONS_MENU_INPUT, 1},
-     {"Joystick Config", OPTIONS_MENU_INPUT, 2}, {"Touch Config", OPTIONS_MENU_MAIN, OPTIONS_TOUCH_CONFIG},
-     {"Reset joystick", OPTIONS_MENU_INPUT, 3}},
+    {{"Key Config", OPTIONS_MENU_INPUT, 0}, {"Joystick Config", OPTIONS_MENU_INPUT, 2},
+     {"Touch Config", OPTIONS_MENU_MAIN, OPTIONS_TOUCH_CONFIG}},
     {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1},
      {"Screen Format", OPTIONS_MENU_VIDEO, 2}, {"MSAA", OPTIONS_MENU_EXTRA, OPT_MSAA},
-     {"Shaders", OPTIONS_MENU_EXTRA, OPT_SHADERS}, {"VSync", OPTIONS_MENU_EXTRA, OPT_VSYNC}},
+     {"Pixel Filter", OPTIONS_MENU_EXTRA, OPT_SHADERS}, {"VSync", OPTIONS_MENU_EXTRA, OPT_VSYNC}},
     {{"Game Folder", OPTIONS_MENU_MAIN, OPTIONS_GAME_FOLDER}, {"About", OPTIONS_MENU_MAIN, OPTIONS_ABOUT},
      {"Default Values", OPTIONS_MENU_MAIN, OPTIONS_DEFAULTS}, {"Return to Main Menu", OPTIONS_MENU_MAIN, OPTIONS_RETURN}}
 };
@@ -1037,6 +1058,13 @@ static void Options_MovePad(MotifOptions *ui, int input, int back)
         if (ui->pad_choice >= 0) ui->pad_choice = -1;
         else ui->pad_open = 0;
         Title_PlaySnd(oi->cancel_snd);
+        return;
+    }
+    if (input & SCREEN_IN_START) {
+        if (Mugen_AndroidPadMenu(&pad_menu, ui->pad_player, PAD_MENU_SLOTS, -1)) {
+            ui->pad_choice = -1;
+            Title_PlaySnd(oi->done_snd);
+        }
         return;
     }
     int step = !!(input & SCREEN_IN_DOWN) - !!(input & SCREEN_IN_UP);
@@ -1087,6 +1115,10 @@ static void Options_DrawPad(const MotifOptions *ui)
     char player[16];
     snprintf(player, sizeof player, "P%d", ui->pad_player + 1);
     MotifUI_OnlineText(player, 636, 656, 136, 35, 0);
+    float scale = (float)g_game->motif_scale, inset = MotifUI_Inset();
+    g_gfxFillRect((997 + inset)*scale, 661*scale, (1056 + inset)*scale, 687*scale, Video_MapRGB(12, 35, 59));
+    MotifUI_OnlineText("START", 1027, 674, 49, 14, 2);
+    MotifUI_OnlineText("RESET", 1092, 674, 66, 22, 0);
     if (ui->pad_choice < 0)
         MotifUI_Art(36, 1, pos[slot][0]-39, pos[slot][1]-39);
     for (int i = 0; i < PAD_MENU_SLOTS; i++) {
@@ -1174,8 +1206,7 @@ static int Options_NavigateTabs(OptionsState *st, int input, int *key)
     const OptionLink *row = &option_tabs[ui->tab][ui->row];
     st->menu = row->menu;
     st->cursor[0] = st->cursor[1] = row->item;
-    if ((row->menu == OPTIONS_MENU_TEAM && row->item < 2) ||
-        (row->menu == OPTIONS_MENU_INPUT && row->item == 1) || row->menu == OPTIONS_MENU_EXTRA)
+    if ((row->menu == OPTIONS_MENU_TEAM && row->item < 2) || row->menu == OPTIONS_MENU_EXTRA)
         input &= ~confirm;
     return input & (confirm | SCREEN_IN_LEFT | SCREEN_IN_RIGHT);
 }
@@ -1274,7 +1305,11 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     case OPTIONS_MENU_INPUT:
         st->box_w = st->char_w * 40;
         st->box_h = st->line_h + (st->line_gap + st->line_h) * 8;
+#ifdef MUGEN_PLATFORM_ANDROID
+        st->item_count = g_motifOptions.enabled ? 5 : 3;
+#else
         st->item_count = 5;
+#endif
         st->row_h = st->line_gap + st->line_h;
         st->columns = 2;
         st->value_x = st->box_w / 2;
@@ -1417,6 +1452,9 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
 
     case OPTIONS_MENU_INPUT: {
         int item = cursor[side];
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (!g_motifOptions.enabled) item *= 2;
+#else
         int old;
         v = *Options_InputValue(g_game, side, item);
         old = v;
@@ -1433,25 +1471,23 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
                 Options_SetJoystick(v);
             }
         }
-        *Options_InputValue(g_game, side, cursor[side]) = v;
+        *Options_InputValue(g_game, side, item) = v;
+#endif
         if (key == SDLK_ESCAPE || g_quitRequested) {
-            cursor[1] = 4;
-            cursor[0] = 4;
+            item = 4;
             st->accept = 1;
         }
         if (key == SDLK_F1) {
-            cursor[1] = 0;
-            cursor[0] = 0;
+            item = 0;
             st->accept = 1;
         } else if (key == SDLK_F2) {
-            cursor[1] = 2;
-            cursor[0] = 2;
+            item = 2;
             st->accept = 1;
         }
         if (!st->accept) {
             break;
         }
-        switch (cursor[side]) {
+        switch (item) {
         case 0:
             Options_RunKeyConfig(screen, oi, 0);
             st->accept = 0;
@@ -1474,15 +1510,13 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
 #endif
             st->accept = 0;
             break;
+#ifndef MUGEN_PLATFORM_ANDROID
         case 3:
             Title_PlaySnd(oi->done_snd);
-#ifdef MUGEN_PLATFORM_ANDROID
-            Mugen_AndroidPadMenu(&pad_menu, g_motifOptions.pad_player, PAD_MENU_SLOTS, -1);
-#else
             *Options_InputValue(g_game, side, 1) = 0;
-#endif
             st->accept = 0;
             break;
+#endif
         case 4:
             Title_PlaySnd(oi->cancel_snd);
             Options_ReturnToMain(st);
@@ -1671,6 +1705,7 @@ static void Options_MainValueText(int item, int v, char *text)
     }
 }
 
+#ifndef MUGEN_PLATFORM_ANDROID
 /* Value text of the joystick type ("Joystick" item of the input menu). */
 static void Options_JoystickText(int v, char *text)
 {
@@ -1690,6 +1725,7 @@ static void Options_JoystickText(int v, char *text)
         strcpy(text, "N64 Pad");
     }
 }
+#endif
 
 #ifdef MUGEN_PLATFORM_ANDROID
 #define BACK_HINT "(B)"
@@ -1760,7 +1796,7 @@ static int Options_HasGap(int menu, int item)
 }
 
 #if defined(MUGEN_PLATFORM_ANDROID)
-static int Options_TabValue(const OptionLink *row, int side, char text[64])
+static int Options_TabValue(const OptionLink *row, char text[64])
 {
     int i = row->item;
     text[0] = '\0';
@@ -1790,11 +1826,6 @@ static int Options_TabValue(const OptionLink *row, int side, char text[64])
             strcpy(text, ko == 0 ? "Team loses" : ko == 1 ? "AI fights on" : "Control AI");
             return ko ? 20 : 0;
         }
-    }
-    if (row->menu == OPTIONS_MENU_INPUT && i == 1) {
-        int v = *Options_InputValue(g_game, side, i);
-        snprintf(text, 64, "P%d %s", side + 1, v ? "ON" : "OFF");
-        return v ? 20 : 0;
     }
     if (row->menu == OPTIONS_MENU_VIDEO) {
         if (i == 0) {
@@ -1848,16 +1879,10 @@ static void Options_DrawTabs(OptionsState *st)
         float y = ui->center_y + (w - (n - 1) * .5f) * spacing;
         int focused = i == ui->row;
         char value[64];
-        int level = Options_TabValue(row, ui->side, value);
+        int level = Options_TabValue(row, value);
         int action = level < 0;
         MotifUI_Row(2 * action + !focused, cx - 286*k, y - 50*k, k);
-        const char *label = row->label;
-        char reset[32];
-        if (row->menu == OPTIONS_MENU_INPUT && row->item == 3) {
-            snprintf(reset, sizeof reset, "Reset joystick P%d", ui->pad_player + 1);
-            label = reset;
-        }
-        MotifUI_Text(label, action ? cx : cx - 120*k, y - 2*k,
+        MotifUI_Text(row->label, action ? cx : cx - 120*k, y - 2*k,
                      (action ? 353 : 209)*k, (focused ? 34 : 31)*k, 0);
         if (!action) {
             MotifUI_Text(value, cx + 110*k, y - k, 144*k, 32*k, focused ? 1 : 2);
@@ -1872,7 +1897,8 @@ static void Options_DrawTabs(OptionsState *st)
     if (ui->entered && ui->tab == TAB_VIDEO) {
         static const char *const tips[FORMAT_COUNT] = {
             "Adapt the stage view and soften the edges", "Classic 4:3 fight view",
-            "16:9 view with 4:3 fighter scale", "19.5:9 view with 4:3 fighter scale"
+            "16:9 view with 4:3 fighter scale", "19.5:9 view with 4:3 fighter scale",
+            "20:9 view with 4:3 fighter scale"
         };
         char resolution_tip[80];
         const char *tip = tips[g_androidAdaptScreen];
@@ -2042,7 +2068,7 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                 gr = b = 0x100;
             }
 #if defined(MUGEN_PLATFORM_ANDROID)
-            if (menu == OPTIONS_MENU_INPUT && i == 2 && s_android_pads == 0) {
+            if (menu == OPTIONS_MENU_INPUT && i == 1 && s_android_pads == 0) {
 #else
             if (menu == OPTIONS_MENU_INPUT && i == 2 && !g_game->use_joystick[0] && !g_game->use_joystick[1]) {
 #endif
@@ -2055,18 +2081,16 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
             if (menu == OPTIONS_MENU_MAIN) {
                 Options_MainValueText(i, *Options_Value(g_game, i), text);
             } else if (menu == OPTIONS_MENU_INPUT) {
+#ifndef MUGEN_PLATFORM_ANDROID
                 int v = *Options_InputValue(g_game, col, i);
                 if (i == 1) {
                     Options_JoystickText(v, text);
                 }
-#if defined(MUGEN_PLATFORM_ANDROID)
-                if (s_android_pads <= col && v != 0) {      /* no gamepad for this player */
-#else
                 if (!g_game->use_joystick[col] && v != 0) {
-#endif
                     gr = b = 0x80;
                     r = 0x90;
                 }
+#endif
 #if defined(MUGEN_PLATFORM_ANDROID)
             } else if (menu == OPTIONS_MENU_EXTRA) {
                 if (i < OPT_COUNT) {
@@ -2337,6 +2361,9 @@ int KeyConfig_Run(int joystick, int ticks)
 
         /* input: a key, a joystick button */
         Events_Poll();
+#ifdef MUGEN_PLATFORM_ANDROID
+        AndroidPad_Poll();
+#endif
         if (g_keyboardQueueRead != g_keyboardQueueWrite) {
             if (!g_keyboardActive) {
                 key = 0;
@@ -2366,15 +2393,21 @@ int KeyConfig_Run(int joystick, int ticks)
             Video_HandleFullscreenKey(&key);
             g = g_game;
         }
-        if (Input_CodePending() && (g_padsActive || g_keyboardActive)) {
-            /* the menu input queue is not used here: drop one code */
-            if (g_keyQueue.read == g_keyQueue.write) {
-                for (;;) {
-                }
+        while (Input_CodePending()) {
+#ifdef MUGEN_PLATFORM_ANDROID
+            unsigned code = g_keyQueue.data[g_keyQueue.read];
+            for (int p = 0; p < 2; ++p) {
+                int command = AndroidPad_Command(g->input_keys[p], code);
+                if (command == KEY_B) key = SDLK_ESCAPE;
+                if (state || key == SDLK_ESCAPE) continue;
+                up |= command == KEY_JUMP;
+                down |= command == KEY_CROUCH;
+                left |= command == KEY_LEFT;
+                right |= command == KEY_RIGHT;
+                accept |= command == KEY_A;
             }
-            if (++g_keyQueue.read >= g_keyQueue.capacity) {
-                g_keyQueue.read = 0;
-            }
+#endif
+            g_keyQueue.read = (g_keyQueue.read + 1) % g_keyQueue.capacity;
         }
 #ifdef MUGEN_PLATFORM_ANDROID
         /* The raw capture phase must still allow binding A and B themselves. */

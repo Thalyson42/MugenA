@@ -81,6 +81,12 @@ static void load_title_info(Ini *ini, TitleInfo *ti)
         g_titleExtras.transition_ticks = 0;
     if (g_titleExtras.spin_ticks < 0 || g_titleExtras.spin_ticks > 120)
         g_titleExtras.spin_ticks = 0;
+    int *crack = g_titleExtras.transition_crack;
+    int *shatter = g_titleExtras.transition_break;
+    if (Ini_Scanf(ini, "menu.transition.crack.snd", "%i,%i,%i", crack, crack+1, crack+2) != 3)
+        crack[0] = -1;
+    if (Ini_Scanf(ini, "menu.transition.break.snd", "%i,%i,%i", shatter, shatter+1, shatter+2) != 3)
+        shatter[0] = -1;
     ti->pos_x = 159;
     ti->pos_y = 158;
     ti->item_spacing[1] = 13;

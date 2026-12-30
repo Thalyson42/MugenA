@@ -6,6 +6,7 @@ import io
 import pathlib
 import shutil
 import struct
+import sys
 import threading
 import wave
 
@@ -87,8 +88,7 @@ def rle8(indices):
 
 def sound():
     tones = [(960, 1440, .08), (660, 1320, .26), (620, 355, .15)]
-    data = bytearray(512)
-    struct.pack_into('<12sIII', data, 0, b'ElecbyteSnd', 0x100, len(tones), 512)
+    entries = []
     for i, (f1, f2, length) in enumerate(tones):
         t = np.arange(int(length*22050))/22050
         samples = (np.sin(t*f1*2*np.pi)+.6*np.sin(t*f2*2*np.pi))*np.exp(-5*t/length)
@@ -96,10 +96,30 @@ def sound():
         with wave.open(wav, 'wb') as w:
             w.setparams((1, 2, 22050, 0, 'NONE', ''))
             w.writeframes((samples*9200).astype('<i2').tobytes())
-        pcm = wav.getvalue()
-        nxt = len(data)+16+len(pcm) if i+1 < len(tones) else 0
-        data += struct.pack('<4I', nxt, len(pcm), 1, i) + pcm
+        entries.append((1, i, wav.getvalue()))
+    for i, name in enumerate(('mirror-crack.wav', 'mirror-shatter.wav')):
+        entries.append((2, i, (HERE/'sounds'/name).read_bytes()))
+    data = bytearray(512)
+    struct.pack_into('<12sIII', data, 0, b'ElecbyteSnd', 0x100, len(entries), 512)
+    for i, (group, number, pcm) in enumerate(entries):
+        nxt = len(data)+16+len(pcm) if i+1 < len(entries) else 0
+        data += struct.pack('<4I', nxt, len(pcm), group, number) + pcm
     (DEST/'system.snd').write_bytes(data)
+
+
+def expose_options(page):
+    # Expose the local drawing functions only in the export page.
+    options = (ART/'options.js').read_text().split('  return {prepare,reveal};')[0]
+    page.add_script_tag(content=options.replace('const optionsView', 'window.exportOptions') + """
+      return {section,category,heading,row:drawSettingRow,arrow,
+              meter(n){section(2);state.master= Math.round(n*102/20)-1;meter();}};
+    })();""")
+
+def online_art(page):
+    atlas = Sprites()
+    for group, number, png in page.evaluate((HERE/'online.js').read_text()):
+        atlas.add(group, number, Image.open(io.BytesIO(base64.b64decode(png))), compress=True)
+    atlas.save('online-ui.sff')
 
 
 def export(browser, url):
@@ -163,12 +183,8 @@ def export(browser, url):
                 atlas.add(number, i, img.crop((x, y, x+w, y+h)), compress=group == 91)
         else:
             sprites.add(group, number, img)
-    # Expose the local drawing functions only in the export page.
-    options = (ART/'options.js').read_text().split('  return {prepare,reveal};')[0]
-    page.add_script_tag(content=options.replace('const optionsView', 'window.exportOptions') + """
-      return {section,category,heading,row:drawSettingRow,
-              meter(n){section(2);state.master= Math.round(n*102/20)-1;meter();}};
-    })();""")
+    expose_options(page)
+    online_art(page)
     page.add_script_tag(path=str(HERE/"controller.js"))
     ui = page.evaluate((HERE/'interface.js').read_text())
     interface = Sprites()
@@ -190,10 +206,20 @@ def export(browser, url):
 
 
 if __name__ == '__main__':
+    if '--sound-only' in sys.argv:
+        sound()
+        sys.exit(0)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ART))
     with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
-        export(browser, f'http://127.0.0.1:{server.server_port}/')
+        url = f'http://127.0.0.1:{server.server_port}/'
+        if '--online-ui' in sys.argv:
+            page = browser.new_page(viewport={'width': 1280, 'height': 720}, reduced_motion='reduce')
+            page.goto(url)
+            expose_options(page)
+            online_art(page)
+        else:
+            export(browser, url)
         browser.close()
         server.shutdown()

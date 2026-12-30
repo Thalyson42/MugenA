@@ -552,7 +552,9 @@ static int Select_LineHasHidden(const char *line)
  */
 int Select_LoadDef(void)
 {
-    static const int sprite_select[] = { 9000, 0, 9000, 1, 9000, 2, -1 };
+    static const int sprite_select[] = {
+        9000, 0, 9000, 1, 9000, 2, 9000, 3, 9000, 10, 9000, 20, 9000, 100, 9000, 101, 0, 0, -1
+    };
     char name[0x200];
     char word[0x200];
     char zip[0x200];
@@ -560,7 +562,7 @@ int Select_LoadDef(void)
     char tmp[0x200];
     char dir[0x200];
     char sprite_path[0x200];
-    int select[7 + 2 * UI_PREVIEW_FRAMES];
+    int select[sizeof(sprite_select) / sizeof(sprite_select[0]) + 2 * UI_PREVIEW_FRAMES];
     Stream *zs = NULL;
     GameVars *g;
     const char *line;
@@ -1552,6 +1554,11 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                 old_row = cur->row;
                 sel = Charsel_MoveCursor(screen->input, screen->input_side, &cur->col, &cur->row,
                                          swap ? 1 - side : side);
+                int random = screen->input_side == (swap ? 1 - side : side) &&
+                             (screen->input & SCREEN_IN_Y) && Select_PlayableTotal() > 0;
+                if (random && Select_FindCell(Select_RandomChar(), &cur->col, &cur->row)) {
+                    sel = 0;
+                }
                 if (sel == -1) {
                     if (cur->auto_timer == 0) {
                         sel = Random_Next() % 12;
@@ -1585,7 +1592,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                                 extras.variant[side]++;
                                 Select_PlaySnd(&info->cursor_move_snd[0][side], &info->cursor_move_snd[1][side], -1);
                             }
-                            int idx = SelectVariant(cfg, base, screen->ticks, extras.variant[side], g_selectCells);
+                            int idx = random ? base : SelectVariant(cfg, base, screen->ticks, extras.variant[side], g_selectCells);
                             cur->sel_col = idx % g_selectColumns;
                             cur->sel_row = idx / g_selectColumns;
                         } else {
@@ -2746,8 +2753,8 @@ int StageSelect_Move(int *stage, unsigned int input, int input_side, int side)
             s = g->stage_count - 1;
         }
     }
-    *stage = s;
-    return (input & SCREEN_IN_BUTTONS) != 0;
+    *stage = input & SCREEN_IN_Y ? -1 : s;
+    return (input & (SCREEN_IN_BUTTONS | SCREEN_IN_Y)) != 0;
 }
 
 /*

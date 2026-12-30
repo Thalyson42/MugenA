@@ -36,18 +36,20 @@ static inline void Online_RestoreRules(GameVars *g, OnlineRuleBackup *old)
 }
 
 /* The arrays alternate host and guest selections, in picking order. */
-static inline void Online_BuildTeams(TeamSel teams[2], int mode, int devices,
-                                     const int online_fighters[8], const int online_palettes[8])
+static inline void Online_BuildLineupTeams(TeamSel teams[2], int mode, int devices,
+                                           const NpLineup *lineup, const int online_fighters[8],
+                                           const int online_palettes[8])
 {
-    int count = Np_TeamSize(mode);
+    int allies = lineup->active ? lineup->size[0] : Np_TeamSize(mode);
     int turns = Np_Turns(mode), coop = mode >= NP_ARCADE_2;
     memset(teams, 0, 2 * sizeof(*teams));
     for (int side = 0; side < 2; ++side) {
+        int count = lineup->active ? lineup->size[side] : Np_TeamSize(mode);
         TeamSel *team = &teams[side];
         team->member_count = turns ? count : 1;
         team->char_count = count;
         for (int i = 0; i < count; ++i) {
-            int index = Np_RosterIndex(mode, side, i);
+            int index = coop ? side * allies + i : 2*i + side;
             TeamMember *member = &team->members[turns ? i : 0];
             member->count = turns ? 1 : count;
             member->mode = member->count > 1 ? TEAM_SIMUL : TEAM_SINGLE;
@@ -56,11 +58,19 @@ static inline void Online_BuildTeams(TeamSel teams[2], int mode, int devices,
             TeamSlot *slot = &member->slots[k];
             slot->player = side + 1 + 2*k;
             slot->side = coop && !side && k == 1 ? 1 : side;
-            slot->ai = coop ? side || k >= devices : !turns && index >= devices;
+            slot->ai = lineup->active ? (coop && side) || lineup->control[index] < 0 :
+                       coop ? side || k >= devices : !turns && index >= devices;
             slot->char_index = online_fighters[index];
             slot->pal = online_palettes[index];
         }
     }
+}
+
+static inline void Online_BuildTeams(TeamSel teams[2], int mode, int devices,
+                                     const int fighters[8], const int palettes[8])
+{
+    const NpLineup fallback = {0};
+    Online_BuildLineupTeams(teams, mode, devices, &fallback, fighters, palettes);
 }
 
 /* Simul uses interleaved engine slots. Co-op uses the odd slots only.

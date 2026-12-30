@@ -336,7 +336,7 @@ void Camera_Update(void)
     authored_half = 0.5 * (float)(g_gameCoord[0] / st->zoomout);
 #ifdef MUGEN_PLATFORM_ANDROID
     /* A fixed wide view must not zoom in because the camera travel is short. */
-    if (g_onlineQuickVs || g_androidAdaptScreen == FORMAT_16_9 || g_androidAdaptScreen == FORMAT_19_5_9)
+    if (g_onlineQuickVs || g_androidAdaptScreen == FORMAT_16_9 || g_androidAdaptScreen == FORMAT_19_5_9 || g_androidAdaptScreen == FORMAT_20_9)
         authored_half = fmax(authored_half, .5 * (zoomout_w - fmax(0, (st->boundright-st->boundleft)*k1)));
 #endif
     ll = (float)(st->boundleft * k1 - authored_half);

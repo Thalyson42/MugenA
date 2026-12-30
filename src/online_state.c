@@ -717,6 +717,7 @@ static void RecoveryPlayer(RecoveryValues *v, Player *p, int slots)
     RecoveryDouble(v, &p->vel.x); RecoveryDouble(v, &p->vel.y);
     if (ModeOn()) { RecoveryDouble(v, &p->pos.z); RecoveryDouble(v, &p->vel.z); }
     REC_INT(p->state_time); REC_INT(p->hitpause_time); REC_INT(p->move_contact);
+    REC_INT(p->pause_movetime[0]); REC_INT(p->pause_movetime[1]);
     REC_INT(p->gethit_damage); REC_INT(p->gethit_hitcount);
     REC_INT(p->gethit_shaketime); REC_INT(p->gethit_hittime);
     REC_INT(p->gethit_fall);
@@ -983,6 +984,7 @@ uint32_t OnlineState_Hash(void)
         if (mode) { HV(&s, p->pos.z); HV(&s, p->vel.z); }     /* depth only exists in the beat 'em up mode */
         HV(&s, p->state_no); HV(&s, p->prev_state_no); HV(&s, p->state_time); HV(&s, p->statetype); HV(&s, p->movetype);
         HV(&s, p->physics); HV(&s, p->ctrl); HV(&s, p->hitpause_time); HV(&s, p->alive); HV(&s, p->ko_time);
+        HV(&s, p->pause_movetime[0]); HV(&s, p->pause_movetime[1]);
         HV(&s, p->nohit_time); HV(&s, p->hitby_attr); HV(&s, p->nothitby_attr); HV(&s, p->move_contact);
         HV(&s, p->gethit_damage); HV(&s, p->gethit_hitcount); HV(&s, p->gethit_shaketime); HV(&s, p->gethit_hittime);
         HV(&s, p->gethit_fall); HV(&s, p->gethit_vel_x); HV(&s, p->gethit_vel_y);

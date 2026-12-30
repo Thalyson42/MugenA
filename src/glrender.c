@@ -128,7 +128,7 @@ int GlTex_Init(GlTex *tex)
     tex->id = 0;
     tex->w = 0;
     tex->h = 0;
-    tex->unused_0c = 0;
+    tex->render_target = 0;
     tex->depth = 0;
     tex->refs = 0;
     tex->size = 0;

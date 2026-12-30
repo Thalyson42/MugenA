@@ -5,6 +5,7 @@
 #define PAL_COPY        0x01    /* copy the colours into a new buffer owned by the palette */
 #define PAL_TAKE        0x02    /* the palette takes ownership of the caller's buffer */
 #define PAL_NO_TEXTURE  0x08    /* keep the colours in memory even with the OpenGL renderer */
+#define PAL_MEASURE_DARK 0x10   /* retain which indices are nearly black for select portraits */
 
 /* g_renderMode values that keep palettes as OpenGL textures. */
 #define RENDER_MODE_GL      2
@@ -21,6 +22,9 @@ typedef struct Palette {
     int is_texture;             /* 0x008 data is a GL texture (GlTex_*) */
     void *data;                 /* 0x00C count RGBA colours, or the GL texture */
     unsigned short rgb565[256]; /* 0x010 colours for the software renderer */
+#ifdef MUGEN_PLATFORM_ANDROID
+    uint32_t near_black[8];
+#endif
 } Palette;
 MUGEN_ASSERT_OFFSET(Palette, data, 0x00C);
 MUGEN_ASSERT_OFFSET(Palette, rgb565, 0x010);

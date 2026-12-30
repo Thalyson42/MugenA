@@ -68,7 +68,7 @@ static int ParseCode(const char *code, EosListing *result)
 {
     if (!code || strlen(code) != ROOM_DIGITS || strspn(code, "0123456789") != ROOM_DIGITS) return 0;
     int mode = (code[0]-'0')*10 + code[1]-'0', seats = code[2]-'0';
-    if (!mode || mode > NP_LAST_MODE || seats < 2 || seats > Np_Seats(mode)) return 0;
+    if (!mode || mode > NP_LAST_MODE || seats < 2 || seats > Np_LobbySeats(mode)) return 0;
     *result = (EosListing){ .mode = mode, .capacity = seats };
     memcpy(result->code, code, ROOM_DIGITS+1);
     return 1;
@@ -98,7 +98,7 @@ static int Listing(EOS_HLobbyDetails details, EosListing *entry)
             EOS_Lobby_Attribute_Release(attr);
         }
         /* The code stays fixed when the host edits the live room. */
-        if (entry->capacity > Np_Seats(entry->mode)) ok = 0;
+        if (entry->capacity > Np_LobbySeats(entry->mode)) ok = 0;
     }
     EOS_LobbyDetails_Info_Release(info);
     return ok;

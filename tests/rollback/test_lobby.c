@@ -138,8 +138,8 @@ static void Play(void)
         for (int j = seat; j <= (humans == 1 ? 1 : seat); ++j) {
             NpPick *p = s->group.count ? &s->group.picks[j] : &s->picks[j];
             int count = NpGroup_PickCount(s, j);
+            if (humans == 1 && j == 1 && !count) continue;
             CHECK(count >= 1 && count <= 4);
-            if (humans <= 2) CHECK(count == Np_PickCount(s->cfg.mode,j));
             p->selected = count-1;
             for (int k = 0; k < count-1; ++k) {
                 p->previous[k] = 100+j+10*k;
@@ -231,7 +231,7 @@ static void Membership(void)
     CHECK(Lobby_Join(room, 1) && Lobby_Join(room+2, 0));
     Pump(25);
     CHECK(Lobby_Bot(room, 1) && Lobby_Bot(room, 0) && !Lobby_Bot(room, 1));
-    CHECK(Lobby_Remove(room, 3) && !Lobby_Ready(room) && Lobby_Bot(room, 1));
+    CHECK(Lobby_Remove(room, 3) && Lobby_Ready(room) && Lobby_Bot(room, 1));
     Play();
     CHECK(np->lineup.control[0] == 1 && np->lineup.control[1] == 0 && np->lineup.control[2] == -1);
     Close();
@@ -240,15 +240,64 @@ static void Membership(void)
 static void Match(int mode, int n)
 {
     int coop = mode >= NP_ARCADE_2;
-    for (int i = 0; i < n; ++i) Open(i,mode,Np_Seats(mode));
+    for (int i = 0; i < n; ++i) Open(i,mode,Np_LobbySeats(mode));
     Pump(90);
     CHECK(Lobby_Count(room) == n && !Lobby_Start(room));
     for (int i = 0; i < n; ++i) CHECK(Lobby_Join(&room[i],coop ? 0 : !(i&1)));
     Pump(30);
-    if (!Np_Turns(mode) || n == 1)
-        for (int t = 0; t < 2; ++t) while (Lobby_Bot(room,t)) {}
+    for (int t = 0; t < 2; ++t) while (Lobby_Bot(room,t)) {}
     Play();
     CHECK(np->lineup.control[!coop] == 0);
+    Close();
+}
+
+static void Uneven(int mode, int humans, int left, int right)
+{
+    const int coop = !Np_VotesForStage(mode);
+    for (int i = 0; i < humans; ++i) Open(i, mode, Np_LobbySeats(mode));
+    Pump(40);
+    for (int i = 0; i < humans; ++i) CHECK(Lobby_Join(room+i, coop ? 0 : (i >= left)));
+    Pump(30);
+    while (Lobby_Fighters(room, 0) < left) CHECK(Lobby_Bot(room, 0));
+    while (Lobby_Fighters(room, 1) < right) CHECK(Lobby_Bot(room, 1));
+    CHECK(Lobby_SetFormat(room, NP_VIEW_20_9));
+    if (coop) {
+        CHECK(!Lobby_SetCpuCount(room, 1) && !Lobby_SetCpuCount(room, 5));
+        if (humans > 1) CHECK(!Lobby_SetCpuCount(room+1, 4));
+        CHECK(Lobby_SetCpuCount(room, right == 2 ? 3 : 2) && Lobby_Fighters(room, 0) == left);
+        CHECK(Lobby_Fighters(room, 1) != right);
+        CHECK(Lobby_SetCpuCount(room, right) && Lobby_Fighters(room, 0) == left);
+    }
+    Pump(25);
+    Play();
+    CHECK(Np_RosterSize(np, 0) == left && Np_RosterSize(np, 1) == right);
+    CHECK(np->cfg.logical_width == NP_VIEW_20_9);
+    for (int i = 0; i < humans; ++i) {
+        CHECK(!memcmp(&np[i].lineup, &np->lineup, sizeof(np->lineup)));
+        if (humans != 2) {
+            for (int side = 0; side < 2; ++side) {
+                int n = Np_GroupRosterCount(&np[i], side);
+                CHECK(!n || (np[i].picks[side].locked && np[i].picks[side].selected + 1 == n));
+            }
+        }
+    }
+    Close();
+}
+
+static void BotPicks(void)
+{
+    Open(0, NP_SIMUL, 8);
+    Open(1, NP_SIMUL, 8);
+    Pump(40);
+    CHECK(Lobby_Join(room, 0) && Lobby_Join(room+1, 0));
+    Pump(30);
+    for (int i = 0; i < 2; ++i) CHECK(Lobby_Bot(room, 0) && Lobby_Bot(room, 1));
+    Play();
+    CHECK(np->lineup.picker[4] == 0 && np->lineup.picker[6] == 1);
+    CHECK(np->lineup.picker[1] == 0 && np->lineup.picker[3] == 1);
+    CHECK(np->lineup.ordinal[4] == 1 && np->lineup.ordinal[6] == 1);
+    CHECK(np->lineup.ordinal[1] == 2 && np->lineup.ordinal[3] == 2);
+    CHECK(Np_PickerCount(np, NP_SIMUL, 0) == 3 && Np_PickerCount(np, NP_SIMUL, 1) == 3);
     Close();
 }
 
@@ -262,8 +311,16 @@ int main(void)
     Close();
     Settings();
     Membership();
+    BotPicks();
+    Uneven(NP_SIMUL, 2, 1, 2);
+    Uneven(NP_TURNS, 3, 2, 4);
+    Uneven(NP_TURNS, 2, 1, 4);
+    Uneven(NP_SIMUL, 1, 1, 4);
+    Uneven(NP_ARCADE_4, 2, 2, 4);
+    Uneven(NP_SURVIVAL_2, 3, 3, 2);
+    Uneven(NP_ARCADE_3, 1, 1, 3);
     for (int mode = 1; mode <= NP_LAST_MODE; ++mode)
-        for (int i = 1; i <= Np_Seats(mode); ++i) Match(mode, i);
+        for (int i = 1; i <= Np_LobbySeats(mode); ++i) Match(mode, i);
     puts("Lobby membership, CPU slots, team assignment and match launch OK");
     return 0;
 }

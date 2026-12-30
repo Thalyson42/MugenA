@@ -24,7 +24,7 @@
 #define RB_PLAYERS 2
 #define RB_MAX_PLAYERS 8
 #define RB_INPUT_CAP 256        /* input history per player (frames) */
-#define RB_RECOVERY_WORDS 8192
+#define RB_RECOVERY_WORDS 32768   /* portable host state, with 16-bit counts and offsets on the wire */
 #define RB_MAX_SNAPSHOTS 32     /* snapshots that can be reached (frames of history) */
 #define RB_DELTA_KEY 8          /* delta snapshots: a full snapshot every 8 frames, the others store only the changes */
 #define RB_SNAP_RING (RB_MAX_SNAPSHOTS + RB_DELTA_KEY) /* ring size with deltas: keeps the full snapshot of the oldest frame */

@@ -191,6 +191,10 @@ void Screen_Present(void)
         Font_DrawText("SAFE MODE", g_game->font_medium, g_targetWidth / 2, 9, 0, 0, 0xFF, 0xFF, 0xFF);
         g = g_game;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    Sprite_StreamBeginFrame();
+    Sound_ReleaseStopped();
+#endif
     g_gfxPresent(g->render_target, 0, (float)x, (float)y, (float)w, (float)h);
 }
 

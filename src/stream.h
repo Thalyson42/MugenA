@@ -5,7 +5,7 @@
 enum {
     STREAM_FILE = 1,    /* stdio FILE */
     STREAM_MEMORY = 2,  /* caller-provided buffer */
-    STREAM_ZIP = 3      /* file inside a .zip, inflated into memory */
+    STREAM_ZIP = 3      /* file inside a .zip, inflated into memory or a temporary file */
 };
 
 /* Buffer allocators for Stream.buf_alloc. */
@@ -28,7 +28,7 @@ enum {
 /* Read-only file abstraction ("MFstream") over files, memory and zip entries. */
 typedef struct Stream {
     int type;               /* 0x00 STREAM_* */
-    FILE *fp;               /* 0x04 STREAM_FILE */
+    FILE *fp;               /* 0x04 STREAM_FILE or a spooled STREAM_ZIP */
     void *zip;              /* 0x08 STREAM_ZIP: unzFile */
     unsigned char *begin;   /* 0x0C memory streams: data */
     unsigned char *end;     /* 0x10 */

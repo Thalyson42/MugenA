@@ -608,7 +608,7 @@ void Online_FeedPlayers(void)
     int turns = Np_Turns(mode);
     int coop = mode >= NP_ARCADE_2;
     const NpLineup *layout = &s_on.np.lineup;
-    int count = layout->active ? Np_Seats(mode) : s_on.rb.players;
+    int count = layout->active ? (coop ? Np_RosterSize(&s_on.np, 0) : 8) : s_on.rb.players;
     int controller[MUGEN_MAIN_PLAYERS + 1];
     for (int i = 0; i <= MUGEN_MAIN_PLAYERS; ++i) controller[i] = -1;
     for (int side = 0; side < (turns ? 2 : count); ++side) {
@@ -617,7 +617,7 @@ void Online_FeedPlayers(void)
         int seat = Online_CommandSeat(mode, s_on.rb.players, side, member);
         if (layout->active) {
             int slot = turns ? 2*member + side : side;
-            if (slot < 0 || slot >= count) continue;
+            if (!Np_LineupHasSlot(&s_on.np, slot)) continue;
             seat = layout->control[slot];
         }
         if (player <= MUGEN_MAIN_PLAYERS && seat >= 0 && seat < s_on.rb.players)

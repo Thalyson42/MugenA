@@ -15,13 +15,31 @@ static Sim sim[8];
 static int dropped;
 /* Resync scenarios, applied to guest 1: 0 none, 1 a one-off corruption (the replay repairs it), 2 a rule that
  * differs on every replay (the host sends its state), 3 the same, but the guest installs a wrong state,
- * 4 as 2, but a fighter change drops the snapshots before the divergence (no replay: the state is sent at once). */
+ * 4 as 2 after a fighter change drops the old snapshots, 5 with reordered fragments,
+ * 6 with a large, lossy 4v4 transfer. */
 static int fault;
-enum { SIM_WORDS = 300 };   /* more than one state chunk */
+enum { GROUP_STATE = 12 };
+static int state_words, state_batch, held_len, reordered;
+static uint8_t held_state[NP_MAX_PACKET];
 static unsigned packets;
 static int Lose(void *user, int dest, const void *buf, int n)
 {
-    if (++packets % 11 == 0) { ++dropped; return 0; }
+    const uint8_t *bytes = buf;
+    int state = fault >= 5 && n > 44 && bytes[3] == GROUP_STATE;
+    if (state) CHECK(++state_batch <= NP_STATE_BURST);
+    if (!(fault == 5 && state) && ++packets % 11 == 0) { ++dropped; return 0; }
+    if (state && (held_len || (bytes[42] == 0 && bytes[43] == 0))) {
+        if (!held_len) {
+            memcpy(held_state, buf, (size_t)n);
+            held_len = n;
+            return 1;
+        }
+        int sent = NpUdp_Routes().send(user, dest, buf, n);
+        NpUdp_Routes().send(user, dest, held_state, held_len);
+        held_len = 0;
+        ++reordered;
+        return sent;
+    }
     return NpUdp_Routes().send(user, dest, buf, n);
 }
 
@@ -74,15 +92,15 @@ static void Step(void *u, const RbInput *keys, int replay)
 static int Export(void *u, uint32_t *w, int capacity)
 {
     const Sim *v = u;
-    if (capacity < SIM_WORDS) return 0;
+    if (capacity < state_words) return 0;
     w[0] = v->hash; w[1] = (uint32_t)v->frame;
-    for (int i = 2; i < SIM_WORDS; ++i) w[i] = (uint32_t)i ^ v->hash;
-    return SIM_WORDS;
+    for (int i = 2; i < state_words; ++i) w[i] = (uint32_t)i ^ v->hash;
+    return state_words;
 }
 static int Import(void *u, const uint32_t *w, int count)
 {
     Sim *v = u;
-    if (count != SIM_WORDS) return 0;
+    if (count != state_words) return 0;
     for (int i = 2; i < count; ++i) if (w[i] != ((uint32_t)i ^ w[0])) return 0;
     v->hash = w[0] + (fault == 3);      /* 3: a corrupt installation, which the hash check must catch */
     v->frame = (int)w[1];
@@ -91,6 +109,8 @@ static int Import(void *u, const uint32_t *w, int count)
 static RbInput Key(int seat, int frame) { return 1 + 97*seat + 13*frame; }
 static void Run(int mode, int players, int mismatch)
 {
+    state_words = fault == 6 ? 20000 : 300;
+    state_batch = held_len = reordered = 0;
     uint32_t now = 100;
     NpMatchConfig cfg = { .mode = mode, .logical_width = NP_VIEW_19_5_9, .rounds = 2,
         .delay = players % 4, .max_prediction = 8, .team = {4,0,200}, .seed = 45 };
@@ -162,6 +182,7 @@ static void Run(int mode, int players, int mismatch)
         for (int tick = 0; tick < 1100; ++tick) {
             if (fault == 3 && ended) break;
             now += 17;
+            state_batch = 0;
             int restarted = 0;
             for (int i = 0; i < players; ++i) {
                 NpSession *s = &peer[i];
@@ -200,7 +221,7 @@ static void Run(int mode, int players, int mismatch)
                 Np_Update(s, now);
                 if (fault == 3 && s->state == NP_DESYNC) { ++ended; continue; }
                 CHECK(s->state != NP_DESYNC && s->state != NP_DISCONNECTED && s->state != NP_MISMATCH);
-                if (!s->rb || !s->peer_ts_valid) continue;
+                if (!s->rb || !s->peer_ts_valid || s->resyncing) continue;
                 CHECK(Rb_Advance(s->rb) >= 0);
                 if (rb[i].confirmed+1 < END || !NpGroup_Delivered(s)) continue;
                 CHECK(sim[i].hash == expected.hash && sim[i].frame == END);
@@ -272,6 +293,10 @@ int main(void)
     Run(NP_SIMUL_4,8,0);
     Run(NP_SIMUL_2,4,1);
     for (fault = 1; fault <= 4; ++fault) Run(NP_SIMUL_3, 5, 0);
+    for (; fault <= 6; ++fault) {
+        Run(NP_SIMUL_4, 8, 0);
+        CHECK(reordered > 0);
+    }
     fault = 0;
     CHECK(dropped > 0);
     puts("Group UDP, selection, rollback, rematch, reselect, mismatch OK");
