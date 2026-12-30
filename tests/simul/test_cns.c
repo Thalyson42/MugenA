@@ -35,8 +35,8 @@ static CharData *NewOwner(int version)
     {
         /* the commands a beat 'em up character defines (the standard ones of kfm.cmd) */
         /* ... and the buttons the sample pack's characters name */
-        static const char *const names[] = { "holdfwd", "holdback", "holdup", "holddown", "atk", "kick", "jump", "throw", "drop", "grab" };
-        enum { N = 10 };
+        static const char *const names[] = { "holdfwd", "holdback", "holdup", "holddown", "atk", "kick", "jump", "throw", "drop", "grab", "recovery" };
+        enum { N = 11 };
         int i;
         cd->cmds.count = N;
         cd->cmds.label_count = N + 1;
@@ -104,6 +104,12 @@ int main(int argc, char **argv)
             if (Load(full, 1, &d) != 1) { printf("sample: %s does not parse\n", want[i].file); CHECK(0); continue; }
             CHECK(KeyedArray_Find(d->list, want[i].state, 0) != -1 || want[i].state == 170);
         }
+    }
+    /* argv[3] = the game's own common1.cns (third-party, never in the repository): a character that loads it defines every command
+     * it reads (it read "recovery" in state 5050, which made the sample heroes fail to load on a device). */
+    if (argc > 3) {
+        d = NULL;
+        CHECK(Load(argv[3], 1, &d) == 1);
     }
     Beu_SetActive(0);
     printf("cns: %d checks, %d failed\n", g_checks, g_fail);

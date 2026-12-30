@@ -132,6 +132,11 @@ def main(root):
                 err(base + ".def", "no %s" % key)
             elif key != "stcommon" and not os.path.exists(os.path.join(pack, folder, mm.group(1))):
                 err(base + ".def", "%s = %s does not exist" % (key, mm.group(1)))
+        # every command the game's common1.cns reads must exist in the character's own .cmd
+        cmd_text = open(os.path.join(pack, folder, name + ".cmd"), encoding="utf-8").read()
+        for need in ("holdfwd", "holdback", "holdup", "holddown", "recovery"):
+            if not re.search(r'^name\s*=\s*"%s"' % need, cmd_text, re.M | re.I):
+                err(base + ".cmd", 'command "%s" is not defined (common1.cns reads it)' % need)
         for sp in ((0, 0), (9000, 0), (9000, 1)):
             if sp not in sprites:
                 err(base + ".sff", "sprite %d,%d is missing" % sp)

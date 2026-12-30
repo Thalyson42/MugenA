@@ -576,7 +576,7 @@ triggerall = command = "holdfwd" || command = "holdback" || command = "holdup" |
 trigger1 = statetype = S && ctrl && stateno != 6900
 """
 
-CMD_HEAD = """; Commands. The four hold commands are what the beat 'em up walk needs. Buttons: a punch, x kick, b jump, y throw weapon, z drop weapon.
+CMD_HEAD = """; Commands. The four hold commands are what the beat 'em up walk needs, and common1.cns needs recovery. Buttons: a punch, x kick, b jump, y throw weapon, z drop weapon.
 [Remap]
 x = x
 y = y
@@ -608,6 +608,12 @@ time = 1
 [Command]
 name = "holddown"
 command = /$D
+time = 1
+
+; The game's common states (common1.cns) read this one in state 5050, so every character that loads them must define it.
+[Command]
+name = "recovery"
+command = x+y
 time = 1
 """
 
