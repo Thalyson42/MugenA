@@ -63,7 +63,7 @@ int NpGroup_Locked(const NpSession *s)
 {
     for (int i = 0; i < s->group.count; ++i)
         if (!s->group.picks[i].locked) return 0;
-    return 1;
+    return s->group.count != 1 || !NpGroup_PickCount(s, 1) || s->group.picks[1].locked;
 }
 
 static void Encode(uint8_t *b, const NpPick *p)

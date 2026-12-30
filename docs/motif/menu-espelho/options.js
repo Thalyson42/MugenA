@@ -32,11 +32,11 @@ const optionsView = (() => {
       setting('MASTER','master',volumes,80,vol),
       setting('WAVE SFX','sfx',volumes,80,vol),
       setting('BGM','bgm',volumes,70,vol),
-      setting('AUDIO DUCKING','ducking',['OFF','ON'],'OFF'),
+      setting('AUDIO DUCKING','ducking',['OFF', ...Array.from({length:20}, (_,i) => (i+1)*5+'%')],'OFF'),
       setting('STEREO EFFECTS','stereo',['OFF','ON'],'ON'),
       setting('PANNING RANGE','panning',range(20,320,20),160)
     ],
-    INPUT:[link('KEY CONFIG','KEYS'),setting('JOYSTICK','pad',['OFF','ON'],'ON'),
+    INPUT:[link('KEY CONFIG','KEYS'),
       link('JOYSTICK CONFIG','GAMEPAD'),link('TOUCH CONFIG','TOUCH')],
     VIDEO:[setting('RENDERER','renderer',['SYSTEM','GLES','VULKAN'],'SYSTEM'),
       setting('RESOLUTION','resolution',['960X540','1280X720','1600X900'],'1280X720'),

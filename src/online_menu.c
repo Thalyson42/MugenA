@@ -989,6 +989,14 @@ static void InternetUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
 }
 #endif
 
+static void OnlineMenuSound(unsigned input)
+{
+    const TitleInfo *title = &g_game->title_info;
+    const int *sound = input & SCREEN_IN_BACK ? title->cancel_snd :
+                       input & (SCREEN_IN_CONFIRM | SCREEN_IN_Y) ? title->done_snd : title->move_snd;
+    if (input) Sound_PlaySystem(g_game->motif_snd, sound[0], -1, sound[1], 100.0);
+}
+
 static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
 {
     unsigned in = screen->input;
@@ -1002,6 +1010,7 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
         }
         /* Ignore the tail of attack button presses at the KO. */
         if (!st->advance_campaign && screen->ticks >= 15) {
+            OnlineMenuSound(in);
             if (in & SCREEN_IN_BACK) { screen->done = 1; return 1; }
             if (st->reselect && !st->accepted &&
                 (in & (SCREEN_IN_UP | SCREEN_IN_DOWN))) st->sel = !st->sel;
@@ -1022,6 +1031,7 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
         return 1;
     }
     if (st->entry) { PollKeyboard(st); return 1; }
+    OnlineMenuSound(in);
     if (st->in_session) { UpdateLobby(screen, st, in); return 1; }
     if (in) st->message = NULL;
     if (st->network_menu) {
@@ -1364,11 +1374,19 @@ typedef struct {
     OnlineMatchInfo info;
 } OnlinePicker;
 
+static int PickerSeat(const NpSession *np)
+{
+    if (!np->group.count) return !np->is_host;
+    if (np->group.count == 1 && np->group.picks[0].locked &&
+        NpGroup_PickCount(np, 1) && !np->group.picks[1].locked) return 1;
+    return np->group.seat;
+}
+
 static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
 {
     NpSession *np = Online_Selection();
     Charsel_Init(screen, &p->view);
-    int seat = np->group.count ? np->group.seat : !np->is_host;
+    int seat = PickerSeat(np);
     int side = Np_VotesForStage(np->cfg.mode) ? PickSlot(np, seat, 0) & 1 : 0;
     int start = g_selectInfo->start_row[side] * g_selectColumns + g_selectInfo->start_col[side];
     int count = g_selectRows * g_selectColumns;
@@ -1410,7 +1428,7 @@ static int OfferFighters(NpSession *np)
 static void ShowGroup(OnlinePicker *p, const NpSession *np)
 {
     const NpPick *picks = np->group.count ? np->group.picks : np->picks;
-    int seat = np->group.count ? np->group.seat : !np->is_host;
+    int seat = PickerSeat(np);
     int local = -1;
     for (int i = 0; i < 8; ++i) {
         int coop = !Np_VotesForStage(np->cfg.mode);
@@ -1424,7 +1442,7 @@ static void ShowGroup(OnlinePicker *p, const NpSession *np)
         }
         const NpPick *pick = &picks[owner];
         int current = j == pick->selected;
-        if (owner == seat && current) {
+        if (owner == seat && current && !pick->locked) {
             local = i;
             continue;
         }
@@ -1449,7 +1467,7 @@ static void ShowGroup(OnlinePicker *p, const NpSession *np)
 static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
 {
     NpSession *np = Online_Selection();
-    int seat = np->group.count ? np->group.seat : !np->is_host;
+    int seat = PickerSeat(np);
     NpPick *me = np->group.count ? &np->group.picks[seat] : &np->picks[seat];
     int side = Np_VotesForStage(np->cfg.mode) ? PickSlot(np, seat, me->selected) & 1 : 0;
     NpPick *other = np->group.count ? &np->group.picks[seat ? 0 : 1] : &np->picks[1-seat];
@@ -1469,6 +1487,7 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         if (in & SCREEN_IN_BACK) p->view.exit_choice = 1;
         return 1;
     }
+    OnlineMenuSound(in);
     if (p->view.exit_choice) {
         if (in & SCREEN_IN_LEFT) p->view.exit_choice = 1;
         if (in & SCREEN_IN_RIGHT) p->view.exit_choice = 2;
@@ -1504,8 +1523,8 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
     if (vote_stage && me->locked && !me->vote) {
         int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
         if (dir) p->stage = StepStage(p->stage, dir);
-        if (in & SCREEN_IN_CONFIRM) {
-            if (p->stage < 0) p->stage = RandomStage();
+        if (in & (SCREEN_IN_CONFIRM | SCREEN_IN_Y)) {
+            if (p->stage < 0 || (in & SCREEN_IN_Y)) p->stage = RandomStage();
             if (p->stage >= 0) me->vote = StageKey(StageName(p->stage));
         }
         p->view.stage = p->stage;
@@ -1516,13 +1535,16 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         if (cell >= 0 && cell < g_selectRows * g_selectColumns) p->cursor = cell;
         p->preview = Select_IconForCell(p->cursor, screen->ticks);
         int index = g_selectCells[p->preview].char_index;
-        if (index == SELECT_CELL_RANDOM) {
+        if (in & SCREEN_IN_Y) {
+            index = Select_RandomChar();
+            p->cursor = p->preview = g_game->char_info[index].cell;
+        } else if (index == SELECT_CELL_RANDOM) {
             index = Select_PlayableChar((screen->ticks / 6) % Select_PlayableTotal());
             if (in & SCREEN_IN_CONFIRM) index = Select_RandomChar();
             p->preview = g_game->char_info[index].cell;
         }
         me->fighter = index >= 0 ? FighterKey(index) : 0;
-        if (index >= 0 && (in & SCREEN_IN_CONFIRM))
+        if (index >= 0 && (in & (SCREEN_IN_CONFIRM | SCREEN_IN_Y)))
             me->palette = Select_OnlinePalette(index, 0, 1);
     } else if (!me->locked) {
         int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
@@ -1534,23 +1556,6 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
                 me->colors[me->selected++] = me->palette;
                 me->palette = 0;
             }
-        }
-    }
-    if (np->group.count == 1 && !other->locked) {
-        /* A room with just its owner can still start against bots. */
-        int n = NpGroup_PickCount(np, 1);
-        for (int i = 0; i < n; ++i) {
-            int index = Select_RandomChar();
-            if (i) {
-                other->previous[i-1] = other->fighter;
-                other->colors[i-1] = other->palette;
-            }
-            other->fighter = FighterKey(index);
-            other->palette = Select_OnlinePalette(index, 0, 1);
-        }
-        if (n) {
-            other->selected = n-1;
-            other->locked = 1;
         }
     }
     if (p->remote_key != other->fighter) {
@@ -1581,7 +1586,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
 {
     if (g_game->skip_draw) return 1;
     NpSession *np = Online_Selection();
-    int seat = np->group.count ? np->group.seat : !np->is_host;
+    int seat = PickerSeat(np);
     NpPick me = np->group.count ? np->group.picks[seat] : np->picks[seat];
     int slot = PickSlot(np, seat, me.selected);
     int side = Np_VotesForStage(np->cfg.mode) ? slot & 1 : 0;
@@ -1620,12 +1625,13 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
         me.locked ? "READY - WAITING" : me.palette ? "SELECT COLOR" :
         other.locked ? "OPPONENT READY" : "SELECT FIGHTER";
     int mode = np->cfg.mode;
-    int count = Np_PickerCount(np, mode, seat);
+    int count = np->group.count ? NpGroup_PickCount(np, seat) : Np_PickerCount(np, mode, seat);
     if (np->group.count) {
         int ready = 0;
         for (int i = 0; i < np->group.count; ++i) ready += np->group.picks[i].locked;
         snprintf(label, sizeof(label), "P%d  %s  %d/%d", slot+1,
-                 !me.locked && me.selected ? (np->lineup.control[slot] < 0 ? "CPU FIGHTER" : "NEXT FIGHTER") : status,
+                 !me.locked && np->lineup.control[slot] < 0 ?
+                    (me.palette ? "CPU COLOR" : "SELECT CPU FIGHTER") : status,
                  ready, np->group.count);
     } else if (mode >= NP_ARCADE_2 && !me.locked && np->state == NP_SELECT && !p->error) {
         const char *role = me.selected ? "ALLY CPU" : "YOU";
@@ -1633,7 +1639,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
                  me.palette ? "COLOR" : "FIGHTER");
     } else if (count > 1 && !me.locked)
         snprintf(label, sizeof(label), "P%d  %d OF %d  %s", slot+1, me.selected+1, count,
-                 np->lineup.control[slot] < 0 ? "CPU FIGHTER" : status);
+                 np->lineup.control[slot] < 0 ? (me.palette ? "CPU COLOR" : "SELECT CPU FIGHTER") : status);
     else snprintf(label, sizeof(label), "P%d  %s", slot + 1, status);
     const char *detail = np->state == NP_MISMATCH ? Online_ContentDetail() : "";
     if (MotifUI_SelectionEnabled()) {

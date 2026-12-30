@@ -359,26 +359,33 @@ static void Begin(NpLobby *l, NpSession *s, uint32_t now)
     }
     if (!vs) a->size[1] = Np_TeamSize(l->mode);
 
-    int leader[2] = {-1, -1};
+    int team[8], humans[2] = {0};
+    for (int seat = 0; seat < 8; ++seat) team[seat] = -1;
     for (int i = 0; i < 8; ++i) {
         int id = packed[i];
         if (!id || id == LOBBY_CPU) continue;
-        int seat = dense[id-1], side = Side(l->mode, i);
+        int seat = dense[id-1];
         a->control[i] = a->picker[i] = seat;
-        if (leader[side] < 0) leader[side] = seat;
+        team[seat] = Side(l->mode, i);
+        humans[team[seat]]++;
         used[seat] = 1;
     }
-    /* Let the team's first player pick its bots. Spread excess picks so
-     * every device keeps at most four. A solo host has a virtual CPU picker. */
-    for (int i = 0; i < 8; ++i) {
-        if (packed[i] != LOBBY_CPU) continue;
-        int side = Side(l->mode, i), owner = leader[side];
-        if (owner < 0 || used[owner] >= 4) {
-            owner = count == 1 && (leader[side] < 0 || used[0] == 4);
-            while (used[owner] >= 4) ++owner;
+    /* Each player picks their own fighter first, then shares the team's bots
+     * with teammates. An all-CPU side uses players on the opposite side. */
+    for (int away = 0; away <= 1; ++away) {
+        for (int i = 0; i < 8; ++i) {
+            int side = Side(l->mode, i);
+            if (packed[i] != LOBBY_CPU || (humans[side] == 0) != away) continue;
+            int owner = -1;
+            for (int seat = 0; seat < count; ++seat) {
+                if ((team[seat] != side) != away || used[seat] >= 4) continue;
+                if (owner < 0 || used[seat] < used[owner]) owner = seat;
+            }
+            /* A solo lobby may have more picks than fit in one wire roster. */
+            if (owner < 0) owner = 1;
+            a->picker[i] = owner;
+            a->ordinal[i] = used[owner]++;
         }
-        a->picker[i] = owner;
-        a->ordinal[i] = used[owner]++;
     }
     s->session_id = l->session;
     s->cfg.mode = l->mode;

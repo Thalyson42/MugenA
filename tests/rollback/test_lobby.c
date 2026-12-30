@@ -284,6 +284,23 @@ static void Uneven(int mode, int humans, int left, int right)
     Close();
 }
 
+static void BotPicks(void)
+{
+    Open(0, NP_SIMUL, 8);
+    Open(1, NP_SIMUL, 8);
+    Pump(40);
+    CHECK(Lobby_Join(room, 0) && Lobby_Join(room+1, 0));
+    Pump(30);
+    for (int i = 0; i < 2; ++i) CHECK(Lobby_Bot(room, 0) && Lobby_Bot(room, 1));
+    Play();
+    CHECK(np->lineup.picker[4] == 0 && np->lineup.picker[6] == 1);
+    CHECK(np->lineup.picker[1] == 0 && np->lineup.picker[3] == 1);
+    CHECK(np->lineup.ordinal[4] == 1 && np->lineup.ordinal[6] == 1);
+    CHECK(np->lineup.ordinal[1] == 2 && np->lineup.ordinal[3] == 2);
+    CHECK(Np_PickerCount(np, NP_SIMUL, 0) == 3 && Np_PickerCount(np, NP_SIMUL, 1) == 3);
+    Close();
+}
+
 int main(void)
 {
     CHECK(Lobby_NameValid("Player 01") && !Lobby_NameValid("   ") &&
@@ -294,6 +311,7 @@ int main(void)
     Close();
     Settings();
     Membership();
+    BotPicks();
     Uneven(NP_SIMUL, 2, 1, 2);
     Uneven(NP_TURNS, 3, 2, 4);
     Uneven(NP_TURNS, 2, 1, 4);

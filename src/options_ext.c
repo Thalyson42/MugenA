@@ -31,7 +31,7 @@ void OptionsExt_Clamp(OptionsExt *o)
     o->win_rounds = clampi(o->win_rounds, 0, OPT_WIN_ROUNDS_MAX);
     o->win_rounds_simul = clampi(o->win_rounds_simul, 0, OPT_WIN_ROUNDS_MAX);
     o->win_rounds_turns = clampi(o->win_rounds_turns, 0, OPT_WIN_ROUNDS_MAX);
-    o->audio_ducking = o->audio_ducking != 0;
+    o->audio_ducking = clampi(o->audio_ducking == 1 ? 65 : o->audio_ducking, 0, 100);
     o->msaa = o->msaa >= 8 ? 8 : o->msaa >= 4 ? 4 : o->msaa >= 2 ? 2 : 0;
     o->shaders = o->shaders == 2 || o->shaders == 4 ? o->shaders : 0;
     o->vsync = o->vsync != 0;
@@ -68,7 +68,7 @@ int OptionsExt_Step(OptionsExt *o, int id, int dir, int *stereo, int *panning)
     case OPT_WIN_ROUNDS_TURNS: return o->win_rounds_turns = clampi(o->win_rounds_turns + dir, 0, OPT_WIN_ROUNDS_MAX);
     case OPT_VS_LOADING: return o->vs_loading = step_toggle(o->vs_loading, dir);
     case OPT_TURNS_LOADING: return o->turns_loading = step_toggle(o->turns_loading, dir);
-    case OPT_AUDIO_DUCKING: return o->audio_ducking = step_toggle(o->audio_ducking, dir);
+    case OPT_AUDIO_DUCKING: return o->audio_ducking = clampi(o->audio_ducking + 5*dir, 0, 100);
     case OPT_SHADERS: return o->shaders = 2 * clampi(o->shaders / 2 + dir, 0, 2);
     case OPT_VSYNC: return o->vsync = step_toggle(o->vsync, dir);
     case OPT_STEREO_EFFECTS:
@@ -107,6 +107,10 @@ const char *OptionsExt_Text(int id, int value, char *text, int size)
         if (value == 0) snprintf(text, size, "Off");
         else snprintf(text, size, "%dx", value);
         break;
+    case OPT_AUDIO_DUCKING:
+        if (value) snprintf(text, size, "%d%%", value);
+        else snprintf(text, size, "Off");
+        break;
     case OPT_PANNING_RANGE:
         snprintf(text, size, "%d", value);
         break;
@@ -123,6 +127,7 @@ int OptionsExt_Level(int id, int value)
     case OPT_WIN_ROUNDS:
     case OPT_WIN_ROUNDS_SIMUL:
     case OPT_WIN_ROUNDS_TURNS: return value * 20 / OPT_WIN_ROUNDS_MAX;
+    case OPT_AUDIO_DUCKING: return value / 5;
     case OPT_PANNING_RANGE: return (value - OPT_PANNING_MIN) * 20 / (OPT_PANNING_MAX - OPT_PANNING_MIN);
     case OPT_SHADERS: return clampi(value, 0, 4) * 5;
     case OPT_MSAA: return value >= 8 ? 20 : value >= 4 ? 13 : value >= 2 ? 7 : 0;
@@ -148,13 +153,14 @@ void Duck_Trigger(DuckState *d, int enabled)
     if (enabled) d->hold = DUCK_HOLD_TICKS;
 }
 
-double Duck_Step(DuckState *d, int enabled)
+double Duck_Step(DuckState *d, int percent)
 {
-    if (!enabled) d->hold = 0;
+    double floor = (100 - clampi(percent, 0, 100)) / 100.0;
+    if (!percent) d->hold = 0;
     if (d->hold > 0) {
         d->hold--;
         d->gain -= DUCK_FADE_DOWN;
-        if (d->gain < DUCK_GAIN) d->gain = DUCK_GAIN;
+        if (d->gain < floor) d->gain = floor;
     } else {
         d->gain += DUCK_FADE_UP;
         if (d->gain > 1.0) d->gain = 1.0;

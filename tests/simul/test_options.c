@@ -14,7 +14,7 @@ static void defaults_and_clamp(void)
     o.win_rounds = 99; o.win_rounds_simul = -4; o.win_rounds_turns = 5; o.msaa = 3; o.vsync = 7; o.audio_ducking = -1;
     OptionsExt_Clamp(&o);
     CHECK(o.win_rounds == OPT_WIN_ROUNDS_MAX && o.win_rounds_simul == 0 && o.win_rounds_turns == 5);
-    CHECK(o.msaa == 2 && o.vsync == 1 && o.audio_ducking == 1);
+    CHECK(o.msaa == 2 && o.vsync == 1 && o.audio_ducking == 0);
     o.msaa = 100;
     OptionsExt_Clamp(&o);
     CHECK(o.msaa == 8);
@@ -76,21 +76,25 @@ static void ducking(void)
 {
     DuckState d;
     Duck_Reset(&d);
-    CHECK(Duck_Step(&d, 1) == 1.0 && d.hold == 0);          /* nothing played: BGM untouched */
+    CHECK(Duck_Step(&d, 65) == 1.0 && d.hold == 0);          /* nothing played: BGM untouched */
     Duck_Trigger(&d, 0);
     CHECK(d.hold == 0);                                     /* off: a voice does not duck */
-    Duck_Trigger(&d, 1);
+    Duck_Trigger(&d, 65);
     double g = 1.0;
-    for (int i = 0; i < 10; i++) g = Duck_Step(&d, 1);
+    for (int i = 0; i < 10; i++) g = Duck_Step(&d, 65);
     CHECK(g == DUCK_GAIN);                                  /* reached the floor, never below */
-    for (int i = 0; i < DUCK_HOLD_TICKS; i++) g = Duck_Step(&d, 1);
+    for (int i = 0; i < DUCK_HOLD_TICKS; i++) g = Duck_Step(&d, 65);
     CHECK(d.hold == 0 && g > DUCK_GAIN);                    /* released: the BGM comes back */
-    for (int i = 0; i < 200; i++) g = Duck_Step(&d, 1);
+    for (int i = 0; i < 200; i++) g = Duck_Step(&d, 65);
     CHECK(g == 1.0);
-    Duck_Trigger(&d, 1);
-    Duck_Step(&d, 1);
+    Duck_Trigger(&d, 65);
+    Duck_Step(&d, 65);
     Duck_Step(&d, 0);                                       /* option turned off mid-voice */
     CHECK(d.hold == 0);
+    Duck_Reset(&d);
+    Duck_Trigger(&d, 25);
+    for (int i = 0; i < 10; i++) g = Duck_Step(&d, 25);
+    CHECK(g == .75);
     Duck_Reset(&d);
     CHECK(d.gain == 1.0);
 }

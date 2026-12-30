@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 25
+#define NP_PROTO_VERSION 26
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 

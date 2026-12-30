@@ -64,7 +64,7 @@ typedef struct { double gain; int hold; } DuckState;
 void Duck_Reset(DuckState *d);
 void Duck_Trigger(DuckState *d, int enabled);
 /* Returns the new gain (1.0 = untouched BGM). */
-double Duck_Step(DuckState *d, int enabled);
+double Duck_Step(DuckState *d, int percent);
 
 extern DuckState g_duck;
 /* Engine glue (options_ext.c): voice started / per tick / match end. */

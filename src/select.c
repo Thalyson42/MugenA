@@ -1554,6 +1554,11 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                 old_row = cur->row;
                 sel = Charsel_MoveCursor(screen->input, screen->input_side, &cur->col, &cur->row,
                                          swap ? 1 - side : side);
+                int random = screen->input_side == (swap ? 1 - side : side) &&
+                             (screen->input & SCREEN_IN_Y) && Select_PlayableTotal() > 0;
+                if (random && Select_FindCell(Select_RandomChar(), &cur->col, &cur->row)) {
+                    sel = 0;
+                }
                 if (sel == -1) {
                     if (cur->auto_timer == 0) {
                         sel = Random_Next() % 12;
@@ -1587,7 +1592,7 @@ int Charsel_Update(ScreenLoop *screen, CharselState *st)
                                 extras.variant[side]++;
                                 Select_PlaySnd(&info->cursor_move_snd[0][side], &info->cursor_move_snd[1][side], -1);
                             }
-                            int idx = SelectVariant(cfg, base, screen->ticks, extras.variant[side], g_selectCells);
+                            int idx = random ? base : SelectVariant(cfg, base, screen->ticks, extras.variant[side], g_selectCells);
                             cur->sel_col = idx % g_selectColumns;
                             cur->sel_row = idx / g_selectColumns;
                         } else {
@@ -2748,8 +2753,8 @@ int StageSelect_Move(int *stage, unsigned int input, int input_side, int side)
             s = g->stage_count - 1;
         }
     }
-    *stage = s;
-    return (input & SCREEN_IN_BUTTONS) != 0;
+    *stage = input & SCREEN_IN_Y ? -1 : s;
+    return (input & (SCREEN_IN_BUTTONS | SCREEN_IN_Y)) != 0;
 }
 
 /*
