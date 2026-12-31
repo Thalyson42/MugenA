@@ -389,7 +389,11 @@ static void Publish(int mode)
 void EosRoom_Sync(NpLobby *l, uint32_t now)
 {
     l->kick = KickPeer;
-    if (l->phase == LOBBY_PLAY) room.frozen = 1;
+    int frozen = l->phase == LOBBY_PLAY || l->phase == LOBBY_STARTING;
+    if (room.frozen != frozen) {
+        room.frozen = frozen;
+        room.advertised = 0;
+    }
     if (room.departed & 1) l->phase = room.kicked ? LOBBY_KICKED : LOBBY_CLOSED;
     for (int i = 1; i < RB_MAX_PLAYERS; ++i) {
         if (room.departed & (1u << i)) {

@@ -101,10 +101,12 @@ static int Decode(NpPick *p, const uint8_t *b, int count)
 int NpGroup_Assemble(NpSession *s)
 {
     NpGroup *g = &s->group;
-    if (!g->count || !NpGroup_Locked(s)) return 0;
+    if (!g->count || !NpGroup_Locked(s) || !Np_SelectionColorsValid(s)) return 0;
     for (int i = 0; i < g->count; ++i)
         if ((Np_VotesForStage(s->cfg.mode) && !g->picks[i].vote) ||
             g->picks[i].selected + 1 != NpGroup_PickCount(s, i)) return 0;
+    if (g->count == 1 && NpGroup_PickCount(s, 1) &&
+        g->picks[1].selected + 1 != NpGroup_PickCount(s, 1)) return 0;
     int used[8] = {0};
     uint32_t vote = g->picks[s->cfg.seed % g->count].vote;
     memset(s->picks, 0, sizeof(s->picks));
@@ -132,15 +134,21 @@ static void Restart(NpSession *s, uint32_t now)
 {
     NpGroup *g = &s->group;
     int select = s->reselect;
+    NpPick saved[8];
+    if (s->reselect_mask) memcpy(saved, g->picks, sizeof(saved));
     *g = (NpGroup){ .routes = g->routes, .count = g->count, .seat = g->seat,
                     .members = Full(g), .sent = now - 100 };
     for (int i = 0; i < g->count; ++i) g->last[i] = now;
+    if (s->reselect_mask) {
+        memcpy(g->picks, saved, sizeof(saved));
+        for (int i = 0; i < 8; ++i) g->picks[i].vote = 0;
+    }
     s->session_id = Next(s->session_id);
     s->cfg.seed = s->cfg.seed * 1664525u + 1013904223u;
     s->accepted = s->peer_accepted = s->peer_ts_valid = s->reselect = s->stalled = 0;
     s->resyncing = s->transferring = s->recovery_wait_frame = 0;
     s->last_cp_checked = -1;
-    s->next_match_hash = 0;
+    s->next_match_hash = s->vote_begin = 0;
     s->state = select ? NP_SELECT : NP_PLAYING;
 }
 
@@ -256,6 +264,8 @@ static void SendTo(NpSession *s, int dest, int kind, uint32_t now)
     int n = Begin(s, dest, kind, now, b);
     if (kind == PICK) {
         if (s->is_host) {
+            /* A new match ID and this seat mask drive the guest back to its saved picker. */
+            if (s->lineup.active) b[11] = s->reselect_mask;
             for (int i = 0; i < g->count; ++i, n += PICK_BYTES) Encode(b+n, &g->picks[i]);
         } else { Encode(b+n, &g->picks[g->seat]); n += PICK_BYTES; }
     } else if (kind == CONFIG) {
@@ -263,7 +273,7 @@ static void SendTo(NpSession *s, int dest, int kind, uint32_t now)
         n += Np_PackConfig(&s->cfg, b+n);
     } else if (kind == INPUT) n += WriteInputs(s, dest, b+n);
     else if (kind == VOTE) {
-        b[n++] = s->accepted;
+        b[n++] = s->lineup.active ? s->result_votes[g->seat] : s->accepted;
         b[n++] = s->reselect;
         Put(b+n, s->next_match_hash); n += 4;
     } else if (kind == ERROR) {
@@ -530,8 +540,20 @@ static void Packet(NpSession *s, int from, const uint8_t *b, int n, uint32_t now
         b[8] != (s->is_host ? from : g->seat) || b[9] != g->count || b[10] != s->cfg.mode ||
         (s->is_host && !(g->members & bit))) return;
     int kind = b[3];
-    if (!s->is_host && s->state == NP_REMATCH && s->accepted && Get(b+4) == Next(s->session_id) &&
-        kind == (s->reselect ? PICK : START)) Restart(s, now);
+    if (!s->is_host && s->state == NP_REMATCH && s->accepted && Get(b+4) == Next(s->session_id)) {
+        if (s->lineup.active) {
+            if (s->result_votes[g->seat] <= NP_RESULT_CHARACTERS && Np_VotesForStage(s->cfg.mode) &&
+                kind == PICK && n == HEADER + PICK_BYTES*g->count && b[11] && !(b[11] & ~Full(g))) {
+                s->reselect = 1;
+                s->reselect_mask = b[11];
+                Restart(s, now);
+            } else if (kind == START && s->result_votes[g->seat] == NP_RESULT_CONTINUE) {
+                Restart(s, now);
+            }
+        } else if (kind == (s->reselect ? PICK : START)) {
+            Restart(s, now);
+        }
+    }
     if (Get(b+4) != s->session_id) return;
     const uint8_t *p = b+HEADER;
     n -= HEADER;
@@ -562,6 +584,7 @@ static void Packet(NpSession *s, int from, const uint8_t *b, int n, uint32_t now
             g->seen[from] = 0;
             return;
         }
+        if (s->is_host && s->lineup.active && s->state == NP_REMATCH) s->result_depart |= bit;
         s->state = NP_DISCONNECTED;
         s->disc_reason = NP_DISC_PEER_LEFT;
     } else if (kind == ERROR && n == 8) {
@@ -595,7 +618,10 @@ static void Packet(NpSession *s, int from, const uint8_t *b, int n, uint32_t now
         if (s->state == NP_PLAYING && s->is_host && s->rb && s->rb->finished &&
             s->rb->finished(s->rb->cb.user)) g->ack[from] = s->rb->frame;
         if (s->state == NP_REMATCH) {
-            if (p[1] != s->reselect || Get(p+2) != s->next_match_hash) {
+            if (s->lineup.active) {
+                Np_RecordResultVote(s, from, p[0], Get(p+2));
+                if (s->result_votes[from]) g->votes |= bit;
+            } else if (p[1] != s->reselect || Get(p+2) != s->next_match_hash) {
                 s->mismatch = NP_MM_RULES;
                 s->state = NP_MISMATCH;
             } else if (p[0]) g->votes |= bit;
@@ -644,6 +670,8 @@ void NpGroup_Update(NpSession *s, uint32_t now)
             g->routes.forget(s->tr.user, i);
             continue;
         }
+        if (s->is_host && s->lineup.active && s->state == NP_REMATCH && elapsed > NP_VOTE_TIMEOUT_MS)
+            s->result_depart |= 1u << i;
         if (elapsed > silence) silence = elapsed;
         if (g->ping[i] > s->stats.rtt_ms) s->stats.rtt_ms = g->ping[i];
         /* Only the host compares: a guest's mismatch starts a recovery that the host drives. */
@@ -681,7 +709,17 @@ void NpGroup_Update(NpSession *s, uint32_t now)
     if (s->state == NP_CONNECTING && s->is_host && g->ready == others) s->state = NP_PLAYING;
     if (s->state == NP_REMATCH) {
         s->peer_accepted = g->votes == others;
-        if (s->is_host && s->peer_accepted && s->accepted) Restart(s, now);
+        if (s->lineup.active) {
+            int decision = s->is_host ? Np_ResultDecision(s, g->count) : NP_RESULT_WAIT;
+            if (decision == NP_RESULT_LOBBY ||
+                (decision == NP_RESULT_CONTINUE && s->result_mismatch) ||
+                silence > NP_VOTE_TIMEOUT_MS) {
+                s->state = NP_DISCONNECTED;
+            } else if (decision != NP_RESULT_WAIT) {
+                s->reselect = decision == NP_RESULT_CHARACTERS;
+                Restart(s, now);
+            }
+        } else if (s->is_host && s->peer_accepted && s->accepted) Restart(s, now);
         else if (now - s->vote_begin >= NP_REMATCH_MS) s->state = NP_DISCONNECTED;
     }
     if ((s->state == NP_SELECT || s->state == NP_CONNECTING || s->state == NP_HOST_WAITING) &&
@@ -705,6 +743,9 @@ void NpGroup_Update(NpSession *s, uint32_t now)
         kind = INPUT;
         break;
     case NP_REMATCH: kind = VOTE; break;
+    case NP_DISCONNECTED:
+        if (s->lineup.active && s->vote_begin) return; /* the lobby sends the return snapshot */
+        kind = LEAVE; break;
     case NP_MISMATCH: case NP_DESYNC: kind = ERROR; break;
     default: kind = LEAVE; break;
     }

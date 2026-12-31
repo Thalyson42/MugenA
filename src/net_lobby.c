@@ -302,6 +302,71 @@ static void ReceiveSnapshot(NpLobby *l, const uint8_t *b, int n, uint32_t now)
     *l = next;
 }
 
+static int GuestSend(void *user, const void *buf, int n)
+{
+    NpLobby *l = user;
+    return l->tr.send(l->tr.user, buf, n);
+}
+
+static int GuestRecv(void *user, void *buf, int max)
+{
+    NpLobby *l = user;
+    for (int k = 0; k < 32; ++k) {
+        int n = l->tr.recv(l->tr.user, buf, max);
+        if (n <= 0) return n;
+        const uint8_t *p = buf;
+        if (n < 13 || p[0] != 'M' || p[1] != 'L' || p[2] != NP_PROTO_VERSION) return n;
+        /* The next lobby snapshot can already contain a new launch if the
+         * open snapshot was lost. The old launch is never accepted here. */
+        if (l->phase == LOBBY_PLAY &&
+            (p[3] == REJECT || (n == SNAP_BYTES && p[3] == SNAPSHOT && Get(p+16) != l->launch))) {
+            ReceiveSnapshot(l, p, n, l->last[0]);
+            if (l->phase != LOBBY_PLAY) return 0;
+        }
+    }
+    return 0;
+}
+
+int Lobby_WaitForReturn(NpLobby *l, uint32_t now)
+{
+    uint8_t buf[NP_MAX_PACKET];
+    if (l->host) return l->phase == LOBBY_OPEN;
+    for (int i = 0; i < 32 && l->phase == LOBBY_PLAY; ++i)
+        if (GuestRecv(l, buf, sizeof(buf)) <= 0) break;
+    if (l->phase >= LOBBY_PLAY) return 0;
+    l->last[0] = now;
+    l->sent = now - 100;
+    return 1;
+}
+
+void Lobby_Reopen(NpLobby *l, NpSession *s, uint32_t now)
+{
+    if (l->host) {
+        for (int i = 1; i < 8 && l->route[i]; ++i) {
+            if (!(s->result_depart & (1u << i))) continue;
+            int id = l->route[i];
+            if (s->result_votes[i] == NP_RESULT_MENU)
+                Reject(l, id, l->nonce[id], LOBBY_CLOSED);
+            else if (l->kick) l->kick(id);
+            Lobby_Depart(l, id);
+        }
+        l->phase = LOBBY_OPEN;
+        l->launch = 0;
+        if (s->result_votes[0] == NP_RESULT_MENU) Lobby_Join(l, -1);
+        memset(l->ack, 0, sizeof(l->ack));
+    }
+    memset(l->route, 0, sizeof(l->route));
+    for (int i = 0; i < 8; ++i) l->last[i] = now;
+    l->sent = now - 100;
+    s->state = NP_IDLE;
+}
+
+static uint32_t MatchId(const NpLobby *l)
+{
+    uint32_t id = l->session + 0x9e3779b9u * l->launch;
+    return id ? id : 1;
+}
+
 /* Compact sparse transport routes once, without reassigning the host or
  * disturbing sockets. The normal two-peer protocol retains resync and DLY. */
 static int RoutedSend(void *user, int seat, const void *buf, int n)
@@ -340,6 +405,18 @@ static int Network(void *u)
 
 static void Begin(NpLobby *l, NpSession *s, uint32_t now)
 {
+    NpMatchConfig cfg = s->cfg, local = s->local;
+    NpProbeFn probe = s->probe;
+    void *probe_user = s->probe_user;
+    NpTransport transport = l->host ?
+        (NpTransport){l, PairSend, PairRecv, l->tr.connection_type ? Network : NULL} :
+        (NpTransport){l, GuestSend, GuestRecv, l->tr.connection_type ? Network : NULL};
+    Np_Init(s, &transport, l->host);
+    s->cfg = cfg;
+    s->local = local;
+    s->probe = probe;
+    s->probe_user = probe_user;
+    s->selection = 1;
     int dense[8] = {0}, count = 0, used[8] = {0};
     for (int i = 0; i < 8; ++i) {
         if (!l->name[i][0]) continue;
@@ -387,7 +464,8 @@ static void Begin(NpLobby *l, NpSession *s, uint32_t now)
             a->ordinal[i] = used[owner]++;
         }
     }
-    s->session_id = l->session;
+    s->session_id = MatchId(l);
+    if (l->host) s->cfg.seed = s->session_id;
     s->cfg.mode = l->mode;
     s->cfg.logical_width = l->width;
     s->auto_delay = l->host && l->delay < 0;
@@ -395,7 +473,6 @@ static void Begin(NpLobby *l, NpSession *s, uint32_t now)
     s->state = NP_SELECT;
     s->peer_rematch_delay = s->clock_init = 1;
     s->last_recv_ms = s->start_ms = now;
-    if (l->host) s->tr = (NpTransport){l, PairSend, PairRecv, l->tr.connection_type ? Network : NULL};
     if (count != 2) {
         s->group = (NpGroup){ .count = count, .seat = dense[l->me],
             .members = (1u << count)-1, .routes = { RoutedSend, RoutedRecv, NULL } };
@@ -415,7 +492,7 @@ void Lobby_Update(NpLobby *l, NpSession *s, uint32_t now)
         if (n < 8 || b[0] != 'M' || b[2] != NP_PROTO_VERSION) continue;
         /* A repeated selection packet is the commit after all clients
          * acknowledged the same frozen lineup. The next carries live picks. */
-        if (!l->host && l->launch && Get(b+4) == l->session &&
+        if (!l->host && l->launch && Get(b+4) == MatchId(l) &&
             (b[1] == 'G' || b[1] == 'A')) { Begin(l, s, now); return; }
         if (b[1] != 'L') continue;
         if (l->host && from == RB_MAX_PLAYERS && n == LOBBY_REQUEST_BYTES && b[3] == JOIN)

@@ -46,4 +46,6 @@ void Lobby_Leave(NpLobby *l);
 int Lobby_Ready(const NpLobby *l);
 int Lobby_Start(NpLobby *l);
 void Lobby_Update(NpLobby *l, NpSession *s, uint32_t now);
+void Lobby_Reopen(NpLobby *l, NpSession *s, uint32_t now);
+int Lobby_WaitForReturn(NpLobby *l, uint32_t now);
 #endif

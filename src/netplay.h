@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 26
+#define NP_PROTO_VERSION 27
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
@@ -133,6 +133,10 @@ typedef enum NpState {
     NP_REMATCH,             /* waiting for votes after a completed match */
     NP_DESYNC               /* state hashes differ, see desync_frame */
 } NpState;
+
+typedef enum NpResultChoice {
+    NP_RESULT_WAIT = 0, NP_RESULT_CONTINUE, NP_RESULT_CHARACTERS, NP_RESULT_LOBBY, NP_RESULT_MENU
+} NpResultChoice;
 
 typedef enum NpDiscReason {
     NP_DISC_NONE = 0, NP_DISC_TIMEOUT, NP_DISC_PEER_LEFT, NP_DISC_LOCAL
@@ -289,7 +293,9 @@ typedef struct NpSession {
     int report_valid;
     uint32_t vote_begin, vote_sent, previous_id;
     int accepted, peer_present, peer_accepted;
-    int reselect;               /* both players accepted a fresh campaign roster */
+    int reselect;               /* restart in the picker */
+    uint8_t result_votes[8], result_mismatch;
+    unsigned result_depart, reselect_mask; /* dense seats leaving the room or changing fighters */
     uint32_t next_match_hash; /* campaign opponents, progress, stage and remaining life */
     uint8_t final_input[NP_MAX_PACKET];
     int final_len;
@@ -361,6 +367,10 @@ void Np_CommitSelection(NpSession *s, uint32_t now);
 void Np_Update(NpSession *s, uint32_t now_ms);
 int Np_ShouldPace(NpSession *s);
 int Np_BeginRematch(NpSession *s, uint32_t now);
+void Np_RecordResultVote(NpSession *s, int seat, int choice, uint32_t hash);
+int Np_ResultDecision(NpSession *s, int seats);
+unsigned Np_UsedPalettes(const NpSession *s, int seat, int ordinal, uint32_t fighter, int earlier_only);
+int Np_SelectionColorsValid(const NpSession *s);
 void Np_Close(NpSession *s);
 
 uint32_t Np_CompareConfig(const NpMatchConfig *host, const NpMatchConfig *local);

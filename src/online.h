@@ -55,7 +55,9 @@ int Online_Active(void);
 int OnlineMenu_Run(void);
 int OnlineRematch_Run(void);
 int Online_BeginRematch(void);
-int Online_RematchPoll(int accept, int *peer, int *seconds);
+int Online_RematchPoll(int choice);
+void Online_LobbyBackground(void);
+int Online_CoopActive(void);
 extern int g_onlineQuickVs;                 /* quick VS uses the two local roster indices from selection */
 void Online_PrepareMatch(void);             /* shared frame and RNG state before loading assets */
 int Online_WaitingForPeer(void);

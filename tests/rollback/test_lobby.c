@@ -116,7 +116,19 @@ static void Inputs(int humans)
         uint32_t hash;
         CHECK(rb[i].confirmed >= 95 && Rb_FrameHash(&rb[i],95,&hash) && hash == reference);
         Rb_Free(&rb[i]);
+        np[i].rb = NULL;
     }
+}
+
+static void CommitPicks(void)
+{
+    Pump(50);
+    CHECK(np->group.count ? NpGroup_Assemble(np) : Np_CanCommitSelection(np));
+    Np_CommitSelection(np, now);
+    Pump(60);
+    for (int i = 0; i < 9; ++i)
+        if (sock[i] && room[i].phase == LOBBY_PLAY) CHECK(np[i].state == NP_PLAYING);
+    Inputs(Lobby_Count(room));
 }
 
 static void Play(void)
@@ -150,13 +162,7 @@ static void Play(void)
             if (Np_VotesForStage(s->cfg.mode)) p->vote = 33;
         }
     }
-    Pump(50);
-    CHECK(np->group.count ? NpGroup_Assemble(np) : Np_CanCommitSelection(np));
-    Np_CommitSelection(np, now);
-    Pump(60);
-    for (int i = 0; i < 9; ++i)
-        if (sock[i] && room[i].phase == LOBBY_PLAY) CHECK(np[i].state == NP_PLAYING);
-    Inputs(humans);
+    CommitPicks();
 }
 
 static void Settings(void)
@@ -298,6 +304,156 @@ static void BotPicks(void)
     CHECK(np->lineup.ordinal[4] == 1 && np->lineup.ordinal[6] == 1);
     CHECK(np->lineup.ordinal[1] == 2 && np->lineup.ordinal[3] == 2);
     CHECK(Np_PickerCount(np, NP_SIMUL, 0) == 3 && Np_PickerCount(np, NP_SIMUL, 1) == 3);
+    /* An earlier pick also reserves its color for the same player's bot. */
+    CHECK(Np_UsedPalettes(np, 0, 1, np->picks[0].previous[0], 0) == 1);
+    Close();
+}
+
+static NpPick *OwnPick(int i)
+{
+    NpSession *s = &np[i];
+    return s->group.count ? &s->group.picks[s->group.seat] : &s->picks[!!i];
+}
+
+static void Vote(int i, int choice)
+{
+    NpSession *s = &np[i];
+    int seat = s->group.count ? s->group.seat : !!i;
+    Np_RecordResultVote(s, seat, choice, s->next_match_hash);
+    s->accepted = 1;
+}
+
+static void Results(int count)
+{
+    for (int i = 0; i < count; ++i) {
+        CHECK(Np_BeginRematch(&np[i], now));
+        if (!Np_VotesForStage(np[i].cfg.mode)) np[i].next_match_hash = 123;
+    }
+}
+
+static void FinishReturn(int count)
+{
+    CHECK(np->state == NP_DISCONNECTED);
+    Lobby_Reopen(room, np, now);
+    for (int k = 0; k < 60; ++k) {
+        Pump(1);
+        for (int i = 1; i < count; ++i) {
+            if (sock[i] && np[i].state != NP_IDLE && Lobby_WaitForReturn(&room[i], now))
+                Lobby_Reopen(&room[i], &np[i], now);
+        }
+    }
+}
+
+static void RematchChoices(int count)
+{
+    int mode = count == 2 ? NP_SINGLE : NP_SIMUL;
+    for (int i = 0; i < count; ++i) Open(i, mode, Np_LobbySeats(mode));
+    Pump(40);
+    for (int i = 0; i < count; ++i) CHECK(Lobby_Join(&room[i], i & 1));
+    if (count == 1) CHECK(Lobby_Bot(room, 1));
+    Pump(30);
+    Play();
+
+    uint32_t id = np->session_id, code = room->session, keys[8];
+    int changer = count - 1;
+    for (int i = 0; i < count; ++i) keys[i] = OwnPick(i)->fighter;
+    Results(count);
+    for (int i = 0; i < changer; ++i) Vote(i, NP_RESULT_CONTINUE);
+    Pump(60);
+    CHECK(np->state == NP_REMATCH);
+    Vote(changer, NP_RESULT_CHARACTERS);
+    Pump(60);
+    for (int i = 0; i < count; ++i) {
+        CHECK(np[i].state == NP_SELECT && np[i].session_id == id + 1);
+        CHECK(np[i].reselect_mask == (1u << changer));
+        CHECK(OwnPick(i)->locked && OwnPick(i)->fighter == keys[i] && !OwnPick(i)->vote);
+        OwnPick(i)->vote = 33;
+    }
+
+    /* An identical character/color lock cannot commit, even if both sides
+       voted for a stage before observing the other's lock. */
+    if (count > 1) {
+        NpPick *own = OwnPick(changer);
+        own->fighter = keys[0];
+        CHECK(!OwnPick(0)->selected && !own->selected);
+        Pump(50);
+        CHECK(!Np_SelectionColorsValid(np));
+        CHECK(!(np->group.count ? NpGroup_Assemble(np) : Np_CanCommitSelection(np)));
+        CHECK(Np_UsedPalettes(np, changer, 0, keys[0], 1) == 1);
+        own->palette = 2;
+        Pump(50);
+        CHECK(Np_SelectionColorsValid(np));
+    }
+    CommitPicks();
+    Results(count);
+    Vote(changer, NP_RESULT_LOBBY);
+    Pump(35);
+    FinishReturn(count);
+    for (int i = 0; i < count; ++i)
+        CHECK(room[i].phase == LOBBY_OPEN && room[i].session == code && Lobby_Count(&room[i]) == count);
+    Play();
+    CHECK(np->session_id != id && np->session_id != id + 1);
+
+    if (count == 2) {
+        /* Drop the open state entirely and let the new launch tell the
+           guest the room returned. The previous match ID stays retired. */
+        Results(count);
+        Vote(0, NP_RESULT_LOBBY);
+        Pump(10);
+        CHECK(np->state == NP_DISCONNECTED);
+        Lobby_Reopen(room, np, now);
+        CHECK(Lobby_Start(room));
+        Pump(60);
+        CHECK(room[1].phase == LOBBY_PLAY && np[1].state == NP_SELECT);
+        for (int i = 0; i < 2; ++i)
+            *OwnPick(i) = (NpPick){ .fighter = 100+i, .palette = 1, .locked = 1, .vote = 33 };
+        CommitPicks();
+    }
+
+    if (count > 1) {
+        Results(count);
+        Vote(changer, NP_RESULT_MENU);
+        Pump(35);
+        FinishReturn(count);
+        CHECK(Lobby_Count(room) == count-1);
+        CHECK(room[changer].phase == LOBBY_CLOSED);
+        if (count > 2) {
+            NpUdp_Close(sock[changer]);
+            sock[changer] = NULL;
+            Play();
+            Results(count - 1);
+            Vote(0, NP_RESULT_MENU);
+            Pump(35);
+            FinishReturn(count - 1);
+            CHECK(Lobby_Team(room, 0) == -1 && Lobby_Count(room) == count-1);
+            CHECK(room[1].phase == LOBBY_OPEN && room[1].session == code);
+        }
+    }
+    Close();
+}
+
+static void CoopResultDisconnect(void)
+{
+    for (int i = 0; i < 3; ++i) Open(i, NP_SURVIVAL_2, 4);
+    Pump(40);
+    for (int i = 0; i < 3; ++i) CHECK(Lobby_Join(&room[i], 0));
+    Pump(30);
+    Play();
+    Results(3);
+    Vote(0, NP_RESULT_CONTINUE);
+    Vote(1, NP_RESULT_CONTINUE);
+    Pump(60);
+    CHECK(np->state == NP_REMATCH);
+    Vote(2, NP_RESULT_CONTINUE);
+    Pump(60);
+    for (int i = 0; i < 3; ++i) CHECK(np[i].state == NP_PLAYING);
+    Inputs(3);
+    Results(3);
+    NpUdp_Close(sock[2]);
+    sock[2] = NULL;
+    Pump(210);
+    FinishReturn(3);
+    CHECK(Lobby_Count(room) == 2 && Lobby_Count(room+1) == 2 && room[1].phase == LOBBY_OPEN);
     Close();
 }
 
@@ -312,6 +468,10 @@ int main(void)
     Settings();
     Membership();
     BotPicks();
+    RematchChoices(1);
+    RematchChoices(2);
+    RematchChoices(3);
+    CoopResultDisconnect();
     Uneven(NP_SIMUL, 2, 1, 2);
     Uneven(NP_TURNS, 3, 2, 4);
     Uneven(NP_TURNS, 2, 1, 4);

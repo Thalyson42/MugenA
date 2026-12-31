@@ -775,16 +775,22 @@ int Online_BeginRematch(void)
     return s_on.np_ready && !s_on.snapshot_error && Np_BeginRematch(&s_on.np, Now());
 }
 
-int Online_RematchPoll(int accept, int *peer, int *seconds)
+int Online_CoopActive(void)
+{
+    return Online_Active() && !Np_VotesForStage(s_on.np.cfg.mode);
+}
+
+int Online_RematchPoll(int choice)
 {
     NpSession *np = &s_on.np;
     uint32_t now = Now();
-    if (np->state == NP_REMATCH && accept) np->accepted = 1;
+    if (np->state == NP_REMATCH && choice) {
+        int seat = np->group.count ? np->group.seat : !np->is_host;
+        Np_RecordResultVote(np, seat, choice, np->next_match_hash);
+        np->accepted = np->result_votes[seat] != NP_RESULT_WAIT;
+    }
     Np_Update(np, now);
-    if (np->state == NP_REMATCH) {
-        *peer = np->peer_accepted;
-        *seconds = (int)((NP_REMATCH_MS - (now - np->vote_begin) + 999) / 1000);
-    } else if (np->state == NP_DESYNC) {
+    if (np->state == NP_DESYNC) {
         LogDesync();
         error_time = now;
         snprintf(last_error, sizeof(last_error), "ONLINE DESYNC - FRAME %d", np->desync_frame);

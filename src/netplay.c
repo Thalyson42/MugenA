@@ -305,9 +305,45 @@ int Np_BeginRematch(NpSession *s, uint32_t now)
 {
     if (s->resyncing || s->state != NP_PLAYING || s->rb || !s->peer_ts_valid) return 0;
     s->state = NP_REMATCH;
+    s->accepted = s->peer_accepted = s->peer_present = s->reselect = 0;
+    memset(s->result_votes, 0, sizeof(s->result_votes));
+    s->result_depart = s->reselect_mask = s->result_mismatch = 0;
+    s->next_match_hash = 0;
+    if (s->group.count) {
+        s->group.votes = 0;
+        for (int i = 0; i < s->group.count; ++i) s->group.last[i] = now;
+    }
     s->vote_begin = s->last_recv_ms = now;
     s->vote_sent = now - NP_RESEND_MS;
     return 1;
+}
+
+/* A vote is final for this match. Only the host runs the collective decision. */
+void Np_RecordResultVote(NpSession *s, int seat, int choice, uint32_t hash)
+{
+    if (seat < 0 || seat >= 8 || choice < NP_RESULT_CONTINUE || choice > NP_RESULT_MENU ||
+        s->result_votes[seat]) return;
+    if (choice == NP_RESULT_CHARACTERS && !Np_VotesForStage(s->cfg.mode)) return;
+    s->result_votes[seat] = choice;
+    if (choice == NP_RESULT_CONTINUE && !Np_VotesForStage(s->cfg.mode) &&
+        (!hash || hash != s->next_match_hash)) s->result_mismatch = 1;
+}
+
+int Np_ResultDecision(NpSession *s, int seats)
+{
+    int ready = 0, leave = 0;
+    unsigned change = 0;
+    for (int i = 0; i < seats; ++i) {
+        int vote = s->result_votes[i];
+        ready += vote != NP_RESULT_WAIT;
+        leave |= vote >= NP_RESULT_LOBBY;
+        if (vote == NP_RESULT_CHARACTERS) change |= 1u << i;
+        if (vote == NP_RESULT_MENU && i) s->result_depart |= 1u << i;
+    }
+    if (leave || s->result_depart) return NP_RESULT_LOBBY;
+    if (ready != seats) return NP_RESULT_WAIT;
+    s->reselect_mask = change;
+    return change ? NP_RESULT_CHARACTERS : NP_RESULT_CONTINUE;
 }
 
 static uint32_t NextId(uint32_t id) { return id == UINT32_MAX ? 1 : id + 1; }
@@ -318,7 +354,7 @@ static void Restart(NpSession *s, uint32_t now)
 {
     NpLineup lineup = s->lineup;
     NpTransport tr = s->tr;
-    NpMatchConfig cfg = s->cfg;
+    NpMatchConfig cfg = s->cfg, local = s->local;
     uint32_t old = s->session_id;
     int auto_delay = s->auto_delay, capable = s->peer_rematch_delay;
     NpProbeFn probe = s->probe;
@@ -332,17 +368,26 @@ static void Restart(NpSession *s, uint32_t now)
     s->previous_id = old;
     s->session_id = NextId(old);
     s->cfg = cfg;
+    s->local = local;
     s->cfg.seed = cfg.seed * 1664525u + 1013904223u;
     s->state = NP_CONNECTING;
     s->clock_init = 1;
     s->start_ms = s->last_recv_ms = now;
 }
 
-static void RestartPicker(NpSession *s, uint32_t now)
+static void RestartPicker(NpSession *s, unsigned change, uint32_t now)
 {
+    NpPick picks[2] = { s->picks[0], s->picks[1] };
     Restart(s, now);
     s->selection = 1;
     s->state = NP_SELECT;
+    s->reselect_mask = change;
+    if (change) {
+        for (int i = 0; i < 2; ++i) {
+            s->picks[i] = picks[i];
+            s->picks[i].vote = 0;
+        }
+    }
 }
 
 /* Selection uses p80. Require a sustained change before adjusting a rematch. */
@@ -373,14 +418,28 @@ static void ChooseDelay(NpSession *s, int rematch)
 
 static void RematchTick(NpSession *s, uint32_t now)
 {
-    if (now - s->vote_begin >= NP_REMATCH_MS || now - s->last_recv_ms > NP_VOTE_TIMEOUT_MS) {
+    if ((!s->lineup.active && now - s->vote_begin >= NP_REMATCH_MS) ||
+        now - s->last_recv_ms > NP_VOTE_TIMEOUT_MS) {
+        if (s->lineup.active && s->is_host && now - s->last_recv_ms > NP_VOTE_TIMEOUT_MS)
+            s->result_depart |= 2;
         Fail(s, NP_DISCONNECTED, NP_DISC_TIMEOUT);
         return;
     }
-    if (s->is_host && s->accepted && s->peer_accepted) {
-        if (s->reselect) {
-            RestartPicker(s, now);
-            Queue(s, T_RESELECT, NULL, 0, now);
+    int decision = NP_RESULT_WAIT;
+    if (s->lineup.active && s->is_host) {
+        decision = Np_ResultDecision(s, 2);
+        if (decision == NP_RESULT_LOBBY || (decision == NP_RESULT_CONTINUE && s->result_mismatch)) {
+            Fail(s, NP_DISCONNECTED, NP_DISC_NONE);
+            return;
+        }
+    } else if (!s->lineup.active && s->is_host && s->accepted && s->peer_accepted) {
+        decision = s->reselect ? NP_RESULT_CHARACTERS : NP_RESULT_CONTINUE;
+    }
+    if (decision != NP_RESULT_WAIT) {
+        if (decision == NP_RESULT_CHARACTERS) {
+            uint8_t change = s->reselect_mask;
+            RestartPicker(s, change, now);
+            Queue(s, T_RESELECT, &change, 1, now);
             return;
         }
         int negotiate = s->auto_delay && s->peer_rematch_delay;
@@ -392,7 +451,8 @@ static void RematchTick(NpSession *s, uint32_t now)
     if (now - s->vote_sent >= NP_RESEND_MS) {
         uint8_t b[HDR + 5], *p = b + HDR;
         Header(s, b, T_VOTE);
-        P8(&p, s->accepted ? (s->reselect ? 2 : 1) : 0);
+        P8(&p, s->lineup.active ? s->result_votes[!s->is_host] :
+               s->accepted ? (s->reselect ? 2 : 1) : 0);
         if (s->cfg.mode >= NP_ARCADE_2) P32(&p, s->next_match_hash);
         Send(s, b, (int)(p - b));
         /* The peer may still need our last inputs to confirm its result. */
@@ -441,10 +501,48 @@ static void MeasureRtt(NpSession *s, int sample)
     s->last_rtt = sample;
 }
 
+static const NpPick *SelectionPick(const NpSession *s, int seat)
+{
+    return s->group.count ? &s->group.picks[seat] : &s->picks[seat];
+}
+
+unsigned Np_UsedPalettes(const NpSession *s, int seat, int ordinal, uint32_t fighter, int earlier_only)
+{
+    unsigned used = 0;
+    int seats = s->group.count > 2 ? s->group.count : 2;
+    for (int i = 0; i < seats && (!earlier_only || i <= seat); ++i) {
+        const NpPick *pick = SelectionPick(s, i);
+        int count = pick->selected + (pick->locked != 0);
+        for (int j = 0; j < count; ++j) {
+            if (i == seat && (j == ordinal || (earlier_only && j > ordinal))) continue;
+            uint32_t key = j < pick->selected ? pick->previous[j] : pick->fighter;
+            int color = j < pick->selected ? pick->colors[j] : pick->palette;
+            if (key == fighter && color >= 1 && color <= 12) used |= 1u << (color - 1);
+        }
+    }
+    return used;
+}
+
+int Np_SelectionColorsValid(const NpSession *s)
+{
+    if (!s->lineup.active) return 1;
+    int seats = s->group.count > 2 ? s->group.count : 2;
+    for (int i = 0; i < seats; ++i) {
+        const NpPick *pick = SelectionPick(s, i);
+        for (int j = 0; j < pick->selected + (pick->locked != 0); ++j) {
+            uint32_t key = j < pick->selected ? pick->previous[j] : pick->fighter;
+            int color = j < pick->selected ? pick->colors[j] : pick->palette;
+            if (color >= 1 && color <= 12 &&
+                (Np_UsedPalettes(s, i, j, key, 1) & (1u << (color - 1)))) return 0;
+        }
+    }
+    return 1;
+}
+
 static int SelectionLocked(const NpSession *s)
 {
     return s->cfg.mode != NP_PENDING && s->picks[0].locked && s->picks[1].locked &&
-           (!Np_VotesForStage(s->cfg.mode) || Np_StageWinner(s, s->cfg.seed));
+           Np_SelectionColorsValid(s) && (!Np_VotesForStage(s->cfg.mode) || Np_StageWinner(s, s->cfg.seed));
 }
 
 int Np_CanCommitSelection(const NpSession *s)
@@ -923,16 +1021,19 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         if (s->state == NP_SELECT) s->state = NP_CONNECTING;
     }
     if (type == T_RESELECT) {
-        if (proto != NP_PROTO_VERSION || s->is_host || len != HDR + 2) return;
-        if (s->state == NP_REMATCH && s->accepted && s->reselect &&
+        if (proto != NP_PROTO_VERSION || s->is_host || len != HDR + 3) return;
+        if (s->state == NP_REMATCH && s->accepted &&
+            (s->lineup.active ? p[2] && p[2] <= 3 &&
+                 s->result_votes[1] <= NP_RESULT_CHARACTERS : s->reselect) &&
             sid == NextId(s->session_id)) {
-            RestartPicker(s, now);
+            RestartPicker(s, p[2], now);
         }
         /* Retransmissions can arrive after the guest enters selection. */
         if (sid == s->session_id && s->selection) SendAck(s, G16(&p));
         return;
     }
-    if (s->state == NP_REMATCH && !s->is_host && s->accepted && !s->reselect &&
+    if (s->state == NP_REMATCH && !s->is_host && s->accepted &&
+        (s->lineup.active ? s->result_votes[1] == NP_RESULT_CONTINUE : !s->reselect) &&
         type == T_START && sid == NextId(s->session_id)) {
         if (len == HDR + 3) {
             uint8_t delay = p[2];
@@ -968,6 +1069,13 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
     case T_VOTE:
         if (s->state == NP_REMATCH && len == HDR + (s->cfg.mode >= NP_ARCADE_2 ? 5 : 1)) {
             int accepted = G8(&p);
+            if (s->lineup.active) {
+                Np_RecordResultVote(s, s->is_host ? 1 : 0, accepted,
+                                    Np_VotesForStage(s->cfg.mode) ? 0 : G32(&p));
+                s->peer_present = 1;
+                s->peer_accepted = s->result_votes[s->is_host ? 1 : 0] != NP_RESULT_WAIT;
+                break;
+            }
             if (s->cfg.mode >= NP_ARCADE_2 &&
                 (!s->next_match_hash || G32(&p) != s->next_match_hash ||
                  (accepted != 0 && accepted != (s->reselect ? 2 : 1)))) {
@@ -1077,6 +1185,7 @@ static void OnPacket(NpSession *s, const uint8_t *d, int len, uint32_t now)
         }
         break;
     case T_BYE:
+        if (s->state == NP_REMATCH && s->lineup.active && s->is_host) s->result_depart |= 2;
         if (s->state == NP_PLAYING || s->state == NP_CONNECTING || s->state == NP_REMATCH || s->state == NP_SELECT) Fail(s, NP_DISCONNECTED, NP_DISC_PEER_LEFT);
         break;
     case T_INPUT: {

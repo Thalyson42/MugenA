@@ -38,8 +38,10 @@ typedef struct OnlineMenuState {
     int in_session;     /* 0: list, 1: waiting / connecting / result */
     int ready;          /* both sides agreed: start the match */
     int status;         /* last NpState */
-    int rematch, accepted, peer, seconds, winner, advance_campaign;
-    int finished, total, cleared, campaign_error, reselect;
+    int rematch, choice, winner, advance_campaign;
+    int finished, total, cleared, campaign_error;
+    int resume_lobby;
+    uint32_t return_wait;
     int editing, field;
     int host_format, mode, seats;
     int network_menu, internet, direct;
@@ -96,6 +98,16 @@ static int HasPalette(int index, unsigned pal)
     if (index < 0 || !pal || pal > 12) return 0;
     unsigned mask = g_game->char_info[index].pal_mask & 0xfff;
     return ((mask ? mask : 1) >> (pal - 1)) & 1;
+}
+
+static int AvailablePalette(int index, unsigned used, int current, int direction)
+{
+    int pal = current;
+    for (int i = 0; i < 12; ++i) {
+        pal = (pal - 1 + direction + 12) % 12 + 1;
+        if (HasPalette(index, pal) && !(used & (1u << (pal - 1)))) return pal;
+    }
+    return 0;
 }
 
 /* Content hashes (content_hash.c). A failed hash records which local file is missing for the mismatch report. */
@@ -296,7 +308,6 @@ static void FillCommon(NpMatchConfig *c, int rounds, int logical_width)
 static struct {
     uint32_t seed;
     int wave, length, life[4];
-    int continue_arcade;
 } campaign;
 
 void Online_CampaignLife(int save)
@@ -361,6 +372,30 @@ static uint32_t SetMatchStage(const char *name, uint32_t hash)
     return hash;
 }
 
+/* Reserve team colors and earlier CPU picks before choosing the next opponent. */
+static unsigned CampaignColors(const NpSession *np, int index, int opponents)
+{
+    uint32_t key = FighterKey(index);
+    unsigned used = 0;
+    for (int side = 0; side < 2; ++side) {
+        int count = side ? opponents : Np_RosterSize(np, 0);
+        for (int k = 0; k < count; ++k) {
+            int slot = Np_FighterSlot(np, side, k);
+            if (FighterKey(online_fighters[slot]) == key)
+                used |= 1u << online_palettes[slot];
+        }
+    }
+    return used;
+}
+
+static int CampaignCpuPalette(const NpSession *np, int index, int opponents)
+{
+    int preferred = g_game->char_info[index].pal_defaults[0];
+    unsigned used = CampaignColors(np, index, opponents);
+    if (HasPalette(index, preferred) && !(used & (1u << (preferred - 1)))) return preferred;
+    return AvailablePalette(index, used, 0, 1);
+}
+
 static uint32_t CampaignPrepare(int mode)
 {
     int n = g_game->char_count, size = Np_TeamSize(mode), cpu[4];
@@ -379,10 +414,28 @@ static uint32_t CampaignPrepare(int mode)
     uint32_t h = Fnv(2166136261u, meta, sizeof(meta));
     h = Fnv(h, campaign.life, sizeof(campaign.life));
     for (int k = 0; k < size; ++k) {
-        int index = cpu[k], pal = g_game->char_info[index].pal_defaults[0];
-        if (!HasPalette(index, pal)) pal = 1;
-        while (pal <= 12 && !HasPalette(index, pal)) ++pal;
-        if (pal > 12) return 0;
+        const NpSession *np = Online_Selection();
+        int index = cpu[k], pal = CampaignCpuPalette(np, index, k);
+        if (!pal) {
+            /* A repeat with an exhausted palette set needs another fighter. */
+            uint32_t best = 0, key_best = 0;
+            for (int i = 0; i < n; ++i) {
+                uint32_t key = FighterKey(i);
+                uint32_t rank = CampaignRank(key ^ campaign.seed ^ CampaignRank(campaign.wave + k));
+                int color = CampaignCpuPalette(np, i, k);
+                if (color && (!pal || rank < best || (rank == best && key < key_best))) {
+                    index = i;
+                    pal = color;
+                    best = rank;
+                    key_best = key;
+                }
+            }
+            if (!pal) {
+                Log_Printf("Online campaign: not enough distinct fighter palettes for this roster.\n");
+                return 0;
+            }
+            cpu[k] = index;
+        }
         uint32_t content = CharHash(index);
         if (!content) {
             Log_Printf("Online campaign: cannot verify CPU fighter %s%s.\n",
@@ -408,10 +461,8 @@ static uint32_t CampaignPrepare(int mode)
 static int CampaignStart(NpMatchConfig *cfg)
 {
     if (cfg->mode < NP_ARCADE_2) return 1;
-    if (!campaign.continue_arcade || !Np_ArcadeCoop(cfg->mode)) {
-        memset(&campaign, 0, sizeof(campaign));
-        campaign.seed = cfg->seed;
-    }
+    memset(&campaign, 0, sizeof(campaign));
+    campaign.seed = cfg->seed;
     uint32_t hash = CampaignPrepare(cfg->mode);
     if (!hash) return 0;
     cfg->hash_char[1] = Fnv(cfg->hash_char[1], &hash, sizeof(hash));
@@ -425,25 +476,17 @@ static void CampaignResult(OnlineMenuState *st)
     st->finished = campaign.wave + (st->winner == 1);
     st->total = campaign.length;
     st->cleared = st->winner == 1 && st->finished == st->total;
-    if (st->winner != 1) {
-        /* A loss opens a new picker. Agree on the campaign position before
-         * leaving the result screen. The next roster is checked in CONFIG. */
-        st->reselect = np->reselect = 1;
-        uint32_t progress[] = {np->cfg.mode, campaign.seed, campaign.wave, campaign.length};
-        uint32_t hash = Fnv(2166136261u, progress, sizeof(progress));
-        np->next_match_hash = hash ? hash : 1;
-        return;
-    }
-    if (st->cleared) {
+    if (st->cleared || (np->cfg.mode >= NP_SURVIVAL_2 && st->winner != 1)) {
         campaign.wave = 0;
         campaign.seed = np->cfg.seed * 1664525u + 1013904223u;
-        memset(campaign.life, 0, sizeof(campaign.life));
-    } else {
+    } else if (st->winner == 1) {
         ++campaign.wave;
-        st->advance_campaign = st->accepted = 1;
+        st->advance_campaign = 1;
     }
+    if (st->cleared || st->winner != 1) memset(campaign.life, 0, sizeof(campaign.life));
     np->next_match_hash = CampaignPrepare(np->cfg.mode);
-    if (!np->next_match_hash) st->campaign_error = 1;
+    st->campaign_error = !np->next_match_hash;
+    if (st->advance_campaign && !st->campaign_error) st->choice = NP_RESULT_CONTINUE;
 }
 
 /* A repeated fighter needs one read per roster, even with different pal
@@ -500,6 +543,17 @@ static int ResolveRoster(const NpSession *np, NpMatchConfig *cfg)
             online_palettes[slot] = palette - 1;
         }
         cfg->hash_char[side] = hash;
+    }
+    for (int i = 0; i < 8; ++i) {
+        if (!Np_LineupHasSlot(np, i)) continue;
+        uint32_t key = FighterKey(online_fighters[i]);
+        for (int j = 0; j < i; ++j) {
+            if (Np_LineupHasSlot(np, j) && online_palettes[i] == online_palettes[j] &&
+                key == FighterKey(online_fighters[j])) {
+                snprintf(probe_fault, sizeof(probe_fault), "same fighter and palette used twice");
+                return 0;
+            }
+        }
     }
     return 1;
 }
@@ -765,12 +819,35 @@ static void HostSettings(OnlineMenuState *st, unsigned in)
 /* Transport adapters keep this object alive through selection, rollback
  * and rematches, beyond the lifetime of OnlineMenuState. */
 static NpLobby lobby;
+static LobbyView room_view;
+static int room_internet, room_direct, room_suspended;
+
+static void SyncLobby(uint32_t now)
+{
+#ifdef MUGEN_EOS
+    if (room_internet) EosRoom_Sync(&lobby, now);
+#else
+    (void)now;
+#endif
+}
+
+/* Keep the original host and room reachable if the host chooses Main Menu. */
+void Online_LobbyBackground(void)
+{
+    if (!room_suspended || !lobby.host || lobby.phase != LOBBY_OPEN) return;
+    uint32_t now = timeGetTime();
+    SyncLobby(now);
+    Lobby_Update(&lobby, Online_Selection(), now);
+}
 
 static void OpenLobby(OnlineMenuState *st)
 {
     NpSession *np = Online_Selection();
     NpRoutes routes = NpUdp_Routes();
     st->view = (LobbyView){0};
+    room_internet = st->internet;
+    room_direct = st->direct;
+    room_suspended = 0;
     if (np->is_host) np->cfg.mode = st->mode;
 #ifdef MUGEN_EOS
     if (st->internet) {
@@ -787,6 +864,7 @@ static void OpenLobby(OnlineMenuState *st)
         snprintf(st->view.address, sizeof(st->view.address), "%s  /  %d",
                  np->is_host && st->direct ? "PUBLIC IPV4" : ip, st->setup.port);
     }
+    room_view = st->view;
     uint32_t now = timeGetTime();
     Lobby_Init(&lobby, np, routes, st->player, st->seats, now ^ (uint32_t)rand(), now);
     st->editing = 0;
@@ -895,7 +973,17 @@ static int Menu_Init(ScreenLoop *screen, OnlineMenuState *st)
     strcpy(st->code, "00000000");
 #endif
     st->host_format = 2; /* keep 19.5:9 as the initial room format */
-    if (!st->rematch) LoadSetup(&st->setup);
+    if (!st->rematch) {
+        LoadSetup(&st->setup);
+        if (room_suspended) {
+            room_suspended = 0;
+            st->in_session = 1;
+            st->network_menu = 0;
+            st->internet = room_internet;
+            st->direct = room_direct;
+            st->view = room_view;
+        }
+    }
     if (g_motifOptions.enabled) {
         screen->bg = MotifUI_Background(g_game->option_bg);
         screen->scale = (float)g_game->motif_scale;
@@ -997,39 +1085,60 @@ static void OnlineMenuSound(unsigned input)
     if (input) Sound_PlaySystem(g_game->motif_snd, sound[0], -1, sound[1], 100.0);
 }
 
+static int ResultRows(void) { return Np_VotesForStage(Online_Selection()->cfg.mode) ? 4 : 3; }
+
+static int ResultChoice(int row)
+{
+    return NP_RESULT_CONTINUE + row + (ResultRows() == 3 && row > 0);
+}
+
+static int ResultUpdate(ScreenLoop *screen, OnlineMenuState *st, unsigned in)
+{
+    NpSession *np = Online_Selection();
+    if (screen->done) return 1;
+    if (!st->choice && screen->ticks >= 15) {
+        int rows = ResultRows();
+        int dir = !!(in & SCREEN_IN_DOWN) - !!(in & SCREEN_IN_UP);
+        st->sel = (st->sel + dir + rows) % rows;
+        OnlineMenuSound(in & (SCREEN_IN_UP | SCREEN_IN_DOWN));
+        if (in & SCREEN_IN_CONFIRM) {
+            int choice = ResultChoice(st->sel);
+            if (choice != NP_RESULT_CONTINUE || !st->campaign_error) {
+                st->choice = choice;
+                OnlineMenuSound(SCREEN_IN_CONFIRM);
+            }
+        }
+    }
+
+    st->status = Online_RematchPoll(st->choice);
+    if (!np->is_host && lobby.phase != LOBBY_PLAY) st->status = NP_DISCONNECTED;
+    if (st->status == NP_SELECT || st->status == NP_PLAYING) {
+        st->ready = Online_Ready(&st->info);
+        screen->done = 1;
+    } else if (st->status != NP_REMATCH && st->status != NP_CONNECTING) {
+        uint32_t now = timeGetTime();
+        if (!st->return_wait) st->return_wait = now ? now : 1;
+        if (np->is_host || Lobby_WaitForReturn(&lobby, now)) {
+            if (np->is_host || st->choice != NP_RESULT_MENU) {
+                Lobby_Reopen(&lobby, np, now);
+                SyncLobby(now);
+                st->resume_lobby = 1;
+            } else {
+                Lobby_Leave(&lobby);
+            }
+            screen->done = 1;
+        } else if (lobby.phase > LOBBY_PLAY || now - st->return_wait > 6000u) {
+            screen->done = 1;
+        }
+    }
+    return 1;
+}
+
 static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
 {
     unsigned in = screen->input;
 
-    if (st->rematch) {
-        if (st->campaign_error) {
-            /* Keep advertising a failed local draw until the partner sees it. */
-            Online_RematchPoll(0, &st->peer, &st->seconds);
-            if (in & SCREEN_IN_BACK) screen->done = 1;
-            return 1;
-        }
-        /* Ignore the tail of attack button presses at the KO. */
-        if (!st->advance_campaign && screen->ticks >= 15) {
-            OnlineMenuSound(in);
-            if (in & SCREEN_IN_BACK) { screen->done = 1; return 1; }
-            if (st->reselect && !st->accepted &&
-                (in & (SCREEN_IN_UP | SCREEN_IN_DOWN))) st->sel = !st->sel;
-            if (in & SCREEN_IN_CONFIRM) {
-                if (st->reselect && st->sel) { screen->done = 1; return 1; }
-                st->accepted = 1;
-            }
-        }
-        st->status = Online_RematchPoll(st->accepted, &st->peer, &st->seconds);
-        if (st->status == NP_MISMATCH) {
-            st->campaign_error = 1;
-            return 1;
-        }
-        if (st->status != NP_REMATCH && st->status != NP_CONNECTING) {
-            st->ready = Online_Ready(&st->info);
-            screen->done = 1;
-        }
-        return 1;
-    }
+    if (st->rematch) return ResultUpdate(screen, st, in);
     if (st->entry) { PollKeyboard(st); return 1; }
     OnlineMenuSound(in);
     if (st->in_session) { UpdateLobby(screen, st, in); return 1; }
@@ -1097,54 +1206,6 @@ static int Menu_Update(ScreenLoop *screen, OnlineMenuState *st)
         }
     }
     return 1;
-}
-
-static void DrawRematch(const OnlineMenuState *st)
-{
-    const char *result = st->winner == 1 ? "P1 WINS" : st->winner == 2 ? "P2 WINS" : "DRAW";
-    if (Online_Selection()->cfg.mode >= NP_ARCADE_2)
-        result = st->winner == 1 ? "TEAM WINS" : st->winner == 2 ? "CPU WINS" : "DRAW";
-    const char *action = st->accepted ? "READY" : "A  REMATCH";
-    char status[64];
-    if (st->status == NP_CONNECTING || st->ready)
-        snprintf(status, sizeof(status), "STARTING MATCH");
-    else
-        snprintf(status, sizeof(status), "%s  %d", st->peer ? "OPPONENT READY" :
-                 st->accepted ? "WAITING FOR OPPONENT" : "REMATCH", st->seconds);
-    if (st->total || st->campaign_error) {
-        const char *state = st->peer ? "PARTNER READY" : st->accepted ? "WAITING" : st->reselect ? "CHOOSE" : "CONTINUE";
-        result = st->cleared ? "ARCADE CLEAR" : st->winner == 1 ? "TEAM WINS" : "GAME OVER";
-        if (!st->accepted)
-            action = st->reselect ? (st->total < 0 ? "SELECT CHARACTER" : "CONTINUE") :
-                     st->cleared ? "A  NEW RUN" : "A  NEXT MATCH";
-        if (st->total < 0)
-            snprintf(status, sizeof(status), "%d WINS   %s   %d", st->finished, state, st->seconds);
-        else
-            snprintf(status, sizeof(status), "%d / %d   %s   %d", st->finished, st->total, state, st->seconds);
-        if (st->campaign_error) {
-            result = "RUN STOPPED";
-            snprintf(status, sizeof(status), "CHECK TEAM AND STAGE FILES");
-            action = "MATCH MISMATCH";
-        }
-    }
-    if (g_motifOptions.enabled) {
-        MotifUI_Art(1, 0, 0, 0);
-        MotifUI_OnlineText(result, 640, 184, 414, 70, 1);
-        MotifUI_OnlineText(status, 640, 274, 422, 30, 2);
-        MotifUI_OnlineRow(!st->sel, 1, 640, 368, 1);
-        MotifUI_OnlineText(action, 640, 366, 355, 38, !st->sel);
-        MotifUI_OnlineRow(st->sel, 1, 640, 466, .9f);
-        MotifUI_OnlineText(st->reselect ? "MAIN MENU" : "B  MAIN MENU", 640, 464, 348, 32, st->sel);
-        if (st->reselect) MotifUI_MenuHints();
-    } else {
-        int x = g_targetWidth / 2, y = g_targetHeight / 2;
-        g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
-        Font_DrawText(result, g_game->font_medium, x, y-40, FONT_ALIGN_CENTER, 0, 256, 192, 72);
-        Font_DrawText(status, g_game->font_medium, x, y-12, FONT_ALIGN_CENTER, 0, 96, 216, 256);
-        Font_DrawText(action, g_game->font_medium, x, y+16, FONT_ALIGN_CENTER, 0, 256, st->sel ? 256 : 192, st->sel ? 256 : 72);
-        Font_DrawText(st->reselect ? "MAIN MENU" : "B  MAIN MENU", g_game->font_medium,
-                      x, y+44, FONT_ALIGN_CENTER, 0, 256, st->sel ? 192 : 256, st->sel ? 72 : 256);
-    }
 }
 
 /* The fallback uses the same positions without requiring Espelho assets. */
@@ -1215,6 +1276,34 @@ static void DrawHints(int y, const OnlineHint *hints, int count)
     const OnlineHint hints[] = { __VA_ARGS__ }; \
     DrawHints(y, hints, sizeof(hints) / sizeof(hints[0])); \
 } while (0)
+
+static void DrawRematch(const OnlineMenuState *st)
+{
+    const char *winner = st->winner == 1 ? "TEAM 1 WINS" : st->winner == 2 ? "TEAM 2 WINS" : "DRAW";
+    const char *status = st->status == NP_CONNECTING ? "STARTING MATCH" :
+        st->return_wait ? "RETURNING TO LOBBY" :
+        st->campaign_error ? "CHECK TEAM AND STAGE FILES" :
+        st->choice ? "WAITING FOR PLAYERS" : "CHOOSE AN OPTION";
+    char summary[64];
+    if (st->total < 0) snprintf(summary, sizeof(summary), "%d WINS  /  %s", st->finished, status);
+    else if (st->total > 0)
+        snprintf(summary, sizeof(summary), "%d / %d  %s", st->finished, st->total, status);
+    else snprintf(summary, sizeof(summary), "%s", status);
+
+    if (g_motifOptions.enabled) MotifUI_Art(1, 0, 0, 0);
+    else g_gfxFillRect(0, 0, g_targetWidth - 1, g_targetHeight - 1, Video_MapRGB(6, 14, 36));
+    LobbyText(winner, 640, 151, 414, 58, 1);
+    LobbyText(summary, 640, 214, 452, 27, 2);
+    int rows = ResultRows();
+    static const char *const labels[] = { "CHARACTER SELECT", "RETURN TO LOBBY", "MAIN MENU" };
+    for (int i = 0; i < rows; ++i) {
+        int choice = ResultChoice(i);
+        const char *label = choice == NP_RESULT_CONTINUE ? (rows == 4 ? "REMATCH" : "CONTINUE") :
+                            labels[choice - NP_RESULT_CHARACTERS];
+        LobbyRow(label, CenteredRowY(i, rows, 396, 76), i == st->sel, 0);
+    }
+    ONLINE_HINTS(665, {ONLINE_ICON_UP, 79, "SELECT"}, {ONLINE_ICON_A, 110, "CONFIRM"});
+}
 
 static void DrawHostSettings(const OnlineMenuState *st, int internet)
 {
@@ -1370,7 +1459,8 @@ typedef struct {
     uint32_t remote_key;
     uint32_t shown_keys[2][4];
     int shown_cells[2][4];
-    int ready, error;
+    int ready, error, replacing, no_color;
+    NpPick replacement;
     OnlineMatchInfo info;
 } OnlinePicker;
 
@@ -1380,6 +1470,21 @@ static int PickerSeat(const NpSession *np)
     if (np->group.count == 1 && np->group.picks[0].locked &&
         NpGroup_PickCount(np, 1) && !np->group.picks[1].locked) return 1;
     return np->group.seat;
+}
+
+static NpPick *LocalPick(NpSession *np, int seat)
+{
+    return np->group.count ? &np->group.picks[seat] : &np->picks[seat];
+}
+
+static void ReplaceFighter(OnlinePicker *p, NpSession *np, NpPick *pick)
+{
+    p->replacing = 1;
+    p->replacement = (NpPick){0};
+    pick->vote = 0;
+    np->lock_tx = 0;
+    int index = FindFighter(pick->selected ? pick->previous[0] : pick->fighter);
+    if (index >= 0) p->cursor = p->preview = g_game->char_info[index].cell;
 }
 
 static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
@@ -1393,6 +1498,7 @@ static int PickerInit(ScreenLoop *screen, OnlinePicker *p)
     p->cursor = start >= 0 && start < count && g_selectCells[start].char_index >= 0 ?
                 start : g_game->char_info[Select_PlayableChar(side && Select_PlayableTotal() > 1)].cell;
     p->preview = p->cursor;
+    if (np->reselect_mask & (1u << seat)) ReplaceFighter(p, np, LocalPick(np, seat));
     p->remote = p->stage = -1;
     char initial[sizeof(np->cfg.stage) + 4];
     size_t len = strlen(np->cfg.stage);
@@ -1442,7 +1548,7 @@ static void ShowGroup(OnlinePicker *p, const NpSession *np)
         }
         const NpPick *pick = &picks[owner];
         int current = j == pick->selected;
-        if (owner == seat && current && !pick->locked) {
+        if (owner == seat && (p->replacing ? j == 0 : current && !pick->locked)) {
             local = i;
             continue;
         }
@@ -1457,22 +1563,94 @@ static void ShowGroup(OnlinePicker *p, const NpSession *np)
                           !current || pick->locked);
     }
     if (local >= 0) {
-        const NpPick *me = &picks[seat];
+        const NpPick *me = p->replacing ? &p->replacement : &picks[seat];
         int coop = !Np_VotesForStage(np->cfg.mode);
         Select_OnlineSlot(&p->view, coop ? 0 : local & 1, coop ? local : local/2,
                           p->cursor, p->preview, me->palette, me->locked);
     }
 }
 
+static int PickerPalette(const NpSession *np, int seat, int ordinal, int index, int current, int dir)
+{
+    if (index < 0) return 0;
+    unsigned used = Np_UsedPalettes(np, seat, ordinal, FighterKey(index), 0);
+    return AvailablePalette(index, used, current, dir);
+}
+
+static void BrowseFighter(ScreenLoop *screen, OnlinePicker *p, const NpSession *np,
+                         unsigned in, int side, int seat, int ordinal, NpPick *pick)
+{
+    int col = p->cursor % g_selectColumns, row = p->cursor / g_selectColumns;
+    Charsel_MoveCursor(in, side, &col, &row, side);
+    int cell = row * g_selectColumns + col;
+    if (cell >= 0 && cell < g_selectRows * g_selectColumns) p->cursor = cell;
+    p->preview = Select_IconForCell(p->cursor, screen->ticks);
+    int index = g_selectCells[p->preview].char_index;
+    int total = Select_PlayableTotal();
+    if (total && ((in & SCREEN_IN_Y) || (index == SELECT_CELL_RANDOM && (in & SCREEN_IN_CONFIRM)))) {
+        int start = rand() % total;
+        for (int i = 0; i < total; ++i) {
+            int candidate = Select_PlayableChar((start + i) % total);
+            if (PickerPalette(np, seat, ordinal, candidate, 0, 1)) {
+                index = candidate;
+                p->cursor = p->preview = g_game->char_info[index].cell;
+                break;
+            }
+        }
+    } else if (total && index == SELECT_CELL_RANDOM) {
+        index = Select_PlayableChar((screen->ticks / 6) % total);
+        p->preview = g_game->char_info[index].cell;
+    }
+    pick->fighter = index >= 0 ? FighterKey(index) : 0;
+    if (index >= 0 && (in & (SCREEN_IN_CONFIRM | SCREEN_IN_Y))) {
+        pick->palette = PickerPalette(np, seat, ordinal, index, 0, 1);
+        p->no_color = !pick->palette;
+    } else if (in) p->no_color = 0;
+}
+
+static int UpdatePalette(OnlinePicker *p, const NpSession *np, unsigned in,
+                         int seat, int ordinal, NpPick *pick)
+{
+    int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
+    int index = FindFighter(pick->fighter);
+    unsigned used = Np_UsedPalettes(np, seat, ordinal, pick->fighter, 0);
+    if (dir || (used & (1u << (pick->palette - 1)))) {
+        pick->palette = PickerPalette(np, seat, ordinal, index, pick->palette, dir ? dir : 1);
+        p->no_color = !pick->palette;
+        /* An availability change must be seen before the new color is confirmed. */
+        if (!dir) return 0;
+    }
+    return pick->palette && (in & SCREEN_IN_CONFIRM);
+}
+
+static void ResolvePaletteRace(OnlinePicker *p, NpSession *np, int seat, NpPick *pick)
+{
+    for (int k = 0; k < pick->selected + (pick->locked != 0); ++k) {
+        uint32_t key = k < pick->selected ? pick->previous[k] : pick->fighter;
+        int pal = k < pick->selected ? pick->colors[k] : pick->palette;
+        if (pal < 1 || pal > 12 ||
+            !(Np_UsedPalettes(np, seat, k, key, 1) & (1u << (pal - 1)))) continue;
+        pick->selected = k;
+        pick->locked = pick->vote = 0;
+        pick->fighter = key;
+        int index = FindFighter(key);
+        pick->palette = PickerPalette(np, seat, k, index, pal, 1);
+        if (index >= 0) p->cursor = p->preview = g_game->char_info[index].cell;
+        p->no_color = !pick->palette;
+        p->replacing = 0;
+        np->lock_tx = 0;
+        return;
+    }
+}
+
 static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
 {
     NpSession *np = Online_Selection();
-    int seat = PickerSeat(np);
-    NpPick *me = np->group.count ? &np->group.picks[seat] : &np->picks[seat];
-    int side = Np_VotesForStage(np->cfg.mode) ? PickSlot(np, seat, me->selected) & 1 : 0;
-    NpPick *other = np->group.count ? &np->group.picks[seat ? 0 : 1] : &np->picks[1-seat];
     unsigned in = screen->input;
     int state = Online_Poll();
+    int seat = PickerSeat(np);
+    NpPick *me = LocalPick(np, seat);
+    NpPick *other = LocalPick(np, seat ? 0 : 1);
     if (state == NP_PLAYING) {
         p->ready = Online_Ready(&p->info);
         screen->done = 1;
@@ -1488,6 +1666,8 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         return 1;
     }
     OnlineMenuSound(in);
+    ResolvePaletteRace(p, np, seat, me);
+    int side = Np_VotesForStage(np->cfg.mode) ? PickSlot(np, seat, p->replacing ? 0 : me->selected) & 1 : 0;
     if (p->view.exit_choice) {
         if (in & SCREEN_IN_LEFT) p->view.exit_choice = 1;
         if (in & SCREEN_IN_RIGHT) p->view.exit_choice = 2;
@@ -1498,7 +1678,14 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         }
         in = 0;
     } else if (in & SCREEN_IN_BACK) {
-        if (!me->palette && me->selected) {
+        p->no_color = 0;
+        if (p->replacing) {
+            if (p->replacement.palette) p->replacement.palette = 0;
+            else p->replacing = 0;
+        } else if (np->reselect_mask && me->locked) {
+            ReplaceFighter(p, np, me);
+            side = PickSlot(np, seat, 0) & 1;
+        } else if (!me->palette && me->selected) {
             int prev = --me->selected;
             me->fighter = me->previous[prev];
             me->palette = me->colors[prev];
@@ -1520,7 +1707,20 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         Np_Close(np);
         return 1;
     }
-    if (vote_stage && me->locked && !me->vote) {
+    if (p->replacing) {
+        NpPick *edit = &p->replacement;
+        if (!edit->palette) BrowseFighter(screen, p, np, in, side, seat, 0, edit);
+        else if (UpdatePalette(p, np, in, seat, 0, edit)) {
+            if (me->selected) {
+                me->previous[0] = edit->fighter;
+                me->colors[0] = edit->palette;
+            } else {
+                me->fighter = edit->fighter;
+                me->palette = edit->palette;
+            }
+            p->replacing = 0;
+        }
+    } else if (vote_stage && me->locked && !me->vote) {
         int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
         if (dir) p->stage = StepStage(p->stage, dir);
         if (in & (SCREEN_IN_CONFIRM | SCREEN_IN_Y)) {
@@ -1529,27 +1729,9 @@ static int PickerUpdate(ScreenLoop *screen, OnlinePicker *p)
         }
         p->view.stage = p->stage;
     } else if (!me->palette) {
-        int col = p->cursor % g_selectColumns, row = p->cursor / g_selectColumns;
-        Charsel_MoveCursor(in, side, &col, &row, side);
-        int cell = row * g_selectColumns + col;
-        if (cell >= 0 && cell < g_selectRows * g_selectColumns) p->cursor = cell;
-        p->preview = Select_IconForCell(p->cursor, screen->ticks);
-        int index = g_selectCells[p->preview].char_index;
-        if (in & SCREEN_IN_Y) {
-            index = Select_RandomChar();
-            p->cursor = p->preview = g_game->char_info[index].cell;
-        } else if (index == SELECT_CELL_RANDOM) {
-            index = Select_PlayableChar((screen->ticks / 6) % Select_PlayableTotal());
-            if (in & SCREEN_IN_CONFIRM) index = Select_RandomChar();
-            p->preview = g_game->char_info[index].cell;
-        }
-        me->fighter = index >= 0 ? FighterKey(index) : 0;
-        if (index >= 0 && (in & (SCREEN_IN_CONFIRM | SCREEN_IN_Y)))
-            me->palette = Select_OnlinePalette(index, 0, 1);
+        BrowseFighter(screen, p, np, in, side, seat, me->selected, me);
     } else if (!me->locked) {
-        int dir = !!(in & SCREEN_IN_RIGHT) - !!(in & SCREEN_IN_LEFT);
-        if (dir) me->palette = Select_OnlinePalette(g_selectCells[p->preview].char_index, me->palette, dir);
-        if (in & SCREEN_IN_CONFIRM) {
+        if (UpdatePalette(p, np, in, seat, me->selected, me)) {
             if (me->selected + 1 == (np->group.count ? NpGroup_PickCount(np, seat) : Np_PickerCount(np, np->cfg.mode, seat))) me->locked = 1;
             else {
                 me->previous[me->selected] = me->fighter;
@@ -1588,7 +1770,7 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     NpSession *np = Online_Selection();
     int seat = PickerSeat(np);
     NpPick me = np->group.count ? np->group.picks[seat] : np->picks[seat];
-    int slot = PickSlot(np, seat, me.selected);
+    int slot = PickSlot(np, seat, p->replacing ? 0 : me.selected);
     int side = Np_VotesForStage(np->cfg.mode) ? slot & 1 : 0;
     NpPick other = np->group.count ? np->group.picks[seat ? 0 : 1] : np->picks[1-seat];
     if (np->group.count) other.locked = NpGroup_Locked(np);
@@ -1611,16 +1793,18 @@ static int PickerDraw(ScreenLoop *screen, OnlinePicker *p)
     /* Only this device needs to be ready to vote. Match assembly
      * still waits for everyone's confirmed picks and votes. */
     p->view.stage_select_shown = np->state == NP_SELECT && !p->error &&
-        Np_VotesForStage(np->cfg.mode) && me.locked && !me.vote;
+        Np_VotesForStage(np->cfg.mode) && me.locked && !me.vote && !p->replacing;
     Charsel_Draw(screen, &p->view);
     char label[96];
     const char *status = p->error ? "CONTENT MISSING - B EXIT" :
         np->state == NP_MISMATCH ? PickerMismatch(np->mismatch) :
         np->state == NP_DISCONNECTED ? "DISCONNECTED - B EXIT" :
         np->state != NP_SELECT ? "CHECKING MATCH" :
+        p->no_color ? "NO FREE COLORS - SELECT ANOTHER FIGHTER" :
+        p->replacing ? (p->replacement.palette ? "SELECT COLOR" : "SELECT FIGHTER") :
         other.fighter && p->remote < 0 ? "OPPONENT CHARACTER MISSING" :
-        me.vote ? "VOTED - WAITING" :
-        p->view.stage_select_shown ? "SELECT STAGE" :
+        me.vote ? (np->reselect_mask ? "VOTED  /  B CHANGE FIGHTER" : "VOTED - WAITING") :
+        p->view.stage_select_shown ? (np->reselect_mask ? "SELECT STAGE  /  B CHANGE FIGHTER" : "SELECT STAGE") :
         me.locked && other.locked ? "PREPARING MATCH" :
         me.locked ? "READY - WAITING" : me.palette ? "SELECT COLOR" :
         other.locked ? "OPPONENT READY" : "SELECT FIGHTER";
@@ -1704,8 +1888,11 @@ static int RunMenu(int rematch)
 
     if (!st) { Online_Cancel(); return 4; }
     st->rematch = rematch;
-    st->winner = g_game->match_winner;
-    if (rematch) CampaignResult(st);
+    if (rematch) {
+        st->winner = g_game->match_winner;
+        if (!g_game->round_winner && g_game->rounds_won[0] == g_game->rounds_won[1]) st->winner = 0;
+        CampaignResult(st);
+    }
     memset(&screen, 0, sizeof(screen));
     screen.scale = 1.0f;
     screen.fadein_time = 10;
@@ -1721,14 +1908,14 @@ static int RunMenu(int rematch)
     screen.tick = (ScreenFn)Menu_Tick;
     screen.draw = (ScreenFn)Menu_Draw;
     Screen_Run(&screen);
-    if (st->status == NP_SELECT && (st->in_session || st->reselect)) {
-        campaign.continue_arcade = st->reselect && Np_ArcadeCoop(Online_Selection()->cfg.mode);
+    if (st->status == NP_SELECT && (st->in_session || st->rematch))
         st->ready = RunPicker(&st->info);
-        campaign.continue_arcade = 0;
-    }
     if (st->ready) {
         ArmMatch(&st->info);
         next = 6;
+    } else if (st->resume_lobby) {
+        room_suspended = 1;
+        next = st->choice == NP_RESULT_MENU ? 4 : GAMEFLOW_ONLINE;
     } else {
         Online_Cancel();
     }

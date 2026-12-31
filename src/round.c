@@ -122,6 +122,11 @@ int Round_RunState(void)
     int ko[3] = { -1, -1, -1 };     /* by team side: 1 all KO, 0 someone standing, -1 nobody */
     int life[3] = { 0, 0, 0 };      /* by team side: mean life in 1/1000, plus 1 per living member */
     int t, i, k;
+    int count_all = 0;
+#ifdef MUGEN_PLATFORM_ANDROID
+    count_all = Online_CoopActive();
+#endif
+
 
     for (t = 0; t < 2; t++) {
         const TeamMember *m = &g->match_members[t];
@@ -152,7 +157,7 @@ int Round_RunState(void)
              * MUGEN-UNLEASHED (P16, D-084): with 3 or 4 characters, every computer character that comes after a
              * human one is a partner (before: only the one right after the human, the same for two).
              */
-            if (m->mode == TEAM_SIMUL && k >= 1) {
+            if (m->mode == TEAM_SIMUL && k >= 1 && !count_all) {
                 int ai[MUGEN_TEAM_MAX_SLOTS], j;
                 for (j = 0; j < MUGEN_TEAM_MAX_SLOTS; j++) {
                     ai[j] = m->slots[j].ai;

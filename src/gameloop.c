@@ -1050,6 +1050,9 @@ int Screen_Run(ScreenLoop *screen)
 #ifdef MUGEN_EOS
         EosRoom_Tick((uint32_t)timeGetTime());
 #endif
+#ifdef MUGEN_PLATFORM_ANDROID
+        Online_LobbyBackground();
+#endif
         Screen_Tick(screen);
         if (screen->inner == 0) {
 #ifdef MUGEN_PLATFORM_ANDROID
