@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputFilter
 import android.view.Gravity
@@ -11,6 +12,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
+import kotlin.math.roundToInt
 
 /** Shared touch editor and a plain pad picker for motifs without controller artwork. */
 class ControlsActivity : Activity() {
@@ -182,13 +184,29 @@ class ControlsActivity : Activity() {
         panel.addView(tools,LinearLayout.LayoutParams(-1,0,1f))
         preview = TouchOverlay(this,true)
         preview.onSelection = { updateTools() }
-        // Fit a full, unobstructed copy of the game surface below the two toolbars.
+        // The image, outline and editable buttons share the same viewport.
+        val viewport = FrameLayout(this).apply {
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.touch_training_stage)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setColorFilter(0x50000000)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, FrameLayout.LayoutParams(-1, -1))
+            addView(preview, FrameLayout.LayoutParams(-1, -1))
+            foreground = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                val stroke = resources.displayMetrics.density.roundToInt().coerceAtLeast(1)
+                setStroke(stroke, 0xff769ad0.toInt())
+            }
+        }
         val area = FrameLayout(this)
-        area.addView(preview,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+        area.addView(viewport, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         area.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ ->
             if (panel.height > 0) {
                 val w = area.height * panel.width / panel.height
-                if (preview.layoutParams.width != w) preview.layoutParams = FrameLayout.LayoutParams(w,-1,Gravity.CENTER)
+                if (viewport.layoutParams.width != w) {
+                    viewport.layoutParams = FrameLayout.LayoutParams(w, -1, Gravity.CENTER)
+                }
             }
         }
         panel.addView(area,LinearLayout.LayoutParams(-1,0,7f))

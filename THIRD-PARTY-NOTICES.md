@@ -1,7 +1,7 @@
 # Avisos de terceiros / Third-party notices (MugenA, Android)
 
 MugenA é uma reconstrução em C do motor M.U.G.E.N 1.1 Beta 1 e **não é afiliado nem endossado pela Elecbyte**.
-M.U.G.E.N é marca da Elecbyte. O app inclui o screenpack Espelho. Os arquivos do jogo-base vêm da cópia do usuário.
+M.U.G.E.N é marca da Elecbyte. O app inclui o screenpack Espelho. Os arquivos do jogo-base vêm da cópia do usuário. O fundo estático do editor de toque foi composto a partir dos sprites do cenário “Training Room 720”, creditado à Elecbyte.
 
 O APK inclui as bibliotecas abaixo. Cada uma segue a própria licença; o texto completo de cada licença está
 na tela **Sobre** do app e nos arquivos indicados do repositório. O código-fonte das bibliotecas da tabela mantidas no repositório, nas versões do APK, e os patches marcados `MUGEN-ANDROID` / `MUGEN-UNLEASHED` estão no repositório
