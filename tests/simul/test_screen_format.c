@@ -130,6 +130,22 @@ static void test_composite_stages(void)
     Bg bg={.sprites=&set,.elems=&list,.ctrls=&ctrl,.ctrl_count=1};
     st->bg=&bg;
     CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    /* A stationary camera can have enough art to fill a wide display. */
+    st->boundleft=st->boundright=0;
+    CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && !bg.smartfit_backdrop);
+    check_fixed_camera(1600);
+
+    /* A 4:3 backdrop can also fill the added bands without camera travel. */
+    list.capacity=1; list.last=0;
+    parts[0].start_x=160;
+    images[0].w=320; images[0].x=320;
+    CHECK(Stage_Activate(st) && game.game_coord[0]==1600 && bg.smartfit_backdrop==&parts[0]);
+    images[0].mostly_opaque=0;
+    CHECK(Stage_Activate(st) && game.game_coord[0]==960 && !bg.smartfit_backdrop);
+    parts[0].start_x=0;
+    list.capacity=3; list.last=2;
+    st->boundleft=-224; st->boundright=224;
+
     /* The same mosaic in a Hires stage must be scaled once, not twice. */
     st->hires=1;st->xscale=st->yscale=.5;
     for(int i=0;i<2;++i) {

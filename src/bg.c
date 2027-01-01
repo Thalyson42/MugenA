@@ -134,12 +134,10 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
         bg->sprites = sprites;
         bg->owns_sprites = 0;
     }
-    if (Ini_GetInt(ini, "debugbg", &debugbg)) {
-        if (debugbg != 0) {
-            bg->clear_color[2] = 0xFF;
-            bg->clear_color[0] = 0xFF;
-            bg->clear_color[1] = 0;
-        }
+    if (Ini_GetInt(ini, "debugbg", &debugbg) && debugbg != 0) {
+        bg->clear_color[2] = 0xFF;
+        bg->clear_color[0] = 0xFF;
+        bg->clear_color[1] = 0;
     } else {
         Ini_Scanf(ini, "bgclearcolor", "%i,%i,%i", &bg->clear_color[0], &bg->clear_color[1], &bg->clear_color[2]);
     }
@@ -833,15 +831,21 @@ void Bg_SetCamera(Bg *bg, float x, float y, float offset_x, float offset_y, floa
 
 /*
  * 0x004728A0: draws the elements of layer `layer` (0 back, 1 front). Layer 0
- * first clears the render target with the clear colour, if there is one.
+ * clears with the authored colour, or black for a stage without one.
  */
 void Bg_Draw(Bg *bg, int layer)
 {
     KeyedArray *list = bg->elems;
     BgElem *e;
 
-    if (bg->clear_cur[0] != -1 && layer == 0) {
-        g_gfxClear(Video_MapRGB(bg->clear_cur[0], bg->clear_cur[1], bg->clear_cur[2]));
+    if (layer == 0) {
+        if (bg->clear_cur[0] != -1) {
+            g_gfxClear(Video_MapRGB(bg->clear_cur[0], bg->clear_cur[1], bg->clear_cur[2]));
+        } else if (bg == g_game->stage_bg) {
+            /* A stage may leave holes during a pan, zoom or BG controller
+             * transition. Never expose fighters from the previous frame. */
+            g_gfxClear(0);
+        }
     }
     /* mugen-unleashed: the 3D model of the stage (stage3d.c) or of a screen (bg3d.c), under the elements of the layer */
     if (bg == g_game->stage_bg) {
@@ -1145,6 +1149,9 @@ static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, SpriteSet *sprites,int sprit
         e->width * dp->scale_x <= base || e->height * dp->scale_y < g_targetHeight))
         return;
 
+    const KeyedArray *list = sprites ? sprites->sprites : NULL;
+    if (!list || (unsigned)sprite >= (unsigned)list->capacity || !list->slots[sprite].used)
+        return;
     const Sprite *spr = Bg_SpriteAt(sprites,sprite);
     float sx=dp->scale_x*dp->scale2_x,sy=dp->scale_y*dp->scale2_y;
     unsigned flip=dp->flip^dp->flip2;

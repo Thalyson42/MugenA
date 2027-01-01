@@ -902,7 +902,12 @@ static int SmartStageCompositeCover(const Stage *stage,int base,int requested)
     double k=base/stage->unit;
     double minzoom=fmin(stage->zoomout,fmin(stage->startzoom,stage->zoomin));
     double maxzoom=fmax(stage->zoomout,fmax(stage->startzoom,stage->zoomin));
-    double margin=requested/k/(2*maxzoom)-stage->unit/(2*stage->zoomout);
+    /* Same minimum world span as the wide camera: a stage can have a
+     * nearly stationary camera and still have art beyond the 4:3 view. */
+    double travel=fmax(0,stage->boundright-stage->boundleft);
+    double world_half=fmax(stage->unit/(2*stage->zoomout),
+                           (requested/k/stage->zoomout-travel)*.5);
+    double margin=requested/k/(2*maxzoom)-world_half;
     double cams[2]={stage->boundleft+margin,stage->boundright-margin};
     double ys[2]={fmin(stage->boundhigh,stage->camera_starty/k),fmax(stage->boundlow,stage->camera_starty/k)};
     double zooms[2]={minzoom,maxzoom};
@@ -993,7 +998,9 @@ static int SmartStageBackdrop(Stage *stage, int base, int requested)
     for (int i = layers->first; i >= 0 && i <= layers->last && i < layers->capacity; ++i) {
         if (!layers->slots[i].used) continue;
         const BgElem *e = (const BgElem *)(layers->data + i * layers->elem_size);
-        if (e->layer || (e->type != BG_TYPE_NORMAL && e->type != BG_TYPE_ANIM) || e->window || e->positionlink ||
+        if (e->layer || !e->enabled || !e->visible ||
+            (e->type != BG_TYPE_NORMAL && e->type != BG_TYPE_ANIM) || e->window || e->positionlink ||
+            e->tile_x > 1 || (e->tile_x && e->tilespacing_x > 0) ||
             (e->trans != -1 && e->trans != TRANS_NONE) ||
             e->scalestart_x <= 0 || e->scalestart_y <= 0)
             continue;
@@ -1059,17 +1066,27 @@ int Stage_Activate(Stage *st)
             g_androidAdaptScreen == FORMAT_20_9 ? (int)floor(h * 20.0/9 + .5) :
             (int)fmax(base, g_androidWideWidth);
         if (!requested) return 0;
-        int width = requested;
-        if (smart) {
-            double travel = fmax(0, (double)st->boundright - st->boundleft);
-            width = (int)fmin(requested, base + travel * base / st->unit * st->zoomout);
+        /* Test the actual art at the device width before limiting the
+         * view by camera travel. Fixed-camera stages can be naturally wide. */
+        int natural = requested > base && SmartStageCompositeCover(st, base, requested);
+        int available = natural ? requested : base;
+        if (!natural && requested > base) {
+            int candidate = requested;
+            if (smart) {
+                double travel = fmax(0, (double)st->boundright - st->boundleft);
+                candidate = (int)fmin(requested, base + travel * base / st->unit * st->zoomout);
+            }
+            natural = candidate > base && candidate != requested && SmartStageCompositeCover(st, base, candidate);
+            available = natural ? candidate : candidate > base ? SmartStageWidth(st, base, candidate) : base;
+            /* An extendable backdrop can still fill the sides when
+             * the authored horizontal travel is too short on its own. */
+            if ((!smart && available < requested) ||
+                (smart && (available <= base || (available == candidate && candidate < requested)))) {
+                int extended = SmartStageBackdrop(st, base, requested);
+                if (extended > available) available = extended;
+            }
         }
-        int natural=width>base&&SmartStageCompositeCover(st,base,width);
-        int available=natural?width:width>base?SmartStageWidth(st,base,width):base;
-        if (width > base && available < width && (!smart || available <= base)) {
-            available = SmartStageBackdrop(st, base, width);
-        }
-        if (smart) width = available;
+        int width = smart ? available : requested;
         Log_Printf("Stage view: %s base=%d requested=%d visible=%d coverage=%s\n",st->path,base,requested,width,
                    st->bg&&st->bg->smartfit_backdrop?"reflected":natural?"composite":available>=width?"width-check":"unverified");
         int pixel_h=online ? g_game->game_height : h;
