@@ -454,22 +454,19 @@ int Bgm_StreamSetMute(BgmStream *s, int muted)
 
 /*
  * 0x0049BBA0: sets the volume (percent; -1: the BGM's own, negative: 0) of
- * the current stream, scaled by the BGM volume. Quirk: -1 reads the stream
- * before checking that there is one.
+ * the current stream, scaled by the BGM volume.
  */
 void Bgm_StreamSetVolume(double volume)
 {
     BgmStream *s = g_bgmStream;
 
+    if (s == NULL || s->plugin == NULL) {
+        return;
+    }
     if (volume == -1.0) {
         volume = s->info.volume;
     }
-    if (volume < 0.0) {
-        volume = 0.0;
-    }
-    if (s != NULL && s->plugin != NULL) {
-        s->plugin->set_volume(s->instance, volume * g_bgmVolume / 100.0);
-    }
+    s->plugin->set_volume(s->instance, Bgm_ScaleVolume(volume));
 }
 
 /*

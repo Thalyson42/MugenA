@@ -831,6 +831,7 @@ int Options_End(ScreenLoop *screen, OptionsState *st)
 {
 #if defined(MUGEN_PLATFORM_ANDROID)
     /* MUGEN-UNLEASHED (D-071): the changes are saved when the screen is left (there is no Load/Save item); mugen.cfg is read when the game opens. */
+    Audio_DuckRelease();
     Options_Save();
 #endif
     memset(st, 0, sizeof(*st));
@@ -1228,6 +1229,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     int left, right, prompt, v;
 
 #if defined(MUGEN_PLATFORM_ANDROID)
+    Audio_DuckTick();
     {
         static int s_pad_poll;
         if (++s_pad_poll >= 30) {       /* a pad connected or removed while the screen is open */
@@ -1369,10 +1371,15 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
     }
 
     switch (st->menu) {
-    case OPTIONS_MENU_MAIN:
-        v = *Options_Value(g_game, cursor[side]);
-        v = Options_ChangeMain(st, cursor[side], v, left, right, prompt);
-        *Options_Value(g_game, cursor[side]) = v;
+    case OPTIONS_MENU_MAIN: {
+        int item = cursor[side];
+        int previous = *Options_Value(g_game, item);
+        v = Options_ChangeMain(st, item, previous, left, right, prompt);
+        *Options_Value(g_game, item) = v;
+        if (v != previous && item >= OPTIONS_MASTER_VOLUME && item <= OPTIONS_BGM_VOLUME) {
+            Options_ApplyVolumes();
+            if (item != OPTIONS_BGM_VOLUME) Title_PlaySnd(oi->move_snd);
+        }
         if (!st->prompt) {
             if (key == SDLK_ESCAPE || g_quitRequested) {
                 cursor[side] = OPTIONS_RETURN;
@@ -1450,6 +1457,7 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
             break;
         }
         break;
+    }
 
     case OPTIONS_MENU_INPUT: {
         int item = cursor[side];
@@ -1596,8 +1604,16 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         /* MUGEN-UNLEASHED: Extra Config. Left/right change the value now; the screen saves them when it is left. */
         int item = cursor[side];
         if ((left || right) && item < OPT_COUNT) {
-            OptionsExt_Step(&g_optExt, item, right ? 1 : -1, &g_game->stereo_effects, &g_game->panning_width);
+            int previous = OptionsExt_Get(&g_optExt, item, g_game->stereo_effects, g_game->panning_width);
+            int next = OptionsExt_Step(&g_optExt, item, right ? 1 : -1, &g_game->stereo_effects, &g_game->panning_width);
             Options_ExtApply(item);
+            if (next != previous && item == OPT_AUDIO_DUCKING) {
+                if (next) Audio_VoiceStarted();  /* preview the duck against the current BGM */
+                else Audio_DuckRelease();
+            } else if (next != previous && (item == OPT_STEREO_EFFECTS || item == OPT_PANNING_RANGE)) {
+                int x = (int)(g_game->game_coord[0] / 4);
+                Sound_PlayPanned(g_game->motif_snd, oi->move_snd[0], x, oi->move_snd[1], 100.0);
+            }
         }
         if (key == SDLK_ESCAPE || g_quitRequested) {
             cursor[side] = OPT_COUNT;

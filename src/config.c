@@ -797,6 +797,16 @@ static double Options_PctToVolume(int pct, double volume)
     return (volume - floor(volume + 0.5)) + pct;
 }
 
+void Options_ApplyVolumes(void)
+{
+    GameVars *g = g_game;
+
+    g->master_volume = Options_PctToVolume(g->master_volume_pct, g->master_volume);
+    g->wav_volume = Options_PctToVolume(g->wav_volume_pct, g->wav_volume);
+    g->bgm_volume = Options_PctToVolume(g->bgm_volume_pct, g->bgm_volume);
+    Audio_UpdateBgmVolume();
+}
+
 /* 0x0045F170: reloads the options screen settings from mugen.cfg and reinitialises input. */
 void Options_Load(void)
 {
@@ -850,6 +860,9 @@ void Options_Load(void)
     }
     g = g_game;
     if (Ini_SelectGroup(ini, "Sound") != -1) {
+        Ini_GetDoubleDef(ini, "MasterVolume", &g->master_volume, g->master_volume);
+        Ini_GetDoubleDef(ini, "WavVolume", &g->wav_volume, g->wav_volume);
+        Ini_GetDoubleDef(ini, "BGMVolume", &g->bgm_volume, g->bgm_volume);
         g->master_volume_pct = Options_VolumeToPct(g->master_volume);
         g->wav_volume_pct = Options_VolumeToPct(g->wav_volume);
         g->bgm_volume_pct = Options_VolumeToPct(g->bgm_volume);
@@ -882,6 +895,7 @@ void Options_Load(void)
     Options_VideoReadIni(ini);
 #endif
     Config_ReadOptionsExt(ini);
+    Audio_DuckRelease();
     Ini_Free(ini);
     Input_InitPads();
     if (!Input_Remap()) {
@@ -931,21 +945,10 @@ void Options_Save(void)
         Ini_SetValuef(ini, "Team.CoopSize", "%i", g_teamCoopSize);
     }
     if (Ini_SelectGroup(ini, "Sound") != -1) {
-        double old_bgm, new_bgm;
+        Options_ApplyVolumes();
         g = g_game;
-        old_bgm = g->bgm_volume * g->master_volume / 100.0;
-        g->master_volume = Options_PctToVolume(g->master_volume_pct, g->master_volume);
         Ini_SetValuef(ini, "MasterVolume", "%g", g->master_volume);
-        g = g_game;
-        g->wav_volume = Options_PctToVolume(g->wav_volume_pct, g->wav_volume);
         Ini_SetValuef(ini, "WavVolume", "%g", g->wav_volume);
-        g = g_game;
-        g->bgm_volume = Options_PctToVolume(g->bgm_volume_pct, g->bgm_volume);
-        new_bgm = g->master_volume * g->bgm_volume / 100.0;
-        if (new_bgm != old_bgm) {
-            Bgm_SetVolume(new_bgm);
-            g = g_game;
-        }
         Ini_SetValuef(ini, "BGMVolume", "%g", g->bgm_volume);
     }
     if (Ini_SelectGroup(ini, "Input") != -1) {

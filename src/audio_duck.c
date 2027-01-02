@@ -4,18 +4,9 @@
 #include "bgm.h"
 #include "options_ext.h"
 
-/* The BGM level the options ask for, as Options_Save computes it. */
-static double Duck_Base(void)
+void Audio_UpdateBgmVolume(void)
 {
-    return g_game->master_volume * g_game->bgm_volume / 100.0;
-}
-
-static void Duck_Apply(double gain)
-{
-    static double applied = 1.0;
-    if (gain == applied) return;
-    applied = gain;
-    Bgm_SetVolume(Duck_Base() * gain);
+    Bgm_SetVolume(g_game->master_volume * g_game->bgm_volume * g_duck.gain / 100.0);
 }
 
 void Audio_VoiceStarted(void)
@@ -26,11 +17,12 @@ void Audio_VoiceStarted(void)
 void Audio_DuckTick(void)
 {
     if (g_duck.gain >= 1.0 && g_duck.hold == 0) return;
-    Duck_Apply(Duck_Step(&g_duck, g_optExt.audio_ducking));
+    Duck_Step(&g_duck, g_optExt.audio_ducking);
+    Audio_UpdateBgmVolume();
 }
 
 void Audio_DuckRelease(void)
 {
     Duck_Reset(&g_duck);
-    Duck_Apply(1.0);
+    Audio_UpdateBgmVolume();
 }

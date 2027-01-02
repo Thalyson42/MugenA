@@ -15,7 +15,7 @@ typedef struct {
     int win_rounds;         /* Single matches (Arcade, VS): 0 = use fight.def, 1..OPT_WIN_ROUNDS_MAX */
     int win_rounds_simul;   /* Team Simul (Arcade, Versus, Co-op): 0 = automatic (one win per opposing member) */
     int win_rounds_turns;   /* Team Turns: 0 = automatic */
-    int audio_ducking;      /* 1: the BGM drops while an announcer or fighter voice plays */
+    int audio_ducking;      /* BGM attenuation in percent while a voice plays, 0 = off */
     int msaa;               /* 0 (off), 2, 4 or 8 samples for the render target */
     int shaders;            /* 0 (off), Scale2x or Scale4x */
     int vsync;              /* 1: the presentation waits for the vertical sync */
@@ -69,6 +69,8 @@ double Duck_Step(DuckState *d, int percent);
 extern DuckState g_duck;
 /* Engine glue (options_ext.c): voice started / per tick / match end. */
 void Audio_VoiceStarted(void);
+void Options_ApplyVolumes(void);
+void Audio_UpdateBgmVolume(void);
 void Audio_DuckTick(void);
 void Audio_DuckRelease(void);
 

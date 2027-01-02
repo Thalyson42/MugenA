@@ -962,11 +962,40 @@ static void Gl_ClearQueue(SpriteQueue *q)
 #define ONLINE_CAN_LEAVE() 1
 #endif
 
+/* Direction presses come from the normal input queue. Once held, repeat
+ * after a short delay (20 frames), then every 5 frames in the 60 Hz menus. */
+static void Screen_RepeatDirections(ScreenLoop *screen, int remaining[2][4])
+{
+    unsigned int repeat[2] = {0};
+    for (int side = 0; side < 2; side++) {
+        unsigned int held = Input_HeldMask(g_game->input_keys[side]) >> 1;
+        for (int direction = 0; direction < 4; direction++) {
+            unsigned int bit = 1u << direction;
+            int *delay = &remaining[side][direction];
+            if (!(held & bit)) {
+                *delay = 0;
+            } else if (*delay == 0 ||
+                       (screen->input_side == side && (screen->input & bit))) {
+                *delay = 20 + side;  /* stagger simultaneous holds on the two controllers */
+            } else if (--*delay == 0) {
+                repeat[side] |= bit;
+                *delay = 5;
+            }
+        }
+    }
+    if (!screen->input && !screen->key && (repeat[0] || repeat[1])) {
+        screen->input_side = repeat[0] ? 0 : 1;
+        screen->input = repeat[screen->input_side];
+        screen->idle_ticks = 0;
+    }
+}
+
 int Screen_Run(ScreenLoop *screen)
 {
     GameVars *g;
     int i;
 
+    int direction_repeat[2][4] = {0};
     g_game->screen_kind = screen->kind;
     Screen_Init(screen);
 #ifdef MUGEN_PLATFORM_ANDROID
@@ -1015,6 +1044,8 @@ int Screen_Run(ScreenLoop *screen)
         PERF_TICK();
         Gl_ClearQueue(g->sprite_layer1);
         Screen_ReadInput(screen);
+        if (screen->kind != 4 && !g_game->console_open)
+            Screen_RepeatDirections(screen, direction_repeat);
         if (screen->inner == 0 && !ONLINE_ACTIVE()) {
             Game_ReadInput(screen);
         }
