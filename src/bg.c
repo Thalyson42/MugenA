@@ -1201,7 +1201,7 @@ static void Bg_DrawSmartFitSides(Bg *bg, BgElem *e, SpriteSet *sprites,int sprit
  * Bg_SetScale scale, inside its window (the clip rectangle is restored
  * afterwards). BG_TYPE_H and dummy elements draw nothing.
  */
-void BgElem_Draw(BgElem *e, Bg *bg)
+static void BgElem_DrawView(BgElem *e, Bg *bg, float zoom, float dx, float dy, int inset)
 {
     int clip_x2 = g_clipX2;
     int clip_y1 = g_clipY1;
@@ -1214,7 +1214,7 @@ void BgElem_Draw(BgElem *e, Bg *bg)
     float y = (float)(e->y * scale_y);
     DrawParams dp;
 
-    if (!e->enabled || !e->visible) {
+    if (!e->enabled || !e->visible || (inset && e->type == BG_TYPE_PARALLAX)) {
         return;
     }
     if (e->window) {
@@ -1223,8 +1223,17 @@ void BgElem_Draw(BgElem *e, Bg *bg)
         if (e->window_unshifted) {
             offset = 0.0f;
         }
-        Gfx_SetClipRectScaled((float)(offset + (double)e->clip_x1), e->clip_y1, (float)(e->clip_x2 + (double)offset),
-                              e->clip_y2, scale_x, scale_y);
+        if (inset) {
+            float x1 = fmaxf(clip_x1, floorf((offset + e->clip_x1) * scale_x * zoom + dx));
+            float y1 = fmaxf(clip_y1, floorf(e->clip_y1 * scale_y * zoom + dy));
+            float x2 = fminf(clip_x2, ceilf((offset + e->clip_x2) * scale_x * zoom + dx));
+            float y2 = fminf(clip_y2, ceilf(e->clip_y2 * scale_y * zoom + dy));
+            if (!(x1 < x2 && y1 < y2)) return;
+            Gfx_SetClipRect((int)x1, (int)y1, (int)x2, (int)y2);
+        } else {
+            Gfx_SetClipRectScaled((float)(offset + (double)e->clip_x1), e->clip_y1,
+                                  (float)(e->clip_x2 + (double)offset), e->clip_y2, scale_x, scale_y);
+        }
     }
     memset(&dp, 0, sizeof(dp));
     dp.scale2_y = 1.0f;
@@ -1240,6 +1249,12 @@ void BgElem_Draw(BgElem *e, Bg *bg)
     dp.y = y;
     dp.scale_x = (float)(e->draw_scale_x * (double)scale_x);
     dp.scale_y = (float)(e->draw_scale_y * (double)scale_y);
+    if (inset) {
+        dp.x = dp.x * zoom + dx;
+        dp.y = dp.y * zoom + dy;
+        dp.scale_x *= zoom;
+        dp.scale_y *= zoom;
+    }
     DrawParams_SetBlend(e->trans, &dp, e->alpha_src, e->alpha_dst);
     if (e->legacy && e->trans == TRANS_NONE && e->type == BG_TYPE_ANIM) {
         dp.flags &= ~DRAW_BLEND;
@@ -1248,7 +1263,7 @@ void BgElem_Draw(BgElem *e, Bg *bg)
     switch (e->type) {
     case BG_TYPE_NORMAL:
 #ifdef MUGEN_PLATFORM_ANDROID
-        if (bg->smartfit_backdrop && bg == g_game->stage_bg && g_game->screen_kind == 4)
+        if (!inset && bg->smartfit_backdrop && bg == g_game->stage_bg && g_game->screen_kind == 4)
             Bg_DrawSmartFitSides(bg,e,bg->sprites,e->sprite,&dp);
 #endif
         if (e->tile_x == 0 && e->tile_y == 0) {
@@ -1264,7 +1279,7 @@ void BgElem_Draw(BgElem *e, Bg *bg)
         break;
     case BG_TYPE_ANIM:
 #ifdef MUGEN_PLATFORM_ANDROID
-        if(e==bg->smartfit_backdrop&&bg==g_game->stage_bg&&g_game->screen_kind==4&&e->anim&&e->anim->sprite>=0) {
+        if(!inset&&e==bg->smartfit_backdrop&&bg==g_game->stage_bg&&g_game->screen_kind==4&&e->anim&&e->anim->sprite>=0) {
             DrawParams frame=e->anim->dp;
             DrawParams_ScalePos(&dp,&frame);
             DrawParams_Combine(&dp,&frame);
@@ -1281,6 +1296,23 @@ void BgElem_Draw(BgElem *e, Bg *bg)
     }
     Gfx_SetClipRect(clip_x1, clip_y1, clip_x2, clip_y2);
 }
+
+void BgElem_Draw(BgElem *e, Bg *bg)
+{
+    BgElem_DrawView(e, bg, 1, 0, 0, 0);
+}
+
+#ifdef MUGEN_PLATFORM_ANDROID
+/* Reframe the existing 2D layers inside the caller's clip without advancing
+ * the stage's animation or touching the simulation camera. */
+void Bg_DrawAirView(Bg *bg, int layer, float zoom, float dx, float dy)
+{
+    KeyedArray *list = bg->elems;
+    for (BgElem *e = KeyedArray_First(list); e; e = KeyedArray_Next(list)) {
+        if (e->layer == layer) BgElem_DrawView(e, bg, zoom, dx, dy, 1);
+    }
+}
+#endif
 
 /*
  * 0x004734B0: draws a tiled normal or anim element: "tile" 1 repeats it over

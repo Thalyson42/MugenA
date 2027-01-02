@@ -188,7 +188,7 @@ typedef struct OptionsState {
     const char *team_items[4];      /* 0xC0 */
     const char **menus[OPTIONS_MENU_COUNT];     /* 0xD0 item names by OPTIONS_MENU_* */
 #if defined(MUGEN_PLATFORM_ANDROID)
-    const char *video_items[4];     /* MUGEN-UNLEASHED (D-070) */
+    const char *video_items[5];     /* MUGEN-UNLEASHED (D-070) */
     const char *extra_items[13];    /* MUGEN-UNLEASHED: OPT_COUNT values + "Return to Options" */
 #endif
 } OptionsState;
@@ -228,7 +228,7 @@ const char *Options_FormatName(int format);
 extern int g_androidWideWidth; /* active output width, zero for original framing */
 extern int g_androidVideoRenderer;      /* 0 System, 1 GLES, 2 Vulkan */
 enum { VIDEO_RES_540P, VIDEO_RES_720P, VIDEO_RES_900P, VIDEO_RES_1080P, VIDEO_RES_COUNT };
-enum { VIDEO_DIRTY_RENDERER = 1, VIDEO_DIRTY_RESOLUTION = 2 };
+enum { VIDEO_DIRTY_RENDERER = 1, VIDEO_DIRTY_RESOLUTION = 2, VIDEO_DIRTY_SIMUL_CAMERA = 4 };
 extern int g_androidVideoRes;           /* preset index, or -1 for a custom size */
 extern int g_androidVideoDirty, g_androidVideoResizeFailed;
 void Options_VideoRead(void);

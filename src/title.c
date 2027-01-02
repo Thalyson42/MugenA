@@ -16,6 +16,7 @@
 
 #include "mugen.h"
 #include "options_ext.h"
+#include "simul_camera.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
 #include "title_mirror.h"
@@ -800,7 +801,8 @@ int Options_Init(ScreenLoop *screen, OptionsState *st)
     st->video_items[0] = "Renderer";
     st->video_items[1] = "Resolution";
     st->video_items[2] = "Screen Format";
-    st->video_items[3] = "Return to Options";
+    st->video_items[3] = "Simul Camera";
+    st->video_items[4] = "Return to Options";
     st->menus[OPTIONS_MENU_VIDEO] = st->video_items;
     {
         static const char *const names[OPT_COUNT] = {
@@ -1024,6 +1026,8 @@ typedef struct {
 enum { TAB_GAME, TAB_TEAM, TAB_SOUND, TAB_INPUT, TAB_VIDEO, TAB_SYSTEM, TAB_COUNT };
 #define OPTION_ROWS_MAX 8
 #define OPTION_ROWS_VISIBLE 5
+enum { VIDEO_ROW_RENDERER, VIDEO_ROW_RESOLUTION, VIDEO_ROW_FORMAT, VIDEO_ROW_SIMUL_CAMERA, VIDEO_ROW_BACK };
+
 static const OptionLink option_tabs[TAB_COUNT][OPTION_ROWS_MAX + 1] = {
     {{"Difficulty", OPTIONS_MENU_MAIN, OPTIONS_DIFFICULTY}, {"Life", OPTIONS_MENU_MAIN, OPTIONS_LIFE},
      {"Time Limit", OPTIONS_MENU_MAIN, OPTIONS_TIME}, {"Game Speed", OPTIONS_MENU_MAIN, OPTIONS_GAME_SPEED},
@@ -1038,7 +1042,8 @@ static const OptionLink option_tabs[TAB_COUNT][OPTION_ROWS_MAX + 1] = {
     {{"Key Config", OPTIONS_MENU_INPUT, 0}, {"Joystick Config", OPTIONS_MENU_INPUT, 2},
      {"Touch Config", OPTIONS_MENU_MAIN, OPTIONS_TOUCH_CONFIG}},
     {{"Renderer", OPTIONS_MENU_VIDEO, 0}, {"Resolution", OPTIONS_MENU_VIDEO, 1},
-     {"Screen Format", OPTIONS_MENU_VIDEO, 2}, {"MSAA", OPTIONS_MENU_EXTRA, OPT_MSAA},
+     {"Screen Format", OPTIONS_MENU_VIDEO, VIDEO_ROW_FORMAT},
+     {"Simul Camera", OPTIONS_MENU_VIDEO, VIDEO_ROW_SIMUL_CAMERA}, {"MSAA", OPTIONS_MENU_EXTRA, OPT_MSAA},
      {"Pixel Filter", OPTIONS_MENU_EXTRA, OPT_SHADERS}, {"VSync", OPTIONS_MENU_EXTRA, OPT_VSYNC}},
     {{"Game Folder", OPTIONS_MENU_MAIN, OPTIONS_GAME_FOLDER}, {"About", OPTIONS_MENU_MAIN, OPTIONS_ABOUT},
      {"Default Values", OPTIONS_MENU_MAIN, OPTIONS_DEFAULTS}, {"Return to Main Menu", OPTIONS_MENU_MAIN, OPTIONS_RETURN}}
@@ -1289,9 +1294,9 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         st->value_x = st->box_w;
         break;
     case OPTIONS_MENU_VIDEO:
-        st->item_count = 4;
+        st->item_count = VIDEO_ROW_BACK + 1;
         st->row_h = st->line_gap + st->line_h;
-        st->box_h = st->line_h + st->row_h * 6;
+        st->box_h = st->line_h + st->row_h * 7;
         st->columns = 1;
         st->box_w = st->char_w * 32;
         st->value_x = st->box_w;
@@ -1583,15 +1588,19 @@ int Options_Update(ScreenLoop *screen, OptionsState *st)
         } else if (item == 2 && (left || right)) {
             g_androidAdaptScreen = (g_androidAdaptScreen + (right ? 1 : -1) + FORMAT_COUNT) % FORMAT_COUNT;
             g_androidFormatDirty = 1;
+        } else if (item == VIDEO_ROW_SIMUL_CAMERA && (left || right)) {
+            g_simulCameraMode = (g_simulCameraMode + (right ? 1 : -1) + SIMUL_CAMERA_COUNT) % SIMUL_CAMERA_COUNT;
+            g_androidVideoDirty |= VIDEO_DIRTY_SIMUL_CAMERA;
+            Title_PlaySnd(oi->move_snd);
         }
         if (key == SDLK_ESCAPE || g_quitRequested) {
-            cursor[side] = 3;
+            cursor[side] = VIDEO_ROW_BACK;
             st->accept = 1;
         }
         if (!st->accept) {
             break;
         }
-        if (cursor[side] == 3) {
+        if (cursor[side] == VIDEO_ROW_BACK) {
             Title_PlaySnd(oi->cancel_snd);
             Options_ReturnToMain(st);
         } else {
@@ -1779,7 +1788,7 @@ static const char *Options_Hint(int menu, int col, int item)
         return BACK_HINT;
     }
 #if defined(MUGEN_PLATFORM_ANDROID)
-    else if (menu == OPTIONS_MENU_VIDEO && item == 3) {
+    else if (menu == OPTIONS_MENU_VIDEO && item == VIDEO_ROW_BACK) {
         return BACK_HINT;
     } else if (menu == OPTIONS_MENU_EXTRA && item == OPT_COUNT) {
         return BACK_HINT;
@@ -1804,7 +1813,7 @@ static int Options_HasGap(int menu, int item)
         return item == 3;
 #if defined(MUGEN_PLATFORM_ANDROID)
     case OPTIONS_MENU_VIDEO:
-        return item == 3;
+        return item == VIDEO_ROW_BACK;
     case OPTIONS_MENU_EXTRA:
         return item == OPT_COUNT;
 #endif
@@ -1852,6 +1861,10 @@ static int Options_TabValue(const OptionLink *row, char text[64])
         if (i == 2) {
             strcpy(text, Options_FormatName(g_androidAdaptScreen));
             return g_androidAdaptScreen * 20 / (FORMAT_COUNT - 1);
+        }
+        if (i == VIDEO_ROW_SIMUL_CAMERA) {
+            strcpy(text, Options_SimulCameraName(g_simulCameraMode));
+            return g_simulCameraMode * 20 / (SIMUL_CAMERA_COUNT - 1);
         }
         if (g_androidVideoRes < 0) strcpy(text, "Custom");
         else {
@@ -1958,6 +1971,13 @@ static void Options_DrawTabs(OptionsState *st)
             snprintf(resolution_tip, sizeof(resolution_tip), "Active base %dx%d",
                      g_game->game_width, g_game->game_height);
             tip = resolution_tip;
+        } else if (option_tabs[ui->tab][ui->row].menu == OPTIONS_MENU_VIDEO &&
+                   option_tabs[ui->tab][ui->row].item == VIDEO_ROW_SIMUL_CAMERA) {
+            static const char *const camera_tips[] = {
+                "Use the stage camera", "Pull back to frame high and low fighters",
+                "Keep the main view low and follow flyers in an inset"
+            };
+            tip = camera_tips[g_simulCameraMode];
         } else if (g_androidVideoDirty & VIDEO_DIRTY_RENDERER) {
             tip = "Restart for renderer";
         }
@@ -2163,6 +2183,8 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
                     }
                 } else if (i == 2) {
                     strcpy(text, Options_FormatName(g_androidAdaptScreen));
+                } else if (i == VIDEO_ROW_SIMUL_CAMERA) {
+                    strcpy(text, Options_SimulCameraName(g_simulCameraMode));
                 }
 #endif
             } else if (menu == OPTIONS_MENU_TEAM) {

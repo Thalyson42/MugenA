@@ -1,6 +1,7 @@
 /* Real stage activation, world projection and motif target restoration. */
 #include "mugen.h"
 #include "screen_format.h"
+#include "simul_camera.h"
 #include "online.h"
 #include "stage_coverage.h"
 #include "render/render_scale.h"
@@ -15,6 +16,7 @@ int g_quitRequested;
 static NpSession online;
 NpSession *Online_Selection(void) { return &online; }
 int g_onlineQuickVs, g_androidAdaptScreen = FORMAT_SMART;
+int g_simulCameraMode, g_onlineSimulCameraMode;
 int g_androidWideWidth, g_glProjection, g_renderTargetSprite;
 int g_targetWidth,g_targetHeight,g_targetPixels,g_clipX1,g_clipY1,g_clipX2,g_clipY2,g_clipW,g_clipH,g_clipRowSkip;
 int g_videoWidth = 2400, g_videoHeight = 1080;
@@ -26,6 +28,24 @@ static Renderer renderer;
 const Renderer *g_renderer = &renderer;
 static void clear(unsigned int color) {}
 GfxClearFn g_gfxClear = clear;
+PalFx *g_palFxCur;
+PalRemap *g_palRemapCur;
+static int air_draws, air_pane_x;
+static void air_rect(int x1, int y1, int x2, int y2, unsigned int color) {}
+GfxFillRectFn g_gfxFillRect = air_rect;
+unsigned int Video_MapRGB(int r, int g, int b) { return 0; }
+void Bg_DrawAirView(Bg *bg, int layer, float zoom, float dx, float dy) { abort(); }
+void Gfx_SetClipRect(int x1, int y1, int x2, int y2)
+{
+    g_clipX1 = x1; g_clipY1 = y1; g_clipX2 = x2; g_clipY2 = y2;
+}
+void Anim_Draw(AnimState *st, const DrawParams *dp, float sx, float sy)
+{
+    CHECK(st->queue == NULL);
+    if (dp->x < g_clipX1 || dp->x >= g_clipX2 || dp->y < g_clipY1 || dp->y >= g_clipY2) return;
+    air_pane_x = g_clipX1;
+    air_draws++;
+}
 void Log_Printf(const char *fmt, ...) {}
 void Error_Printf(const char *fmt, ...) { CHECK(reject_target); }
 int Select_HasPages(void) { return 0; }
@@ -59,6 +79,91 @@ static void check_fixed_camera(int width)
     game.players_first=game.players_last=0;
     game.stage.boundleft=low; game.stage.boundright=high;
     Camera_Set(0,0);
+}
+static void check_simul_camera(void)
+{
+    GameVars saved = game;
+    double coord_width = g_gameCoord[0];
+    g_gameCoord[0] = 320;
+    CharData data = {.localcoord = {320, 240}};
+    Player floor_fighter = {.data = &data, .active = 1, .alive = 1,
+                            .movecamera_x = 1, .movecamera_y = 1};
+    Player flyer = floor_fighter;
+    Player helper = floor_fighter;
+    floor_fighter.pos.x = -60;
+    flyer.pos.x = 60;
+    flyer.pos.y = -280;
+    helper.helper = 1;
+    helper.pos.y = -3000;
+    game.players[1] = &floor_fighter;
+    game.players[2] = &flyer;
+    game.players[3] = &helper;
+    game.players_first = 1;
+    game.players_last = 3;
+    game.screen_kind = 4;
+    game.camera_mode = 2;
+    game.stage = (Stage){.unit = 320, .height = 240, .startzoom = 1, .zoomout = 1, .zoomin = 1,
+                         .verticalfollow = 1, .boundleft = -100, .boundright = 100,
+                         .boundhigh = -400, .boundlow = 0};
+    game.game_coord[0] = 320;
+    game.game_coord[1] = 240;
+    game.draw_offset_y = 200;
+    game.match_members[0].mode = TEAM_SIMUL;
+    game.camera_zoom = 1;
+
+    Camera_Set(0, 0);
+    Camera_Update();
+    CHECK(game.camera_zoom == 1 && game.camera_y_target < -250);
+
+    g_simulCameraMode = SIMUL_CAMERA_ZOOM_OUT;
+    Camera_Set(0, 0);
+    Camera_Update();
+    float zoom = game.camera_zoom;
+    CHECK(zoom > .46f && zoom < .65f);
+    float floor_y = game.draw_offset_y - game.camera_offset_y * zoom;
+    CHECK(floor_y < 240 && floor_y + flyer.pos.y * zoom > 0);
+
+    g_simulCameraMode = SIMUL_CAMERA_DYNAMIC;
+    game.camera_zoom = 1;
+    Camera_Set(0, 0);
+    Camera_Update();
+    CHECK(game.camera_zoom == 1 && game.camera_y_target == 0);
+    CHECK(game.draw_offset_y + flyer.pos.y < 0);
+
+    AnimState pose = {0};
+    floor_fighter.anim = flyer.anim = &pose;
+    floor_fighter.visible = flyer.visible = 1;
+    floor_fighter.draw.x = 250;
+    floor_fighter.draw.y = 200;
+    flyer.draw.x = 170;
+    flyer.draw.y = -80;
+    Gfx_SetClipRect(0, 0, 320, 240);
+    Camera_DrawAirView();
+    CHECK(air_draws == 1 && air_pane_x < 160);
+    CHECK(g_clipX1 == 0 && g_clipY1 == 0 && g_clipX2 == 320 && g_clipY2 == 240);
+    floor_fighter.draw.x = 50;
+    Camera_DrawAirView();
+    CHECK(air_draws == 2 && air_pane_x > 160);
+    flyer.draw.y = 20;
+    Camera_DrawAirView();
+    CHECK(air_draws == 2);
+
+    g_onlineQuickVs = 1;
+    g_onlineSimulCameraMode = SIMUL_CAMERA_ZOOM_OUT;
+    Camera_Set(0, 0);
+    Camera_Update();
+    CHECK(game.camera_zoom == zoom);  /* host mode overrides the local menu */
+    g_onlineQuickVs = 0;
+
+    game.match_members[0].mode = TEAM_TURNS;
+    game.camera_zoom = 1;
+    Camera_Set(0, 0);
+    Camera_Update();
+    CHECK(game.camera_zoom == 1 && game.camera_y_target < -250);
+
+    g_simulCameraMode = g_onlineSimulCameraMode = SIMUL_CAMERA_DEFAULT;
+    game = saved;
+    g_gameCoord[0] = coord_width;
 }
 int Bgm_Load(const BgmInfo *info) { abort(); }
 int SpriteSet_Free(SpriteSet *set) { return 1; }
@@ -279,6 +384,7 @@ static void test_campaign_result(void)
 
 int main(void)
 {
+    check_simul_camera();
     char sprite_dir[512];
     Stage_SpriteDirectory("stages/training.def", "stages/training.sff", sprite_dir);
     CHECK(!strcmp(sprite_dir, ""));

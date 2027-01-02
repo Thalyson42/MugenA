@@ -6,6 +6,7 @@
  */
 #include "options_ext.h"
 #include "mugen.h"
+#include "simul_camera.h"
 
 static void Config_ReadOptionsExt(Ini *ini);
 
@@ -546,6 +547,14 @@ int Config_Load(void)
 #if defined(MUGEN_PLATFORM_ANDROID)
 /* MUGEN-UNLEASHED (D-070): the Video Config menu of the Options screen. Same keys and presets as the app's Video screen (VideoCfg.kt). */
 int g_androidAdaptScreen, g_androidFormatDirty;
+int g_simulCameraMode, g_onlineSimulCameraMode;
+
+const char *Options_SimulCameraName(int mode)
+{
+    static const char *const names[] = {"Default", "Zoom Out", "Dynamic"};
+    return names[(unsigned)mode < SIMUL_CAMERA_COUNT ? mode : SIMUL_CAMERA_DEFAULT];
+}
+
 int g_androidVideoRenderer;
 int g_androidVideoRes = VIDEO_RES_720P;
 int g_androidVideoDirty, g_androidVideoResizeFailed;
@@ -581,8 +590,11 @@ static void Options_VideoReadIni(Ini *ini)
 
     g_androidFormatDirty = 0;
     g_androidVideoRenderer = 0;
+    g_simulCameraMode = SIMUL_CAMERA_DEFAULT;
     if (Ini_SelectGroup(ini, "Video") != -1) {
         Config_ReadScreenFormat(ini);
+        Ini_GetInt(ini, "SimulCamera", &g_simulCameraMode);
+        if ((unsigned)g_simulCameraMode >= SIMUL_CAMERA_COUNT) g_simulCameraMode = SIMUL_CAMERA_DEFAULT;
         value = Ini_GetValue(ini, "RenderMode");
         if (value && _stricmp(value, "gles") == 0) {
             g_androidVideoRenderer = 1;
@@ -648,6 +660,11 @@ static void Options_VideoWrite(Ini *ini)
             Options_VideoSet(ini, "AdaptScreen", value);
             Options_VideoSet(ini, "ScreenFormatVersion", "2");
             g_androidFormatDirty = 0;
+        }
+        if (g_androidVideoDirty & VIDEO_DIRTY_SIMUL_CAMERA) {
+            char value[16];
+            snprintf(value, sizeof(value), "%d", g_simulCameraMode);
+            Options_VideoSet(ini, "SimulCamera", value);
         }
         if (g_androidVideoDirty & VIDEO_DIRTY_RENDERER)
             Options_VideoSet(ini, "RenderMode", Options_VideoRendererName(g_androidVideoRenderer));
@@ -769,7 +786,8 @@ void Options_SetDefaults(void)
     g_androidFormatDirty = 1;
     g_androidVideoRenderer = 0;     /* System, 1280x720 (written to the file by "Save") */
     g_androidVideoRes = VIDEO_RES_720P;
-    g_androidVideoDirty = VIDEO_DIRTY_RENDERER | VIDEO_DIRTY_RESOLUTION;
+    g_simulCameraMode = SIMUL_CAMERA_DEFAULT;
+    g_androidVideoDirty = VIDEO_DIRTY_RENDERER | VIDEO_DIRTY_RESOLUTION | VIDEO_DIRTY_SIMUL_CAMERA;
 #endif
 }
 

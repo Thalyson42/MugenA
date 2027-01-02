@@ -1,5 +1,6 @@
 /* Online session layer, see netplay.h. */
 #include "netplay.h"
+#include "simul_camera.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,13 +26,14 @@ int Np_PackConfig(const NpMatchConfig *c, uint8_t *out)
     P8(&p, c->team.difficulty); P8(&p, c->team.lose_on_ko); P16(&p, c->team.life_1vs2);
     memcpy(p, c->char_name, sizeof(c->char_name)); p += sizeof(c->char_name);
     memcpy(p, c->stage, sizeof(c->stage)); p += sizeof(c->stage);
+    P8(&p, c->simul_camera);
     return (int)(p - out);
 }
 
 int Np_UnpackConfig(NpMatchConfig *c, const uint8_t *in, int len)
 {
     const uint8_t *p = in;
-    int need = 8 * 4 + 2 + 2 + 4 + 4 + (int)sizeof(c->char_name) + (int)sizeof(c->stage);
+    int need = 8 * 4 + 2 + 2 + 4 + 4 + (int)sizeof(c->char_name) + (int)sizeof(c->stage) + 1;
     if (len < need) return -1;
     memset(c, 0, sizeof(*c));
     c->proto_version = G32(&p); c->engine_version = G32(&p); c->rules_hash = G32(&p); c->seed = G32(&p);
@@ -43,7 +45,9 @@ int Np_UnpackConfig(NpMatchConfig *c, const uint8_t *in, int len)
     if (c->mode > NP_SINGLE && (c->team.difficulty < 1 || c->team.difficulty > 8 ||
         c->team.lose_on_ko > 1 || c->team.life_1vs2 < 100 || c->team.life_1vs2 > 300)) return -1;
     memcpy(c->char_name, p, sizeof(c->char_name)); p += sizeof(c->char_name);
-    memcpy(c->stage, p, sizeof(c->stage));
+    memcpy(c->stage, p, sizeof(c->stage)); p += sizeof(c->stage);
+    c->simul_camera = G8(&p);
+    if (c->simul_camera >= SIMUL_CAMERA_COUNT) return -1;
     c->char_name[0][NP_NAME_LEN - 1] = c->char_name[1][NP_NAME_LEN - 1] = 0;
     c->stage[sizeof(c->stage) - 1] = 0;
     return need;

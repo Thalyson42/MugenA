@@ -180,4 +180,8 @@ MUGEN_ASSERT_OFFSET(Bg, clear_color, 0x4C);
 MUGEN_ASSERT_OFFSET(Bg, clear_cur, 0x58);
 MUGEN_ASSERT_SIZE(Bg, 0x68);
 
+#ifdef MUGEN_PLATFORM_ANDROID
+void Bg_DrawAirView(Bg *bg, int layer, float zoom, float dx, float dy);
+#endif
+
 #endif /* MUGEN_BG_H */

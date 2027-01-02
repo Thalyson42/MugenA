@@ -1,5 +1,6 @@
 /* Host integration tests. No SDL window or audio device required. */
 #include "mugen.h"
+#include "simul_camera.h"
 #include "online_teams.h"
 #include "online_campaign.h"
 #include "motif_extras.h"
@@ -49,6 +50,14 @@ static void screen_format_persistence(void)
     Options_SetDefaults();
     Options_Load();
     CHECK(g_androidAdaptScreen == FORMAT_SMART);
+    CHECK(g_simulCameraMode == SIMUL_CAMERA_DEFAULT);
+
+    g_simulCameraMode = SIMUL_CAMERA_DYNAMIC;
+    g_androidVideoDirty = VIDEO_DIRTY_SIMUL_CAMERA;
+    Options_Save();
+    Options_SetDefaults();
+    Options_Load();
+    CHECK(g_simulCameraMode == SIMUL_CAMERA_DYNAMIC);
 
     for (int format = 0; format < FORMAT_COUNT; ++format) {
         g_androidAdaptScreen = format;

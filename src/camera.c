@@ -16,6 +16,30 @@
 #include "mugen.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
+#include "simul_camera.h"
+#endif
+
+#ifdef MUGEN_PLATFORM_ANDROID
+static int Camera_SimulMode(const GameVars *g)
+{
+    if (g->screen_kind != 4 || g->demo_mode ||
+        (g->match_members[0].mode != TEAM_SIMUL && g->match_members[1].mode != TEAM_SIMUL))
+        return SIMUL_CAMERA_DEFAULT;
+    return g_onlineQuickVs ? g_onlineSimulCameraMode : g_simulCameraMode;
+}
+
+static int Camera_IsLiveFighter(const Player *p)
+{
+    return p && p->active && p->alive && !p->helper;
+}
+
+static float Camera_SimulOffset(float top, float bottom, float origin, float height, float zoom)
+{
+    float min_offset = bottom + (origin - height * .88f) / zoom;
+    float max_offset = top + (origin - height * .19f) / zoom;
+    /* If the view cannot fit both, keep the lower fighters visible. */
+    return fmaxf(min_offset, fminf(0, max_offset));
+}
 #endif
 
 /* x rounded as the original does it: through float, floor(x + 0.5), float again, then __ftol2. */
@@ -263,6 +287,12 @@ void Camera_Update(void)
     float tension, floortension, tensionhigh, tensionlow, vfollow, wf, speed_l, speed_r, old_ty;
     float boundlow, boundhigh, cam_w, zoomout_w, l, r, ll, rl, f;
     int i, w;
+#ifdef MUGEN_PLATFORM_ANDROID
+    int simul_mode = Camera_SimulMode(g);
+    int fighters = 0, assisted = 0;
+    float fighter_top = 0, fighter_bottom = 0, required_width = 0;
+    float view_height = g->game_coord[1];
+#endif
 
     tension = (float)(st->tension * k0);
     floortension = (float)(st->floortension * k0);
@@ -299,6 +329,14 @@ void Camera_Update(void)
         if (p == NULL || !p->active) {
             continue;
         }
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (simul_mode && Camera_IsLiveFighter(p) && p->movecamera_y) {
+            float y = (float)p->pos.y;
+            fighter_top = fighters ? fminf(fighter_top, y) : y;
+            fighter_bottom = fighters ? fmaxf(fighter_bottom, y) : y;
+            fighters++;
+        }
+#endif
         if (p->movecamera_x != 0) {
             if (left != NULL) {
                 double px = p->pos.x - Cam_PlayerEdge(p, -1);
@@ -330,8 +368,23 @@ void Camera_Update(void)
     }
 
     k1 = g_gameCoord[0] / st->unit;
-    hz = 0.5 * zoomout_w;
     authored_half = 0.5 * (float)(g_gameCoord[0] / st->zoomout);
+#ifdef MUGEN_PLATFORM_ANDROID
+    float spread = fighter_bottom - fighter_top;
+    assisted = fighters > 1 && left && right && view_height > 0 &&
+               spread * st->startzoom > view_height * .48f;
+    if (assisted && simul_mode == SIMUL_CAMERA_ZOOM_OUT) {
+        required_width = wf * spread / (view_height * .63f);
+        /* Some stages have fixed zoom. Allow a bounded extension for the
+         * vertical framing while retaining the authored camera travel. */
+        float limit = fmaxf(zoomout_w, wf / (st->startzoom * .45f));
+        required_width = fminf(required_width, limit);
+        authored_half += .5f * fmaxf(0, required_width - zoomout_w);
+        zoomout_w = fmaxf(zoomout_w, required_width);
+        cam_w = fmaxf(cam_w, required_width);
+    }
+#endif
+    hz = 0.5 * zoomout_w;
 #ifdef MUGEN_PLATFORM_ANDROID
     /* A wide view must not zoom in because the camera travel is short. */
     if (g_onlineQuickVs || g_androidAdaptScreen == FORMAT_16_9 || g_androidAdaptScreen == FORMAT_19_5_9 ||
@@ -368,6 +421,13 @@ void Camera_Update(void)
             }
         }
 
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (assisted) {
+            /* Use the Simul framing even on stages that already use tensionhigh/tensionlow. */
+            cam_w = simul_mode == SIMUL_CAMERA_DYNAMIC ? wf / st->zoomin :
+                    fmaxf(wf / st->zoomin, required_width);
+        }
+#endif
         /* the edges of the outermost players */
         w = Cam_PlayerEdge(left, -1);
         xl = (float)(left->pos.x - (float)w);
@@ -517,6 +577,13 @@ void Camera_Update(void)
             n = (float)(a + (double)speed_r);
             g->screen_right = GT_OR_NAN(t, n) ? t : n;
         }
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (assisted && simul_mode == SIMUL_CAMERA_ZOOM_OUT &&
+            g->screen_right - g->screen_left < required_width) {
+            g->screen_left = fminf(g->screen_left, g->screen_left_target);
+            g->screen_right = fmaxf(g->screen_right, g->screen_right_target);
+        }
+#endif
         if (snap) {
             g->screen_left = g->screen_left_target;
             g->screen_right = g->screen_right_target;
@@ -548,6 +615,21 @@ void Camera_Update(void)
         }
 
         /* vertical */
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (assisted && g->screen_right > g->screen_left) {
+            float zoom = wf / (g->screen_right - g->screen_left);
+            float origin = (float)(g->draw_offset_y - g->camera_y * k1);
+            if (simul_mode == SIMUL_CAMERA_DYNAMIC) {
+                /* Frame the lower group. The inset handles fighters beyond this band. */
+                fighter_top = fmaxf(fighter_top, fighter_bottom - view_height * .42f / zoom);
+            }
+            float target = Camera_SimulOffset(fighter_top, fighter_bottom, origin, view_height, zoom);
+            g->camera_y_target = target;
+            float offset = g->camera_offset_y + (target - g->camera_offset_y) * .24f;
+            float keep_bottom = fighter_bottom + (origin - view_height * .94f) / zoom;
+            g->camera_offset_y = fmaxf(offset, keep_bottom);
+        } else
+#endif
         if (vfollow >= 0.0f) {
             float cy = g->camera_offset_y, ty = g->camera_y_target;
             if (ty > cy) {
@@ -598,3 +680,86 @@ void Camera_Update(void)
         }
     }
 }
+
+#ifdef MUGEN_PLATFORM_ANDROID
+void Camera_DrawAirView(void)
+{
+    GameVars *g = g_game;
+    if (Camera_SimulMode(g) == SIMUL_CAMERA_DEFAULT || g->envcolor_time > 0) return;
+
+    Player *high = NULL;
+    int lower = 0;
+    float ground_x = 0;
+    for (int i = g->players_first; i <= g->players_last; i++) {
+        Player *p = g->players[i];
+        if (!Camera_IsLiveFighter(p) || !p->visible || !p->anim) continue;
+        if (p->draw.y < g_clipY1) {
+            if (!high || p->draw.y < high->draw.y) high = p;
+        } else if (p->draw.y < g_clipY2) {
+            ground_x += p->draw.x;
+            lower++;
+        }
+    }
+    if (!high || !lower) return;
+
+    int clip_x1 = g_clipX1, clip_y1 = g_clipY1, clip_x2 = g_clipX2, clip_y2 = g_clipY2;
+    int height = clip_y2 - clip_y1, width = clip_x2 - clip_x1;
+    int panel_w = fminf(width * .23f, height * .4f), panel_h = panel_w * 5 / 8;
+    int edge = height / 35, border = height / 180 + 1;
+    if (panel_h < 12) return;
+    int show_left = ground_x / lower >= (clip_x1 + clip_x2) * .5f;
+    int x = show_left ? clip_x1 + edge : clip_x2 - edge - panel_w;
+    int y = clip_y1 + height * .23f;  /* below the health bars */
+    unsigned int trim = high->team_index == 0 ? Video_MapRGB(255, 192, 68) : Video_MapRGB(87, 207, 250);
+    g_gfxFillRect(x - border, y - border, x + panel_w + border - 1, y + panel_h + border - 1, trim);
+    g_gfxFillRect(x, y, x + panel_w - 1, y + panel_h - 1, Video_MapRGB(12, 26, 51));
+    Gfx_SetClipRect(x, y, x + panel_w, y + panel_h);
+
+    float zoom = .62f;
+    float focus_x = high->draw.x;
+    float focus_y = high->draw.y - panel_h * .3f / zoom;
+    KeyedArray *sprites = high->anim->sprites ? high->anim->sprites->sprites : NULL;
+    if (sprites && high->anim->sprite >= 0 && high->anim->sprite < sprites->capacity) {
+        const Sprite *sprite = (const Sprite *)(sprites->data + sprites->elem_size * high->anim->sprite);
+        float sx = fabsf(high->draw.scale_x * high->anim->dp.scale_x);
+        float sy = fabsf(high->draw.scale_y * high->anim->dp.scale_y);
+        float sw = sprite->w * sx, sh = sprite->h * sy;
+        if (sw > 0) zoom = fminf(zoom, panel_w * .8f / sw);
+        if (sh > 0) zoom = fminf(zoom, panel_h * .72f / sh);
+        int flip = ((high->draw.flip ^ high->draw.flip2 ^ high->anim->dp.flip) & DRAW_FLIP_H) != 0;
+        focus_x += (sprite->w * .5f - sprite->x) * sx * (flip ? -1 : 1);
+        focus_y = high->draw.y + (sprite->h * .5f - sprite->y) * sy;
+    }
+    float dx = x + panel_w * .5f - focus_x * zoom;
+    float dy = y + panel_h * .5f - focus_y * zoom;
+    PalFx *saved_fx = g_palFxCur;
+    PalRemap *saved_remap = g_palRemapCur;
+    if (g->stage_bg && !g->assert_nobg) {
+        g_palRemapCur = NULL;
+        g_palFxCur = &g->stage_palfx;
+        Bg_DrawAirView(g->stage_bg, 0, zoom, dx, dy);
+    }
+    for (int i = g->players_first; i <= g->players_last; i++) {
+        Player *p = g->players[i];
+        if (!p || !p->active || !p->visible || !p->anim) continue;
+        DrawParams dp = p->draw;
+        dp.x = dp.x * zoom + dx;
+        dp.y = dp.y * zoom + dy;
+        dp.scale_x *= zoom;
+        dp.scale_y *= zoom;
+        AnimState anim = *p->anim;
+        anim.queue = NULL;  /* the main scene has already drawn the sprite queue */
+        g_palFxCur = p->palfx;
+        g_palRemapCur = p->remap;
+        Anim_Draw(&anim, &dp, 1, 1);
+    }
+    if (g->stage_bg && !g->assert_nofg) {
+        g_palRemapCur = NULL;
+        g_palFxCur = &g->stage_palfx;
+        Bg_DrawAirView(g->stage_bg, 1, zoom, dx, dy);
+    }
+    g_palFxCur = saved_fx;
+    g_palRemapCur = saved_remap;
+    Gfx_SetClipRect(clip_x1, clip_y1, clip_x2, clip_y2);
+}
+#endif

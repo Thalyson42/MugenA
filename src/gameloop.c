@@ -18,6 +18,7 @@
 #include "pad_menu.h"
 #ifdef MUGEN_PLATFORM_ANDROID
 #include "online.h"
+#include "simul_camera.h"
 #ifdef MUGEN_EOS
 #include "net_eos.h"
 #endif
@@ -588,6 +589,9 @@ int Game_Draw(ScreenLoop *screen)
     if (screen->kind != 4) {
         return 1;
     }
+#ifdef MUGEN_PLATFORM_ANDROID
+    if (!g->skip_draw) Camera_DrawAirView();
+#endif
     if (hud) {
         Fight_DrawHud(2);
         g = g_game;

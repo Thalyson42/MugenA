@@ -2,6 +2,7 @@
  * the initial stage cursor and round rules. Only local roster entries can enter quick VS. */
 #include "mugen.h"
 #include "online.h"
+#include "simul_camera.h"
 #include "lobby_view.h"
 #include "online_entry.h"
 #include "online_teams.h"
@@ -297,6 +298,7 @@ static void FillCommon(NpMatchConfig *c, int rounds, int logical_width)
     c->rules_hash = RulesHash(rounds, NP_SINGLE, c->team, logical_width, NULL);
     c->hash_shared = SharedHash();
     c->logical_width = logical_width;
+    c->simul_camera = (uint8_t)g_simulCameraMode;
     c->delay = ONLINE_DELAY;
     c->max_prediction = LOBBY_MAX_DELAY;
     c->rounds = (uint8_t)rounds;
@@ -730,6 +732,7 @@ static void ArmMatch(const OnlineMatchInfo *m)
     g->override_color[1] = m->pal[1] > 0 ? m->pal[1] - 1 : 1;
     g->select_stage[0] = '\0';
     g->quick_vs = 1;
+    g_onlineSimulCameraMode = Online_Selection()->cfg.simul_camera;
     g_onlineQuickVs = 1;
 }
 

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "netplay.h"
+#include "simul_camera.h"
 #include "rollback_audio.h"
 #include "toysim.h"
 
@@ -1121,9 +1122,12 @@ int main(void)
 {
     NpMatchConfig c = BaseCfg(), d; uint8_t b[NP_MAX_PACKET]; int n;
 
+    c.simul_camera = SIMUL_CAMERA_DYNAMIC;
     n = Np_PackConfig(&c, b);
     CHECK(Np_UnpackConfig(&d, b, n) == n && memcmp(&c, &d, sizeof(c)) == 0, "config serialisation round trip");
     CHECK(Np_UnpackConfig(&d, b, n - 1) < 0, "truncated config accepted");
+    b[n - 1] = SIMUL_CAMERA_COUNT;
+    CHECK(Np_UnpackConfig(&d, b, n) < 0, "invalid Simul camera accepted");
 
     c.logical_width = 1;
     n = Np_PackConfig(&c, b);

@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include "rollback.h"
 
-#define NP_PROTO_VERSION 27
+#define NP_PROTO_VERSION 28
 #define NP_RENDER_HEIGHT 720
 #define NP_RENDER_SCALE 960
 
@@ -112,6 +112,7 @@ typedef struct NpMatchConfig {
     uint8_t max_prediction;
     uint8_t pal[2];
     uint8_t rounds, mode;
+    uint8_t simul_camera;       /* host choice, shared by both simulations */
     NpTeamRules team;
     char char_name[2][NP_NAME_LEN];
     char stage[NP_NAME_LEN * 2];
