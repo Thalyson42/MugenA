@@ -2,7 +2,7 @@
 #define MUGEN_MOTIF_EXTRAS_H
 
 typedef struct TitleExtras {
-    int horizontal, slide, distance, item, since, prefer_preview;
+    int horizontal, slide, distance, item, since, prefer_preview, mirror_preview;
     SysElem transition;
     int spin_ticks, transition_ticks, departure;
     int transition_crack[3], transition_break[3]; /* frame, sound group, sound number */

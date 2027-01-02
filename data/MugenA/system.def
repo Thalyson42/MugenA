@@ -44,6 +44,12 @@ options.card.4 = 890,65
 options.card.5 = 890,244
 options.card.6 = 890,423
 
+[Music]
+title.bgm = sound/title.mp3
+select.bgm = sound/select.mp3
+vs.bgm = sound/versus.mp3
+victory.bgm = sound/victory.mp3
+
 [Title Info]
 fadein.time = 10
 fadeout.time = 3
@@ -59,6 +65,7 @@ cursor.move.snd = 1,0
 cursor.done.snd = 1,1
 cancel.snd = 1,2
 menu.preview.priority = 1
+menu.preview.mirror = 1
 menu.roll.spr = 120,0
 menu.roll.offset = 270,0
 menu.transition.anim = 110

@@ -42,6 +42,16 @@ static const char *const title_item_defaults[TITLE_ITEM_COUNT] = {
 };
 
 TitleExtras g_titleExtras;
+/* The bundled paths are optional. Custom paths still go through the
+ * regular BGM loader, which reports a missing file. */
+static void Motif_ReadMenuBgm(Ini *ini, const char *key, const char *default_path, BgmInfo *info)
+{
+    if (Bgm_ReadInfo(ini, key, info) && strcmp(info->path, default_path) == 0 &&
+        !File_Exists(info->path)) {
+        info->path[0] = '\0';
+    }
+}
+
 static int portrait_size[2][2];
 
 float Motif_SizePortrait(SysElem *face, const SelectCell *cell)
@@ -72,6 +82,7 @@ static void load_title_info(Ini *ini, TitleInfo *ti)
     memset(&g_titleExtras, 0, sizeof(g_titleExtras));
     Ini_GetInt(ini, "menu.horizontal", &g_titleExtras.horizontal);
     Ini_GetInt(ini, "menu.preview.priority", &g_titleExtras.prefer_preview);
+    Ini_GetInt(ini, "menu.preview.mirror", &g_titleExtras.mirror_preview);
     Ini_Scanf(ini, "menu.preview.slide", "%i,%i", &g_titleExtras.slide, &g_titleExtras.distance);
     SysElem_Read(&g_titleExtras.roll, "menu.roll", ini);
     SysElem_Read(&g_titleExtras.transition, "menu.transition", ini);
@@ -368,10 +379,10 @@ int System_LoadMotif(void)
     }
 
     if (Ini_SelectGroup(ini, "Music") != -1) {
-        Bgm_ReadInfo(ini, "title.bgm", &g->title_bgm);
-        Bgm_ReadInfo(ini, "select.bgm", &g->select_bgm);
-        Bgm_ReadInfo(ini, "vs.bgm", &g->vs_bgm);
-        Bgm_ReadInfo(ini, "victory.bgm", &g->victory_bgm);
+        Motif_ReadMenuBgm(ini, "title.bgm", "sound/title.mp3", &g->title_bgm);
+        Motif_ReadMenuBgm(ini, "select.bgm", "sound/select.mp3", &g->select_bgm);
+        Motif_ReadMenuBgm(ini, "vs.bgm", "sound/versus.mp3", &g->vs_bgm);
+        Motif_ReadMenuBgm(ini, "victory.bgm", "sound/victory.mp3", &g->victory_bgm);
     }
     if (Ini_SelectGroup(ini, "Infobox") != -1) {
         FontSpec_Read(&g->infobox_font, ini, "text.font");

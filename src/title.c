@@ -18,6 +18,7 @@
 #include "options_ext.h"
 #include "motif_extras.h"
 #include "motif_ui.h"
+#include "title_mirror.h"
 #include "pad_menu.h"
 #include "pausemenu.h"
 #if defined(MUGEN_PLATFORM_ANDROID)
@@ -231,6 +232,7 @@ int Title_End(ScreenLoop *screen, TitleState *st)
 #ifdef __ANDROID__
     TitleVideo_Free(st->video);
 #endif
+    TitleMirror_Clear();
     g->game_mode = st->item;
     g->game_mode_side = st->chosen_side - 1;
     memset(st, 0, sizeof(*st));
@@ -518,19 +520,22 @@ int Title_Draw(ScreenLoop *screen, TitleState *st)
         }
     }
     int displayed = 0;
+    int mirror = extras->mirror_preview && Motif_HasArt(&extras->preview[st->item]);
 #ifdef __ANDROID__
     if (st->item != st->video_item) {
         TitleVideo_Free(st->video);
         st->video_item = st->item;
-        st->video = extras->prefer_preview && Motif_HasArt(&extras->preview[st->item])
-                        ? NULL : TitleVideo_Create(st->item);
+        int use_motif_preview = mirror || (extras->prefer_preview && Motif_HasArt(&extras->preview[st->item]));
+        st->video = use_motif_preview ? NULL : TitleVideo_Create(st->item);
     }
     TitleVideo_SetPlayback(st->video, !st->chosen && !st->box_moving && !g->demo_mode && !g->defocus_paused);
     displayed = TitleVideo_DrawSlide(st->video, (float)g_targetWidth, (float)g_targetHeight, ticks,
                                      extras->slide, extras->distance * (float)g->motif_scale);
 #endif
     if (!displayed && !Title_DrawRoll(st->item) && Motif_HasArt(&extras->preview[st->item])) {
-        SysElem_DrawMotif(&extras->preview[st->item], slide + MotifUI_Inset(), 0.0f);
+        float offset = slide + MotifUI_Inset();
+        SysElem_DrawMotif(&extras->preview[st->item], offset, 0.0f);
+        if (mirror) TitleMirror_Draw(st->item, offset);
     }
 
     /* the menu, clipped to its window; items slide out sideways while the info box shows */

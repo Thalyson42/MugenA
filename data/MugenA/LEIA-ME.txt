@@ -25,6 +25,43 @@ INSTALAÇÃO
    já selecionou no MugenA. Se aparecer só o fundo de quadrinhos na tela
    inicial, feche o jogo e escolha system-classic.def.
 
+MÚSICA DOS MENUS
+
+Na raiz da pasta do jogo, crie sound/ se ela não existir. Copie os MP3
+com os nomes abaixo, em minúsculas, e reabra o MugenA.
+
+   sound/title.mp3    - menu principal
+   sound/select.mp3   - seleção de personagens
+   sound/versus.mp3   - tela VS antes da luta
+   sound/victory.mp3  - tela de vitória
+
+As três variantes do Espelho já apontam para esses arquivos. Cada faixa
+é opcional e se repete por padrão. Se um arquivo padrão estiver ausente,
+a tela abre sem trilha. Para usar outro nome ou caminho, edite a seção
+[Music] do DEF ativo. Se esse arquivo não for encontrado, o jogo
+continua e o aviso aparece no log.
+
+IMAGENS NO ESPELHO
+
+Na pasta do jogo, crie data/title-ring/ se ela não existir e coloque
+uma imagem em PNG ou JPEG por modo. O jogo aceita maiúsculas e
+minúsculas no nome e na extensão. Por exemplo:
+
+   data/title-ring/arcade.png
+   data/title-ring/Versus.JPEG
+   data/title-ring/team-arcade.png
+
+Os demais nomes são team-versus, team-coop, survival, survival-coop,
+training, watch, online, options e exit. Use .png, .jpg ou .jpeg.
+Se houver mais de uma imagem válida para o mesmo modo, o jogo usa a
+primeira nessa ordem. Online só está disponível quando aparece no menu.
+
+A imagem aparece dentro do vidro à esquerda da roleta, com a proporção
+preservada e recorte central. Dê preferência a imagens verticais com o
+assunto perto do centro. Reinicie o jogo depois de copiar os arquivos.
+Sem imagem válida, o Espelho usa a arte do pacote. A opção está ativa em system.def
+e system-64.def. O menu clássico em lista não tem essa área de vidro.
+
 ELENCO E ARQUIVOS DO JOGO
 
 O pacote usa data/select.def, data/fightfx.sff, data/fightfx.air e

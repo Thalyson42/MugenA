@@ -14,6 +14,12 @@ select = data/select.def
 fight = fight.def
 font1 = glass.def
 
+[Music]
+title.bgm = sound/title.mp3
+select.bgm = sound/select.mp3
+vs.bgm = sound/versus.mp3
+victory.bgm = sound/victory.mp3
+
 [Title Info]
 fadein.time = 10
 fadeout.time = 3

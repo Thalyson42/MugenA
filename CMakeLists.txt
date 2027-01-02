@@ -117,6 +117,7 @@ set(MUGEN_SOURCES
   src/textring.c
   src/timer.c
   src/title.c
+  src/title_mirror.c
   src/trigger.c
   src/util.c
   src/versus.c

@@ -4,13 +4,15 @@ As extensões são opcionais e usam arquivos do próprio jogo. Os trechos abaixo
 
 ## Teste rápido
 
-1. Coloque uma imagem em `data/title-ring/arcade.png` na pasta do jogo selecionada no Android. Se já houver um `arcade.mp4`, ele terá prioridade.
+1. Coloque uma imagem em `data/title-ring/arcade.png` ou `data/title-ring/arcade.jpeg` na pasta do jogo e reabra o MugenA. No Espelho com roleta, destaque Arcade e confira a imagem dentro do vidro.
 2. No `system.def`, acrescente `face.slide = 10,40` e `select.timer = 30` em `[Select Info]`. Confira a entrada dos retratos e a contagem ao abrir o VS.
 3. Em `fight.def`, crie `[Simul Powerbar]` com `individual = 1` e `spacing = 0,-12`. Em Simul, confira se o gasto de energia de P3 preserva a energia de P1. Ajuste o espaçamento conforme a posição da barra original. Remova a seção para voltar à energia compartilhada.
 
 ## Menu inicial
 
-O Android procura o primeiro arquivo existente na ordem `.mp4`, `.png`, `.webp`, `.jpg`, `.jpeg`, com extensões minúsculas. Apenas a opção em destaque é decodificada. O vídeo é mudo e se repete. Imagens estáticas têm até 1024 pixels no lado maior após a redução e usam preto nas partes transparentes. A mídia é centralizada atrás das opções, com proporção preservada. Use sprites do SFF para transparência.
+No Espelho com roleta, `menu.preview.mirror = 1` em `[Title Info]` ativa as imagens abaixo. A ordem de preferência é `.png`, `.jpg` e `.jpeg`, independentemente de maiúsculas e minúsculas no nome e na extensão. O jogo carrega a imagem do modo selecionado depois que a roleta para. O recorte central preenche o vidro e preserva a proporção, a moldura e as opções. Sem imagem válida, continua a arte padrão. A configuração vem ativa em `system.def` e `system-64.def` e funciona no Android e no Windows. É específica para as dimensões da arte do Espelho.
+
+Nos motifs que usam a prévia externa do Android em vez dessa configuração, o Android procura o primeiro arquivo existente na ordem `.mp4`, `.png`, `.webp`, `.jpg`, `.jpeg`, com extensões minúsculas. Apenas a opção em destaque é decodificada. O vídeo é mudo e se repete. Imagens estáticas têm até 1024 pixels no lado maior após a redução e usam preto nas partes transparentes. A mídia é centralizada atrás das opções, com proporção preservada. Use sprites do SFF para transparência.
 
 | Nome base em `data/title-ring/` | Chave após `menu.preview.` |
 |---|---|
@@ -23,6 +25,7 @@ O Android procura o primeiro arquivo existente na ordem `.mp4`, `.png`, `.webp`,
 | survival-coop | survivalcoop |
 | training | training |
 | watch | watch |
+| online | online |
 | options | options |
 | exit | exit |
 
@@ -45,7 +48,7 @@ menu.preview.versus.snd = 50,1
 - `menu.horizontal = 1` usa esquerda e direita para navegar. O posicionamento continua sob controle de `menu.pos` e `menu.item.spacing`.
 - `.slide` recebe a duração em ticks e a distância horizontal em unidades do motif. Duração zero desliga a transição. A mídia externa começa a deslizar quando chega o primeiro quadro.
 - Enquanto não há quadro externo, o motor mostra o sprite ou ação do `system.def` e, na falta deles, o fundo normal. O som da opção toca ao mover o cursor, junto com o som padrão do menu.
-- O desenho do espelho em `docs/motif/menu-espelho` continua sendo uma prévia separada. Estas chaves preservam o menu do jogo.
+- As imagens externas do Espelho são opcionais. O recorte usa a geometria da arte em `docs/motif/menu-espelho`.
 
 ## Seleção de personagens
 
