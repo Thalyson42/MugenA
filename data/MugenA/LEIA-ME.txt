@@ -62,6 +62,12 @@ assunto perto do centro. Reinicie o jogo depois de copiar os arquivos.
 Sem imagem válida, o Espelho usa a arte do pacote. A opção está ativa em system.def
 e system-64.def. O menu clássico em lista não tem essa área de vidro.
 
+Uma build atual do MugenA também reconhece o Espelho antigo selecionado
+em data/mugen.cfg. Nesse caso, os PNGs e JPEGs funcionam na roleta mesmo
+sem a chave menu.preview.mirror. Se o DEF antigo ainda não tiver uma
+seção [Music], o jogo procura os MP3 padrão. Você pode conferir o DEF
+ativo no mugen.log, na linha "Load system file".
+
 ELENCO E ARQUIVOS DO JOGO
 
 O pacote usa data/select.def, data/fightfx.sff, data/fightfx.air e

@@ -42,13 +42,34 @@ static const char *const title_item_defaults[TITLE_ITEM_COUNT] = {
 };
 
 TitleExtras g_titleExtras;
-/* The bundled paths are optional. Custom paths still go through the
- * regular BGM loader, which reports a missing file. */
-static void Motif_ReadMenuBgm(Ini *ini, const char *key, const char *default_path, BgmInfo *info)
+/* [Info] of the bundled pack, including versions installed before menu media. */
+static int Motif_IsEspelho(Ini *ini)
 {
-    if (Bgm_ReadInfo(ini, key, info) && strcmp(info->path, default_path) == 0 &&
-        !File_Exists(info->path)) {
-        info->path[0] = '\0';
+    char name[64], author[32];
+    if (!Ini_GetString(ini, "name", name, sizeof(name)) ||
+        !Ini_GetString(ini, "author", author, sizeof(author))) {
+        return 0;
+    }
+    Str_Unquote(name);
+    Str_Unquote(author);
+    return strcmp(name, "MugenA - Espelho") == 0 && strcmp(author, "MugenA") == 0;
+}
+
+static void Motif_ReadMenuBgm(Ini *ini, const char *key, const char *default_path,
+                              int has_music, int espelho, BgmInfo *info)
+{
+    memset(info, 0, sizeof(*info));
+    if (has_music) {
+        Bgm_ReadInfo(ini, key, info);
+        /* Bundled paths are optional; report missing custom paths as usual. */
+        if (strcmp(info->path, default_path) == 0 && !File_Exists(info->path))
+            info->path[0] = '\0';
+    } else if (espelho && File_Exists(default_path)) {
+        /* An older Espelho DEF may still be active in the game folder. */
+        strcpy(info->path, default_path);
+        info->volume = 100.0;
+        info->loop = 1;
+        info->loop_start = info->loop_end = -1;
     }
 }
 
@@ -74,7 +95,7 @@ float Motif_SizePortrait(SysElem *face, const SelectCell *cell)
 }
 
 /* [Title Info] */
-static void load_title_info(Ini *ini, TitleInfo *ti)
+static void load_title_info(Ini *ini, TitleInfo *ti, int espelho)
 {
     char key[0x100];
     int i;
@@ -82,9 +103,14 @@ static void load_title_info(Ini *ini, TitleInfo *ti)
     memset(&g_titleExtras, 0, sizeof(g_titleExtras));
     Ini_GetInt(ini, "menu.horizontal", &g_titleExtras.horizontal);
     Ini_GetInt(ini, "menu.preview.priority", &g_titleExtras.prefer_preview);
-    Ini_GetInt(ini, "menu.preview.mirror", &g_titleExtras.mirror_preview);
     Ini_Scanf(ini, "menu.preview.slide", "%i,%i", &g_titleExtras.slide, &g_titleExtras.distance);
     SysElem_Read(&g_titleExtras.roll, "menu.roll", ini);
+    if (!Ini_GetInt(ini, "menu.preview.mirror", &g_titleExtras.mirror_preview)) {
+        /* Only the legacy Espelho wheel has the geometry used by the image mask. */
+        g_titleExtras.mirror_preview = espelho && g_game->motif_coord[0] == 1280 &&
+            g_game->motif_coord[1] == 720 && g_titleExtras.roll.type == SYSELEM_SPRITE &&
+            g_titleExtras.roll.group == 120 && g_titleExtras.roll.number == 0;
+    }
     SysElem_Read(&g_titleExtras.transition, "menu.transition", ini);
     Ini_GetInt(ini, "menu.transition.time", &g_titleExtras.transition_ticks);
     Ini_GetInt(ini, "menu.transition.spin", &g_titleExtras.spin_ticks);
@@ -264,8 +290,8 @@ int System_LoadMotif(void)
     const char *line;
     int w, h;
 
-    Log_Printf("  Load system file %s...", g->motif_file);
     Path_Join(g->motif_file, g->motif_dir, path);
+    Log_Printf("  Load system file %s...", path);
     s = Stream_OpenFile(path, "rt");
     ini = NULL;
     if (s != NULL) {
@@ -278,8 +304,10 @@ int System_LoadMotif(void)
     }
     Log_Printf("OK\n");
 
+    int espelho = 0;
     memset(portrait_size, 0, sizeof(portrait_size));
     if (Ini_SelectGroup(ini, "Info") != -1) {
+        espelho = Motif_IsEspelho(ini);
         Ini_Scanf(ini, "portrait.reference.small", "%i,%i", &portrait_size[0][0], &portrait_size[0][1]);
         Ini_Scanf(ini, "portrait.reference.large", "%i,%i", &portrait_size[1][0], &portrait_size[1][1]);
         w = 320;
@@ -378,12 +406,11 @@ int System_LoadMotif(void)
         Log_Printf("OK\n");
     }
 
-    if (Ini_SelectGroup(ini, "Music") != -1) {
-        Motif_ReadMenuBgm(ini, "title.bgm", "sound/title.mp3", &g->title_bgm);
-        Motif_ReadMenuBgm(ini, "select.bgm", "sound/select.mp3", &g->select_bgm);
-        Motif_ReadMenuBgm(ini, "vs.bgm", "sound/versus.mp3", &g->vs_bgm);
-        Motif_ReadMenuBgm(ini, "victory.bgm", "sound/victory.mp3", &g->victory_bgm);
-    }
+    int has_music = Ini_SelectGroup(ini, "Music") != -1;
+    Motif_ReadMenuBgm(ini, "title.bgm", "sound/title.mp3", has_music, espelho, &g->title_bgm);
+    Motif_ReadMenuBgm(ini, "select.bgm", "sound/select.mp3", has_music, espelho, &g->select_bgm);
+    Motif_ReadMenuBgm(ini, "vs.bgm", "sound/versus.mp3", has_music, espelho, &g->vs_bgm);
+    Motif_ReadMenuBgm(ini, "victory.bgm", "sound/victory.mp3", has_music, espelho, &g->victory_bgm);
     if (Ini_SelectGroup(ini, "Infobox") != -1) {
         FontSpec_Read(&g->infobox_font, ini, "text.font");
     }
@@ -403,7 +430,7 @@ int System_LoadMotif(void)
         Error_Printf("Can't access [Title Info]\n");
         return 0;
     }
-    load_title_info(ini, &g->title_info);
+    load_title_info(ini, &g->title_info, espelho);
     Log_Printf("OK\n");
 
     Log_Printf("  Load [Option Info]...");
