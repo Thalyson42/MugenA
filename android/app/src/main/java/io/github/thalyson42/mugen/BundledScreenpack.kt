@@ -21,20 +21,20 @@ internal object BundledScreenpack {
     /** Stage the bundled pack beside its destination, then activate it only after the copy succeeds. */
     @Synchronized
     fun install(gameDir: File, assetNames: Array<out String>, openAsset: (String) -> InputStream) {
-        val data = GameData.child(gameDir, "data") ?: throw IOException("Falta a pasta data.")
-        val cfg = GameData.child(data, "mugen.cfg") ?: throw IOException("Falta data/mugen.cfg.")
-        val original = VideoCfg.read(cfg) ?: throw IOException("Não consegui ler data/mugen.cfg.")
+        val data = GameData.child(gameDir, "data") ?: throw IOException("The data folder is missing.")
+        val cfg = GameData.child(data, "mugen.cfg") ?: throw IOException("The data/mugen.cfg file is missing.")
+        val original = VideoCfg.read(cfg) ?: throw IOException("Could not read data/mugen.cfg.")
         val folders = packFolders.map { GameData.child(data, it) ?: File(data, it) }
         val current = VideoCfg.get(original, "Options", "motif")?.trim('"')?.replace('\\', '/')
         val target = folders.firstOrNull { isEspelho(it) && usesPack(current, it) }
             ?: folders.firstOrNull { isEspelho(it) || !it.exists() }
-            ?: throw IOException("As pastas MugenA e MugenA-Espelho já estão ocupadas por outros arquivos.")
+            ?: throw IOException("Both MugenA and MugenA-Espelho already contain other files.")
         val revision = bundledRevision(openAsset)
         if (!target.exists()) {
             val missing = listOf("select.def", "fightfx.sff", "fightfx.air", "common.snd")
                 .filter { GameData.child(data, it)?.isFile != true }
             if (missing.isNotEmpty()) {
-                throw IOException("Arquivos do jogo necessários para o Espelho em data: ${missing.joinToString()}.")
+                throw IOException("Espelho needs these files in data: ${missing.joinToString()}.")
             }
             copyPack(target, revision, assetNames, openAsset)
         } else {
@@ -68,7 +68,7 @@ internal object BundledScreenpack {
 
     private fun bundledRevision(openAsset: (String) -> InputStream): String =
         openAsset("$ASSET_DIR/$REVISION_ASSET").bufferedReader().use { it.readText().trim() }
-            .also { if (!revisionFormat.matches(it)) throw IOException("Versão do screenpack inválida.") }
+            .also { if (!revisionFormat.matches(it)) throw IOException("Invalid screenpack version.") }
 
     private fun usesPack(motif: String?, dir: File): Boolean =
         variants.any { def ->
@@ -93,11 +93,11 @@ internal object BundledScreenpack {
         val staging = File(target, STAGED_UPDATE)
         if (installedRevision(staging) != null) applyUpdate(staging, target)
         if (staging.exists() && !staging.deleteRecursively()) {
-            throw IOException("Não consegui liberar a pasta temporária ${staging.absolutePath}.")
+            throw IOException("Could not clear the temporary folder ${staging.absolutePath}.")
         }
         if (installedRevision(target) == revision && hasRequiredFiles(target)) return
 
-        if (!staging.mkdir()) throw IOException("Não consegui criar a pasta temporária do Espelho.")
+        if (!staging.mkdir()) throw IOException("Could not create the temporary Espelho folder.")
         try {
             prepareFiles(staging, revision, names, openAsset)
         } catch (e: Exception) {
@@ -111,18 +111,18 @@ internal object BundledScreenpack {
         // Each rename replaces one file. Keep the revision staged until they all succeed,
         // so an interrupted update can resume from the files that are still here.
         val files = staging.listFiles()?.filter { it.name != REVISION_FILE }
-            ?: throw IOException("Não consegui ler a atualização do Espelho.")
+            ?: throw IOException("Could not read the Espelho update.")
         val replacements = files.map { file -> file to (GameData.child(target, file.name) ?: File(target, file.name)) }
         for ((file, destination) in replacements) {
             if (!file.isFile || destination.isDirectory) {
-                throw IOException("Não consegui atualizar ${destination.absolutePath}.")
+                throw IOException("Could not update ${destination.absolutePath}.")
             }
         }
         for ((file, destination) in replacements) {
-            if (!file.renameTo(destination)) throw IOException("Não consegui atualizar ${destination.absolutePath}.")
+            if (!file.renameTo(destination)) throw IOException("Could not update ${destination.absolutePath}.")
         }
         if (!hasRequiredFiles(target) || !File(staging, REVISION_FILE).renameTo(File(target, REVISION_FILE))) {
-            throw IOException("Não consegui concluir a atualização do Espelho.")
+            throw IOException("Could not finish updating Espelho.")
         }
         staging.delete()
     }
@@ -134,11 +134,11 @@ internal object BundledScreenpack {
         target: File, revision: String, names: Array<out String>, openAsset: (String) -> InputStream
     ) {
         val staging = File(target.parentFile, ".mugena-${UUID.randomUUID()}")
-        if (!staging.mkdir()) throw IOException("Não consegui criar a pasta temporária do screenpack.")
+        if (!staging.mkdir()) throw IOException("Could not create a temporary screenpack folder.")
         try {
             prepareFiles(staging, revision, names, openAsset)
             if (target.exists() || !staging.renameTo(target)) {
-                throw IOException("Não consegui instalar o screenpack em ${target.absolutePath}.")
+                throw IOException("Could not install the screenpack in ${target.absolutePath}.")
             }
         } finally {
             if (staging.exists()) staging.deleteRecursively()
@@ -147,13 +147,13 @@ internal object BundledScreenpack {
 
     private fun prepareFiles(staging: File, revision: String, names: Array<out String>, openAsset: (String) -> InputStream) {
         val files = names.filter { it != REVISION_ASSET }
-        if (!files.containsAll(required)) throw IOException("O screenpack do app está incompleto.")
+        if (!files.containsAll(required)) throw IOException("The bundled screenpack is incomplete.")
         for (name in files) {
             openAsset("$ASSET_DIR/$name").use { input ->
                 File(staging, name).outputStream().use { output -> input.copyTo(output) }
             }
         }
-        if (!hasRequiredFiles(staging)) throw IOException("A cópia do screenpack está incompleta.")
+        if (!hasRequiredFiles(staging)) throw IOException("The screenpack was only partially copied.")
         File(staging, REVISION_FILE).writeText(revision + "\n")
     }
 }

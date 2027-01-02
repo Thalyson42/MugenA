@@ -82,7 +82,7 @@ object GameFolder {
     /** Saves the folder picked with the system picker. Returns an error text, or null when saved. */
     fun onPicked(c: Context, tree: Uri): String? {
         val dir = treeToPath(tree)
-            ?: return "Escolha uma pasta do armazenamento interno ou do cartão SD (não de \"Downloads\" de outro app ou da nuvem)."
+            ?: return "Choose a folder on internal storage or an SD card."
         save(c, findRoot(dir))
         return null
     }

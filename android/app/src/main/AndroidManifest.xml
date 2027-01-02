@@ -22,6 +22,7 @@
         <!-- P11 (D-043): the launcher is the real start screen; MainActivity is the diagnostic screen (still startable with adb) -->
         <activity
             android:name=".LauncherActivity"
+            android:theme="@style/GameLauncher"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

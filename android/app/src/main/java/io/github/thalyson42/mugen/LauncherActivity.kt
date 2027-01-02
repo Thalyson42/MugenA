@@ -2,20 +2,14 @@ package io.github.thalyson42.mugen
 
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
-import android.view.Gravity
 import android.view.ViewTreeObserver
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import java.io.File
 
 /**
  * P11 (D-044): the entry point. The game runs in the folder the user picked (GameFolder). First run: asks for it. Next runs:
  * if the folder is still complete the engine starts straight away; if something is missing this screen comes back and says
- * what. "Diagnóstico" keeps the old diagnostic screen (REMOVER-NO-RELEASE items stay valid).
+ * what. "Diagnostics" keeps the old diagnostic screen (REMOVER-NO-RELEASE items stay valid).
  */
 class LauncherActivity : Activity() {
     private companion object {
@@ -23,13 +17,17 @@ class LauncherActivity : Activity() {
         const val REQ_ALL_FILES = 3
         const val PICKED_FOLDER = "pickedFolder"
         const val AUTO_LAUNCH = "autoLaunch"
+        const val FOLDER_ERROR = "folderError"
     }
 
     private lateinit var dir: File
-    private lateinit var status: TextView
-    private lateinit var play: Button
-    private lateinit var perm: Button
-    private lateinit var choose: Button
+    private val launcher by lazy {
+        LauncherView(this).also { view ->
+            view.secondary.setOnClickListener { chooseFolder() }
+            view.diagnostics.setOnClickListener { startActivity(Intent(this, MainActivity::class.java)) }
+            setContentView(view)
+        }
+    }
     private var pickedFolder: File? = null
     private var preparingFolder = false
     private var folderError: String? = null
@@ -39,38 +37,11 @@ class LauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pickedFolder = savedInstanceState?.getString(PICKED_FOLDER)?.let(::File)
+        folderError = savedInstanceState?.getString(FOLDER_ERROR)
         InputPrefs.load(this)
 
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 48, 48, 48)
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        col.addView(TextView(this).apply { text = "MUGEN"; textSize = 32f; gravity = Gravity.CENTER })
-        status = TextView(this).apply { textSize = 16f; setPadding(0, 32, 0, 16) }
-        col.addView(status)
-        play = Button(this).apply { text = "Jogar"; setOnClickListener { startGame() } }
-        col.addView(play)
-        perm = Button(this).apply { text = "Permitir acesso aos arquivos"; setOnClickListener { askPermission() } }
-        col.addView(perm)
-        choose = Button(this).apply {
-            text = "Escolher pasta do M.U.G.E.N"
-            setOnClickListener {
-                @Suppress("DEPRECATION")
-                startActivityForResult(GameFolder.pickIntent(), REQ_TREE)
-            }
-        }
-        col.addView(choose)
-        if (BuildConfig.MUGEN_DIAG) {      // P12 (D-064): the diagnostic screen only exists in the diagnostic build
-            col.addView(Button(this).apply {
-                text = "Diagnóstico"
-                setOnClickListener { startActivity(Intent(this@LauncherActivity, MainActivity::class.java)) }
-            })
-        }
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(col) })
-
         // Keep Android's launch screen while a known game folder is checked.
-        if (savedInstanceState == null || savedInstanceState.getBoolean(AUTO_LAUNCH)) {
+        if (pickedFolder == null && (savedInstanceState == null || savedInstanceState.getBoolean(AUTO_LAUNCH))) {
             if (refresh(openWhenReady = true)) startGame()
             else if (preparingFolder) deferFirstDraw()
         }
@@ -85,6 +56,7 @@ class LauncherActivity : Activity() {
         super.onSaveInstanceState(outState)
         pickedFolder?.let { outState.putString(PICKED_FOLDER, it.absolutePath) }
         outState.putBoolean(AUTO_LAUNCH, holdLaunchScreen)
+        outState.putString(FOLDER_ERROR, folderError)
     }
 
     private fun deferFirstDraw() {
@@ -109,8 +81,6 @@ class LauncherActivity : Activity() {
         val picked = pickedFolder
         dir = picked ?: GameFolder.current(this)
         val needPerm = GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)
-        perm.visibility = if (needPerm) android.view.View.VISIBLE else android.view.View.GONE
-        choose.isEnabled = !preparingFolder
         if (preparingFolder) return false
         if (picked != null && !needPerm) {
             prepareFolder(picked, newlyPicked = true)
@@ -124,26 +94,44 @@ class LauncherActivity : Activity() {
         }
         if (ready) TouchPresets(dir).prepare()
         val updatePending = ready && BundledScreenpack.activeUpdatePending(dir)
-        play.isEnabled = ready
-        play.text = if (updatePending) "Retomar atualização" else "Jogar"
-        val message = when {
-            needPerm -> "O app precisa de permissão para ler a pasta do jogo:\n${dir.absolutePath}\n\nToque em \"Permitir acesso aos arquivos\"."
-            updatePending -> "Conclua a atualização do Espelho para iniciar o jogo."
-            ready -> "Jogo pronto: ${report!!.message}\n\nPasta: ${dir.absolutePath}"
-            else -> "Não consigo iniciar o jogo.\n${report!!.message}\n\nPasta: ${dir.absolutePath}\n\nToque em \"Escolher pasta do M.U.G.E.N\" e selecione a pasta que tem data, chars, stages, sound e font."
+        if (openWhenReady && ready && !updatePending && folderError == null) return true
+        val error = folderError
+        when {
+            needPerm -> {
+                val permission = if (android.os.Build.VERSION.SDK_INT >= 30) "all files access" else "storage access"
+                launcher.show("FILE ACCESS", "Allow $permission so MugenA can read and save game files.",
+                    dir.absolutePath, "Allow Access", changeFolder = true)
+                launcher.primary.setOnClickListener { askPermission() }
+            }
+            updatePending -> {
+                launcher.show("UPDATE PAUSED", error ?: "Finish updating Espelho to play.", dir.name,
+                    "Resume Update", changeFolder = true)
+                launcher.primary.setOnClickListener { prepareFolder(dir, newlyPicked = false, openWhenReady = true) }
+            }
+            ready -> {
+                launcher.show(if (error == null) "READY TO PLAY" else "FOLDER ERROR",
+                    error ?: report!!.message, dir.absolutePath, "Play", changeFolder = true)
+                launcher.primary.setOnClickListener { startGame() }
+            }
+            error != null || GameFolder.hasSelection(this) -> {
+                launcher.show("CHECK FOLDER", error ?: report!!.message,
+                    if (error == null) dir.absolutePath else "", "Choose Folder")
+                launcher.primary.setOnClickListener { chooseFolder() }
+            }
+            else -> {
+                launcher.show("GAME FOLDER", "Select the M.U.G.E.N folder\nwith these subfolders.",
+                    "data  •  chars  •  stages  •  sound  •  font", "Choose Folder")
+                launcher.primary.setOnClickListener { chooseFolder() }
+            }
         }
-        status.text = folderError?.let { "$it\n\n$message" } ?: message
         return ready && !updatePending
     }
 
     private fun prepareFolder(folder: File, newlyPicked: Boolean, openWhenReady: Boolean = false) {
         preparingFolder = true
-        choose.isEnabled = false
-        play.isEnabled = false
-        status.text = if (newlyPicked) {
-            "Preparando a pasta do jogo:\n${folder.absolutePath}"
-        } else {
-            "Verificando a versão do screenpack Espelho…"
+        if (!openWhenReady || window.decorView.isLaidOut) {
+            val message = if (newlyPicked) "Preparing your game folder…" else "Checking the Espelho screenpack…"
+            launcher.show("SETTING UP", message, folder.name, null)
         }
         val app = applicationContext
         Thread {
@@ -165,8 +153,8 @@ class LauncherActivity : Activity() {
                     report.message
                 }
             } catch (e: Exception) {
-                val action = if (newlyPicked) "preparar a pasta do M.U.G.E.N." else "atualizar o Espelho."
-                "Não consegui $action ${e.message.orEmpty()}"
+                val action = if (newlyPicked) "prepare the game folder" else "update Espelho"
+                "Could not $action. ${e.message.orEmpty()}"
             }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
@@ -174,7 +162,7 @@ class LauncherActivity : Activity() {
                     pickedFolder = null
                     checkedScreenpack = prepared ?: if (newlyPicked) checkedScreenpack else folder
                     folderError = error
-                    if (refresh() && openWhenReady && error == null) startGame()
+                    if (refresh(openWhenReady) && openWhenReady && error == null) startGame()
                     else showLauncher()
                 }
             }
@@ -182,21 +170,27 @@ class LauncherActivity : Activity() {
     }
 
     private fun startGame() {
-        if (!refresh()) {
+        if (!refresh(openWhenReady = true)) {
             showLauncher()
-            if (!preparingFolder && play.isEnabled) prepareFolder(dir, newlyPicked = false, openWhenReady = true)
             return
         }
         try {
             Native.initPlatform(dir.absolutePath)      // chdir to the game folder: data/mugen.cfg, chars/..., mugen.log (D-044)
         } catch (t: Throwable) {
-            status.text = "libmugen.so não carregou: $t"
+            launcher.show("STARTUP ERROR", "Could not load the game engine.", t.toString(),
+                "Try Again", changeFolder = true)
+            launcher.primary.setOnClickListener { startGame() }
             showLauncher()
             return
         }
         Native.setStartMode(0)      // MUGEN_START_ENGINE
         startActivity(Intent(this, MugenActivity::class.java))
         finish()        // P15 (D-080): this screen is only for the first start / a missing folder; leaving the game (Esc on the title) closes the app
+    }
+
+    @Suppress("DEPRECATION")
+    private fun chooseFolder() {
+        startActivityForResult(GameFolder.pickIntent(), REQ_TREE)
     }
 
     private fun askPermission() {
@@ -215,7 +209,7 @@ class LauncherActivity : Activity() {
         if (requestCode == REQ_TREE && resultCode == RESULT_OK && data?.data != null) {
             pickedFolder = data.data?.let(GameFolder::treeToPath)
             folderError = if (pickedFolder == null) {
-                "Escolha uma pasta do armazenamento interno ou do cartão SD."
+                "Choose a folder on internal storage or an SD card."
             } else null
             refresh()
             if (pickedFolder != null && GameFolder.needsPermission(this, dir) && !GameFolder.hasPermission(this)) askPermission()

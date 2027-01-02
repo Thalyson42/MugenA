@@ -22,16 +22,18 @@ object GameData {
     }
 
     fun validate(dir: File): Report {
-        if (!dir.isDirectory) return Report(false, "Pasta de dados não existe: ${dir.absolutePath}")
+        if (!dir.isDirectory) return Report(false, "Game folder not found: ${dir.absolutePath}")
         val missing = DIRS.filter { child(dir, it)?.isDirectory != true }
-        if (missing.isNotEmpty()) return Report(false, "Faltam pastas: ${missing.joinToString(", ")}")
+        if (missing.isNotEmpty()) return Report(false, "Missing folders: ${missing.joinToString(", ")}")
         val data = child(dir, "data")!!
-        if (child(data, "mugen.cfg")?.isFile != true) return Report(false, "Falta data/mugen.cfg")
-        if (child(data, "system.def")?.isFile != true) return Report(false, "Falta data/system.def")
+        if (child(data, "mugen.cfg")?.isFile != true) return Report(false, "Missing file: data/mugen.cfg")
+        if (child(data, "system.def")?.isFile != true) return Report(false, "Missing file: data/system.def")
         val chars = child(dir, "chars")!!.listFiles()?.count { it.isDirectory } ?: 0
         val stages = child(dir, "stages")!!.listFiles()?.count { it.name.endsWith(".def", ignoreCase = true) } ?: 0
-        if (chars == 0) return Report(false, "A pasta chars está vazia (nenhum personagem)")
-        if (stages == 0) return Report(false, "A pasta stages está vazia (nenhum cenário .def)")
-        return Report(true, "$chars personagens, $stages cenários")
+        if (chars == 0) return Report(false, "Add at least one character folder to chars.")
+        if (stages == 0) return Report(false, "Add at least one .def file to stages.")
+        val fighters = if (chars == 1) "1 character" else "$chars characters"
+        val arenas = if (stages == 1) "1 stage" else "$stages stages"
+        return Report(true, "$fighters  •  $arenas")
     }
 }

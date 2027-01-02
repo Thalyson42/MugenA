@@ -88,12 +88,12 @@ object VideoCfg {
         val tmp = File.createTempFile(f.name, ".tmp", f.parentFile)
         try {
             tmp.writeText(text, Charsets.ISO_8859_1)
-            if (!tmp.renameTo(f)) throw IOException("Não consegui substituir ${f.name}.")
+            if (!tmp.renameTo(f)) throw IOException("Could not replace ${f.name}.")
         } finally {
             if (tmp.exists()) tmp.delete()
         }
         null
     } catch (e: Exception) {
-        "Não consegui gravar ${f.name}: $e"
+        "Could not save ${f.name}: $e"
     }
 }
