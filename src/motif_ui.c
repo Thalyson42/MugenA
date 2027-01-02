@@ -429,7 +429,7 @@ void MotifUI_Versus(void)
     Sprite_DrawAt(sprites, index, inset * scale, 0, scale, scale);
 }
 
-static void draw_art(int group, int key, float x, float y, float scale, int alpha)
+static void draw_art(int group, int key, float x, float y, float width_scale, float height_scale, int alpha)
 {
     int index = find(ui.art, group, key);
     if (index < 0) return;
@@ -442,12 +442,17 @@ static void draw_art(int group, int key, float x, float y, float scale, int alph
     }
     x+=group==35 && key==0 ? inset*2 : inset;
     if (alpha < 256)
-        Sprite_DrawAlpha(ui.art, index, x * s, y * s, scale * s, scale * s, alpha, 256);
+        Sprite_DrawAlpha(ui.art, index, x * s, y * s, width_scale * s, height_scale * s, alpha, 256);
     else
-        Sprite_DrawAt(ui.art, index, x * s, y * s, scale * s, scale * s);
+        Sprite_DrawAt(ui.art, index, x * s, y * s, width_scale * s, height_scale * s);
 }
 
-void MotifUI_Art(int group, int number, float x, float y) { draw_art(group, number, x, y, 1, 256); }
+void MotifUI_Art(int group, int number, float x, float y) { draw_art(group, number, x, y, 1, 1, 256); }
+
+void MotifUI_ArtScaled(int group, int number, float x, float y, float width_scale, float height_scale)
+{
+    draw_art(group, number, x, y, width_scale, height_scale, 256);
+}
 
 /* Anchor to the visible frame, including the extra width of Fit device. */
 void MotifUI_MenuHints(void)
@@ -491,7 +496,7 @@ void MotifUI_LobbyPane(int id, float x, float y)
     Sprite_DrawAlpha(ui.art, index, (x + MotifUI_Inset())*s, y*s, s, s, 189, 67);
 }
 
-void MotifUI_Row(int id, float x, float y, float scale) { draw_art(33, id, x, y, scale, 256); }
+void MotifUI_Row(int id, float x, float y, float scale) { draw_art(33, id, x, y, scale, scale, 256); }
 
 static int draw_online_art(int group, int number, float x, float y, float scale)
 {
@@ -717,7 +722,7 @@ static void draw_pane(int id, SpriteSet *set, int index, int flip, int focus, in
     } else if (index >= 0) {
         masked_image(pane, set, index, flip, 0, id >= ui.grid, id < 20);
     }
-    draw_art(11, id, x, y, 1, 162);
+    draw_art(11, id, x, y, 1, 1, 162);
     if (ui.shine > 0) {
         float s = (float)g_game->motif_scale;
         float phase = (float)(ticks % ui.shine) / ui.shine;
@@ -729,7 +734,7 @@ static void draw_pane(int id, SpriteSet *set, int index, int flip, int focus, in
         if (b > right) b = right;
         if (a < b && b > (inset + pane->x) * s && a < (inset + pane->x + pane->w) * s) {
             Gfx_SetClipRect(a, g_clipY1, b, g_clipY2);
-            draw_art(11, id, x, y, 1, 138);
+            draw_art(11, id, x, y, 1, 1, 138);
             Gfx_SetClipRect(left, g_clipY1, right, g_clipY2);
         }
     }
@@ -841,7 +846,7 @@ static void draw_team(CharselState *state, int team, int ticks)
         float x = p->x + p->w * (team ? .42f : .58f), y = p->y + p->h - 24 * k;
         char label[12];
         sprintf(label, "%d", number);
-        draw_art(14, team, x - 80 * k, y - 31 * k, k, 256);
+        draw_art(14, team, x - 80 * k, y - 31 * k, k, k, 256);
         MotifUI_Text(label, x, y, 55 * k, 32 * k, team + 1);
     }
 }
@@ -1086,7 +1091,7 @@ static void draw_grid(CharselState *state, int ticks, const SelectPages *pages, 
     if (dual)
         MotifUI_Art(16, view, 420, view ? top + 173 : top - 51);
     else if (pages->slots)
-        draw_art(16, 0, 497, top - 32, .65f, 256);
+        draw_art(16, 0, 497, top - 32, .65f, .65f, 256);
     for (int slot = 0; slot < size; slot++) {
         int i = first + slot;
         int id = start + slot;

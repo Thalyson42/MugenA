@@ -41,6 +41,7 @@ int MotifUI_OnlineTitle(void);
 int MotifUI_OnlineIcon(OnlineIcon icon, float x, float y);
 void MotifUI_OnlineRow(int active, int arrows, float x, float y, float scale);
 void MotifUI_Art(int group, int number, float x, float y);
+void MotifUI_ArtScaled(int group, int number, float x, float y, float width_scale, float height_scale);
 void MotifUI_LobbyPane(int id, float x, float y);
 void MotifUI_Row(int id, float x, float y, float scale);
 void MotifUI_Meter(int level);

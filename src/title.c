@@ -1864,6 +1864,41 @@ static int Options_TabValue(const OptionLink *row, char text[64])
     return -1;
 }
 
+static void Options_DrawAbout(void)
+{
+    MotifUI_Art(1, 0, 0, 0);
+    MotifUI_Text("ABOUT", 640, 55, 440, 59, 1);
+
+    MotifUI_ArtScaled(37, 3, 427, 123, 1.4f, 1.15f);
+    MotifUI_Text("MUGENA", 640, 151, 360, 42, 0);
+    const char *version = Mugen_AndroidVersionName();
+    char label[96];
+    snprintf(label, sizeof(label), "VERSION %s    ARM64", version && version[0] ? version : "UNKNOWN");
+    MotifUI_Text(label, 640, 191, 382, 22, 2);
+
+    MotifUI_ArtScaled(37, 1, 212, 240, 1, .89f);
+    MotifUI_ArtScaled(37, 2, 662, 240, 1, .89f);
+    MotifUI_Text("ENGINE", 402, 270, 260, 32, 1);
+    MotifUI_Text("Android port of mugen-unleashed", 415, 332, 344, 22, 0);
+    MotifUI_Text("M.U.G.E.N 1.1 Beta 1 reconstruction", 415, 363, 344, 22, 0);
+    MotifUI_Text("Use your own M.U.G.E.N game files.", 415, 418, 344, 21, 2);
+    MotifUI_Text("M.U.G.E.N is a trademark of Elecbyte.", 415, 479, 344, 20, 0);
+    MotifUI_Text("Elecbyte is unaffiliated with this project", 415, 506, 344, 19, 0);
+    MotifUI_Text("and does not endorse it.", 415, 530, 344, 19, 0);
+
+    MotifUI_Text("PROJECT", 852, 270, 286, 32, 2);
+    MotifUI_Text("SOURCE CODE", 865, 330, 340, 21, 2);
+    MotifUI_Text("github.com/Thalyson42/MugenA", 865, 366, 344, 23, 0);
+    MotifUI_Text("Portions of this software are copyright", 865, 450, 344, 20, 0);
+    MotifUI_Text("(c) 2026 The FreeType Project", 865, 477, 344, 20, 0);
+    MotifUI_Text("(www.freetype.org). All rights reserved.", 865, 504, 344, 20, 0);
+
+    MotifUI_OnlineRow(1, 0, 640, 645, .52f);
+    if (!MotifUI_OnlineIcon(ONLINE_ICON_B, 586, 645))
+        MotifUI_Text("B", 586, 645, 25, 24, 0);
+    MotifUI_Text("BACK", 659, 645, 100, 30, 0);
+}
+
 static void Options_DrawTabs(OptionsState *st)
 {
     MotifOptions *ui = &g_motifOptions;
@@ -1972,8 +2007,9 @@ int Options_Draw(ScreenLoop *screen, OptionsState *st)
     }
 
 #if defined(MUGEN_PLATFORM_ANDROID)
-    if (g_motifOptions.enabled && menu != OPTIONS_MENU_ABOUT) {
-        Options_DrawTabs(st);
+    if (g_motifOptions.enabled) {
+        if (menu == OPTIONS_MENU_ABOUT) Options_DrawAbout();
+        else Options_DrawTabs(st);
         return 1;
     }
 #endif
@@ -2288,6 +2324,70 @@ static void KeyConfig_KeyName(int joystick, int v, int none, char *text)
     }
 }
 
+#ifdef MUGEN_PLATFORM_ANDROID
+static const char *KeyConfig_BindingLabel(int key, char text[128])
+{
+    switch (key) {
+    case SDLK_COMMA: return "Comma";
+    case SDLK_PERIOD: return "Period";
+    case SDLK_SLASH: return "Slash";
+    case SDLK_SEMICOLON: return "Semicolon";
+    case SDLK_QUOTE: return "Apostrophe";
+    default:
+        KeyConfig_KeyName(0, key, KEY_NONE, text);
+        return text;
+    }
+}
+
+static void KeyConfig_GlassAction(const char *label, const char *shortcut, float x, float y, int focused)
+{
+    MotifUI_OnlineRow(focused, 0, x, y, .56f);
+    MotifUI_Text(label, shortcut ? x - 26 : x, y, shortcut ? 180 : 235, 28, 0);
+    if (shortcut) MotifUI_Text(shortcut, x + 104, y, 38, 21, focused ? 0 : 2);
+}
+
+static void KeyConfig_DrawGlass(const char *const *names, int cur[2][KEYCONFIG_ENTRIES],
+                                int player, int item, int state, int entry)
+{
+    MotifUI_Art(1, 0, 0, 0);
+    MotifUI_Text("KEY CONFIG", 640, 55, 500, 59, 1);
+    for (int side = 0; side < 2; side++) {
+        float x = side ? 865 : 415;
+        int active = player == side && item != KEYCONFIG_EXIT;
+        MotifUI_Art(37, side + 1, x - 203, 107);
+        if (active) MotifUI_Art(37, side + 7, x - 203, 107);
+        MotifUI_Text(side ? "PLAYER 2" : "PLAYER 1", x - 14, 137, 285, 34, side ? 2 : 1);
+
+        for (int row = 0; row < KEYCONFIG_ENTRIES; row++) {
+            float y = 182 + row * 28;
+            int assigning = state == side + 1 && row == entry;
+            if (assigning) MotifUI_ArtScaled(33, 0, x - 183, y - 16, .64f, .32f);
+            char binding[128];
+            MotifUI_Text(names[row + 1], x - 118, y, 104, 21, assigning ? 0 : 2);
+            MotifUI_Text(assigning ? "PRESS KEY" : KeyConfig_BindingLabel(cur[side][row], binding),
+                         x + 70, y, 206, 22, 0);
+        }
+
+        if (!state) {
+            KeyConfig_GlassAction("CONFIG ALL", side ? "F2" : "F1", x, 539, active && item == 0);
+            KeyConfig_GlassAction("RESTORE DEFAULTS", side ? "F4" : "F3", x, 595, active && item == KEYCONFIG_DEFAULT);
+        }
+    }
+
+    if (state) {
+        char prompt[80];
+        snprintf(prompt, sizeof(prompt), "PLAYER %d    %d OF %d", state, entry + 1, KEYCONFIG_ENTRIES);
+        MotifUI_OnlineRow(1, 0, 640, 566, .86f);
+        MotifUI_Text(prompt, 640, 566, 405, 30, 0);
+        MotifUI_Text("SPACE TO SKIP     ESC OR B TO CANCEL", 640, 641, 550, 23, 0);
+    } else {
+        KeyConfig_GlassAction("EXIT", "ESC", 640, 663, item == KEYCONFIG_EXIT);
+        MotifUI_Text("ARROWS TO SELECT", 273, 663, 260, 20, 2);
+        MotifUI_MenuHints();
+    }
+}
+#endif
+
 /*
  * 0x0042BA60: the key (joystick = 0) or joystick button (1) configuration of
  * both players, with its own frame loop at 60 fps over the options screen's
@@ -2321,6 +2421,12 @@ int KeyConfig_Run(int joystick, int ticks)
     int item = 0;
     int entry = 0;          /* next entry to assign */
     int p, i;
+#ifdef MUGEN_PLATFORM_ANDROID
+    int glass = !joystick && g_motifOptions.enabled;
+#else
+    int glass = 0;
+#endif
+    const OptionInfo *oi = &g->option_info;
 
     bg_color = Video_MapRGB(0x80, 0x60, 0x40);
     border_color = Video_MapRGB(0x40, 0x30, 0x20);
@@ -2374,7 +2480,7 @@ int KeyConfig_Run(int joystick, int ticks)
     for (;;) {
         int key = 0, pad = 0, button;
         int up = 0, down = 0, left = 0, right = 0, accept = 0;
-        void *bg;
+        int old_item = item, old_player = player;
 
         /* input: a key, a joystick button */
         Events_Poll();
@@ -2413,7 +2519,7 @@ int KeyConfig_Run(int joystick, int ticks)
         while (Input_CodePending()) {
 #ifdef MUGEN_PLATFORM_ANDROID
             unsigned code = g_keyQueue.data[g_keyQueue.read];
-            for (int p = 0; p < 2; ++p) {
+            for (int p = 0; !(code & INPUT_RELEASE) && p < 2; ++p) {
                 int command = AndroidPad_Command(g->input_keys[p], code);
                 if (command == KEY_B) key = SDLK_ESCAPE;
                 if (state || key == SDLK_ESCAPE) continue;
@@ -2458,17 +2564,18 @@ int KeyConfig_Run(int joystick, int ticks)
             right = 0;
             accept = 0;
         }
-        if (key == SDLK_F1 || key == SDLK_F2) {
+        if (!state && (key == SDLK_F1 || key == SDLK_F2)) {
             player = key != SDLK_F1;
             item = 0;
             accept = 1;
         }
-        if (key == SDLK_F3 || key == SDLK_F4) {
+        if (!state && (key == SDLK_F3 || key == SDLK_F4)) {
             player = key != SDLK_F3;
             item = KEYCONFIG_DEFAULT;
             accept = 1;
         }
-        if ((key == SDLK_ESCAPE && state == 0) || g_quitRequested) {
+        if (g_quitRequested) key = SDLK_ESCAPE;
+        if (key == SDLK_ESCAPE && state == 0) {
             item = KEYCONFIG_EXIT;
             accept = 1;
         }
@@ -2478,6 +2585,8 @@ int KeyConfig_Run(int joystick, int ticks)
             accept = 0;
             state = 0;
             memcpy(cur[player], backup[player], sizeof(cur[player]));
+            g_keyboardKeepRepeat = 1;
+            if (glass) Title_PlaySnd(oi->cancel_snd);
         }
         if (up) {
             if (item <= 0) {
@@ -2504,6 +2613,11 @@ int KeyConfig_Run(int joystick, int ticks)
         }
         if (right) {
             player = 1;
+        }
+        if (glass) {
+            if (accept) Title_PlaySnd(item == KEYCONFIG_EXIT ? oi->cancel_snd : oi->done_snd);
+            else if (state == 0 && (item != old_item || player != old_player) && key != SDLK_ESCAPE)
+                Title_PlaySnd(oi->move_snd);
         }
         if (accept && item == 0) {
             /* "Config all": the following key presses fill the entries */
@@ -2537,9 +2651,18 @@ int KeyConfig_Run(int joystick, int ticks)
         }
 
         /* draw */
-        bg = g->option_bg;
+        Bg *bg = glass ? MotifUI_Background(g->option_bg) : g->option_bg;
         Bg_SetCamera(bg, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
-        Bg_Tick(g->option_bg);
+        Bg_Tick(bg);
+#ifdef MUGEN_PLATFORM_ANDROID
+        if (glass && !g->skip_draw) {
+            float scale = (float)g->motif_scale;
+            Bg_SetScale(bg, scale, scale);
+            Bg_Draw(bg, 0);
+            KeyConfig_DrawGlass(names, cur, player, item, state, entry);
+            Bg_Draw(bg, 1);
+        } else
+#endif
         if (!g->skip_draw) {
             GfxRectFn rect = (GfxRectFn)g_gfxFillRectSub;
             float scale = (float)g->motif_scale;
